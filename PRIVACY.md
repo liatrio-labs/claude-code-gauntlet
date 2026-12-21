@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** November 16, 2026
+**Last updated:** December 21, 2026
 
 ## Overview
 
@@ -22,7 +22,7 @@ Nothing.
 
 ## Third-Party Services
 
-The plugin uses your configured Claude Code model access and the authenticated `gh` or `glab` CLI to read review targets and post findings. These services receive the code or review content needed for those operations. Their data handling follows their own policies. The plugin has no separate analytics service. The benchmark harness under `bench/` is developer tooling that a review never runs. When you run it yourself, it calls an LLM judge API with your own key.
+The plugin uses your configured Claude Code model access and the authenticated `gh` or `glab` CLI to read review targets and post findings. These services receive the code or review content needed for those operations. Their data handling follows their own policies. The security reviewer's default model, Claude Opus 5.6, [requires 30-day data retention](https://platform.claude.com/docs/en/models/opus-5-6/overview) from most organizations; the [README](README.md#time-and-usage) names the setting that avoids it. The plugin has no separate analytics service. The benchmark harness under `bench/` is developer tooling that a review never runs. When you run it yourself, it calls an LLM judge API with your own key.
 
 ## Data Storage
 

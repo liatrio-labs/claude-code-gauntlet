@@ -103,8 +103,8 @@ The plugin sets each agent's model and effort, so your session's model and effor
 Two settings do change the models.
 `CLAUDE_CODE_SUBAGENT_MODEL` overrides every agent, and `ANTHROPIC_DEFAULT_SONNET_MODEL` or `ANTHROPIC_DEFAULT_OPUS_MODEL` replaces that tier.
 On Bedrock, Vertex, or Foundry, your deployment's model mapping applies.
-The security reviewer runs on Claude Opus 5.6, which requires 30-day data retention unless your organization is eligible to use it with zero data retention.
-Without either, set `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`.
+The security reviewer runs on Claude Opus 5.6, which [requires 30-day data retention](https://platform.claude.com/docs/en/models/opus-5-6/overview) unless your organization is eligible to use it with zero data retention.
+If your organization can't use Opus 5.6 under those terms, set `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-5-5`.
 The session only prepares the review and delivers the result, so we recommend Sonnet at low effort for it.
 
 <!-- bench:cost:begin -->

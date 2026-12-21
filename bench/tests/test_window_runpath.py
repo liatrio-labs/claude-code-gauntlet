@@ -28,9 +28,9 @@ def _committed_treatment(monkeypatch):
 
 def test_model_probe_runs_real_node_against_registry():
     models = v.model_probe(v.ROOT, {"provider": "firstParty", "subagentModel": None})
-    assert models["code-gauntlet:security-reviewer"].startswith("claude-opus-")
-    assert models["code-gauntlet:bug-detector"].startswith("claude-sonnet-")
-    assert models["code-gauntlet:artifact-writer"].startswith("claude-sonnet-")
+    assert models["code-gauntlet:security-reviewer"] == "claude-opus-5-6"
+    assert models["code-gauntlet:bug-detector"] == "claude-sonnet-5-6"
+    assert models["code-gauntlet:artifact-writer"] == "claude-sonnet-5-6"
     pinned = v.model_probe(
         v.ROOT, {"provider": "firstParty", "subagentModel": "claude-probe-pinned"}
     )
