@@ -75,7 +75,7 @@ test('a treatment checkout supplies prompts, model policy, schema, apply and fil
   const stage = join(treatment, 'workflows/src/reviewStages.js');
   writeFileSync(stage, readFileSync(stage, 'utf8').replace('Return factual claim and consequence', 'TREATMENT factual claim and consequence'));
   const registry = join(treatment, 'workflows/src/registry.js');
-  writeFileSync(registry, readFileSync(registry, 'utf8').replaceAll('claude-sonnet-5-5', 'treatment-model'));
+  writeFileSync(registry, readFileSync(registry, 'utf8').replace(/claude-sonnet-[\d-]+/, 'treatment-model'));
   const applyPath = join(treatment, 'workflows/src/applyValidations.js');
   writeFileSync(applyPath, readFileSync(applyPath, 'utf8').replace('finding.validation_justification = verdict.justification;', "finding.validation_justification = 'treatment applied';"));
   const filterPath = join(treatment, 'workflows/src/filterFindings.js');

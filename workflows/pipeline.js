@@ -648,7 +648,7 @@ const STAGE_DEFAULTS = deepFreeze({
   validator: 'sonnet', challenger: 'sonnet', grouper: 'sonnet', executor: 'sonnet',
   'artifact-writer': 'sonnet',
 });
-const MODEL_IDS = deepFreeze({ sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', haiku: 'claude-haiku-4-5-20251001' });
+const MODEL_IDS = deepFreeze({ sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', haiku: 'claude-haiku-4-5-20251001' });
 const MODEL_ALIASES = deepFreeze(Object.keys(MODEL_IDS));
 const pinsModelIds = (provider) => provider === undefined || provider === null || provider === 'firstParty';
 const toModelId = (m, provider, mappedAliases) =>

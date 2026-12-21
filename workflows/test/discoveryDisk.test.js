@@ -6,7 +6,7 @@ import { discover } from '../src/discover.js';
 import { createMeasurementTrace } from '../src/measurementTrace.js';
 import { normalizeArgsReport } from '../src/args.js';
 import { planOnDisk, discoveryRequests, plannerReceiptChecksum, DISCOVERY_REQUEST_CHARS, DISCOVERY_RECEIPT_CHARS, discoveryArtifactName } from '../src/discoveryDisk.js';
-import { DISCOVERY_AGENT_TYPES } from '../src/registry.js';
+import { DISCOVERY_AGENT_TYPES, MODEL_IDS } from '../src/registry.js';
 import { agentSpecs } from '../src/discover.js';
 import { fnv1a32, shellWord } from '../src/wire.js';
 import { preparePlan,executorAdapter,readLedger } from './helpers/diskDiscovery.js';
@@ -36,7 +36,7 @@ test('a large disk plan keeps args, receipts, phase output and trace coverage bo
     const out=await discover(ctx,input);
     assert.equal(calls.length,8);
     assert.equal(adapter.executions.length,2);
-    assert.ok(adapter.executions.every(e=>e.options.model==='claude-sonnet-5-5' && JSON.stringify(e.result).length<=DISCOVERY_RECEIPT_CHARS));
+    assert.ok(adapter.executions.every(e=>e.options.model===MODEL_IDS.sonnet && JSON.stringify(e.result).length<=DISCOVERY_RECEIPT_CHARS));
     assert.ok(adapter.executions.every(e=>{const a=shellSplit(e.prompt.split('\n').at(-1));const plain=a[a.indexOf('--request')+1];assert.ok(JSON.parse(plain).files_checksum);assert.equal(a.includes('--chunk'),false);return plain.length<=DISCOVERY_REQUEST_CHARS;}));
     assert.ok(JSON.stringify(out).length<4096);
     assert.ok(JSON.stringify(input.measurementTrace.coverage_ledger).length<4096);

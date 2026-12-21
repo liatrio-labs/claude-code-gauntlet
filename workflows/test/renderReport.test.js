@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as report from '../src/renderReport.js';
-import { AGENTS, CODE_OWNED_HEADINGS, DIMENSIONS } from '../src/registry.js';
+import { AGENTS, CODE_OWNED_HEADINGS, DIMENSIONS, MODEL_IDS } from '../src/registry.js';
 import { normalizeArgs, validateArgs } from '../src/args.js';
 import { validArgs } from './helpers/argsFixtures.js';
 import { corpus, finding, reportInput } from './helpers/reportFixtures.js';
@@ -450,10 +450,10 @@ const RECEIPT_ROWS = [
       + '  reviewed_policy=full (env)\n  pr_not_found_policy=error (env)\n  trivial_scope=full (env)\n'
       + '  pipeline_version=3.26.0 (bundle)\n  plugin_root=/absolute/path/to/claude-code-gauntlet (resolved)' },
   { name: 'first-party model IDs', input: { policy: { provider: 'firstParty' } }, prefix: '| Per-stage models |',
-    expected: '| Per-stage models | change-summarizer=claude-sonnet-5-5, bug-detector=claude-sonnet-5-5, '
-      + 'security-reviewer=claude-opus-5-5, cross-file-impact=claude-sonnet-5-5, test-analyzer=claude-sonnet-5-5, '
-      + 'conventions-and-intent=claude-sonnet-5-5, type-design-analyzer=claude-sonnet-5-5, code-simplifier=claude-sonnet-5-5, '
-      + 'gap-hunter=claude-sonnet-5-5, validator=claude-sonnet-5-5, challenger=claude-sonnet-5-5, grouper=claude-sonnet-5-5, executor=claude-sonnet-5-5, artifact-writer=claude-sonnet-5-5 |' },
+    expected: `| Per-stage models | change-summarizer=${MODEL_IDS.sonnet}, bug-detector=${MODEL_IDS.sonnet}, `
+      + `security-reviewer=${MODEL_IDS.opus}, cross-file-impact=${MODEL_IDS.sonnet}, test-analyzer=${MODEL_IDS.sonnet}, `
+      + `conventions-and-intent=${MODEL_IDS.sonnet}, type-design-analyzer=${MODEL_IDS.sonnet}, code-simplifier=${MODEL_IDS.sonnet}, `
+      + `gap-hunter=${MODEL_IDS.sonnet}, validator=${MODEL_IDS.sonnet}, challenger=${MODEL_IDS.sonnet}, grouper=${MODEL_IDS.sonnet}, executor=${MODEL_IDS.sonnet}, artifact-writer=${MODEL_IDS.sonnet} |` },
   { name: 'provider model aliases', input: { policy: { provider: 'bedrock' } }, prefix: '| Per-stage models |',
     expected: '| Per-stage models | change-summarizer=sonnet, bug-detector=sonnet, security-reviewer=opus, '
       + 'cross-file-impact=sonnet, test-analyzer=sonnet, conventions-and-intent=sonnet, type-design-analyzer=sonnet, '
@@ -479,7 +479,7 @@ for (const row of RECEIPT_ROWS) test(`methodology: ${row.name}`, () => {
 const METHODOLOGY_ROWS = [
   { name: 'mapped alias changes first-party dispatch', input: {
     policy: { provider: 'firstParty', mappedAliases: ['sonnet', 'haiku'] },
-  }, expected: ['| User tier mapping | sonnet, haiku |', 'bug-detector=sonnet, security-reviewer=claude-opus-5-5'] },
+  }, expected: ['| User tier mapping | sonnet, haiku |', `bug-detector=sonnet, security-reviewer=${MODEL_IDS.opus}`] },
   { name: 'run facts with full fallback and degraded agent', input: {
     pipelineVersion: '3.26.0', deliveryTier: 'main_only', deliveryCap: null,
     reviewScope: { requested: 'incremental', kind: 'full', since: null, commits: null,

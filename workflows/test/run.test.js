@@ -20,7 +20,7 @@ import { writeArtifacts } from '../src/persist.js';
 import { deltaContentProof } from '../src/verifyWire.js';
 import { mergeStage } from '../src/mergeFindings.js';
 import { filterStage } from '../src/reviewStages.js';
-import { DIMENSIONS as DIMENSION_ROWS } from '../src/registry.js';
+import { DIMENSIONS as DIMENSION_ROWS, MODEL_IDS } from '../src/registry.js';
 import { normalizeFindingPaths } from '../src/mergeFindings.js';
 import { normalizePhaseFindings } from '../src/checkpoints.js';
 import { evaluateAdmission, hasAdmission } from '../src/admission.js';
@@ -1269,7 +1269,7 @@ const POLICY_ROWS = [
   { name: 'mapped sonnet preserves schema and opus pin', policy: { mappedAliases: ['sonnet'] },
     expected: { subagentModel: null, provider: 'firstParty', gateway: false,
       mappedAliases: ['sonnet'], conditionalSchema: true },
-    models: ['claude-opus-5-5', 'sonnet'], conditional: true },
+    models: [MODEL_IDS.opus, 'sonnet'], conditional: true },
   { name: 'mapped subagent override', policy: { subagentModel: 'sonnet', mappedAliases: ['sonnet'] },
     expected: { subagentModel: 'sonnet', provider: 'firstParty', gateway: false,
       mappedAliases: ['sonnet'], conditionalSchema: true },
@@ -1277,13 +1277,13 @@ const POLICY_ROWS = [
   { name: 'null mappings resolve empty', policy: { mappedAliases: null },
     expected: { subagentModel: null, provider: 'firstParty', gateway: false,
       mappedAliases: [], conditionalSchema: true },
-    models: ['claude-opus-5-5', 'claude-sonnet-5-5'], conditional: true },
+    models: [MODEL_IDS.opus, MODEL_IDS.sonnet], conditional: true },
   { name: 'default claude pin and conditional schema', policy: {},
     expected: { subagentModel: null, provider: 'firstParty', gateway: false, mappedAliases: [], conditionalSchema: true },
-    models: ['claude-opus-5-5', 'claude-sonnet-5-5'], conditional: true },
+    models: [MODEL_IDS.opus, MODEL_IDS.sonnet], conditional: true },
   { name: 'gateway keeps claude pin and disables dimension rules', policy: { tier: 'optimized', subagentModel: null, gateway: true },
     expected: { subagentModel: null, provider: 'firstParty', gateway: true, mappedAliases: [], conditionalSchema: false },
-    models: ['claude-opus-5-5', 'claude-sonnet-5-5'], conditional: false },
+    models: [MODEL_IDS.opus, MODEL_IDS.sonnet], conditional: false },
   { name: 'bedrock alias and disabled dimension rules', policy: { tier: 'optimized', subagentModel: null, provider: 'bedrock', gateway: false },
     expected: { subagentModel: null, provider: 'bedrock', gateway: false, mappedAliases: [], conditionalSchema: false },
     models: ['opus', 'sonnet'], conditional: false },

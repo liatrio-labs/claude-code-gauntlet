@@ -583,7 +583,7 @@ export const STAGE_DEFAULTS = deepFreeze({
 });
 
 // Pin first-party IDs so the session's model variant cannot cascade into agents.
-const MODEL_IDS = deepFreeze({ sonnet: 'claude-sonnet-5-5', opus: 'claude-opus-5-5', haiku: 'claude-haiku-4-5-20251001' });
+export const MODEL_IDS = deepFreeze({ sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', haiku: 'claude-haiku-4-5-20251001' });
 export const MODEL_ALIASES = deepFreeze(Object.keys(MODEL_IDS));
 export const pinsModelIds = (provider) => provider === undefined || provider === null || provider === 'firstParty';
 // Claude Code must resolve user mappings itself, including suffixes, overrides and allowlists.
