@@ -16,7 +16,7 @@ These rules govern Claude's session output in this repository.
 - Use a verb where a noun phrase hides an action, writing "the parser validates" over "validation is performed".
 - Prefer the plain word: use over utilize, start over commence, about over regarding, so over accordingly.
 - Explain connected reasoning in prose, and use bullets only for genuinely parallel items.
-- Stop at the last fact, adding no summary of what was already said and no offer of next steps.
+- Stop at the last fact, with no summary of what was already said and no next steps except related work you left undone.
 - Name what you did not check in one plain sentence, without hedging language around it.
 - Define an unfamiliar term the first time you use it, then use it bare for the rest of the reply.
 

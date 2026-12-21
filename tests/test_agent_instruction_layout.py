@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 # quantity of the thing being prevented. A cut or an equal-size correction passes; only net
 # growth trips it, and raising the number on a line every reviewer sees is the mechanism.
 # Before raising it, apply the test at the foot of the root AGENTS.md to the addition.
-AGENTS_SET_BUDGET_BYTES = 4_131
+AGENTS_SET_BUDGET_BYTES = 4_365
 
 SHADOWING_NAMES = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md")
 

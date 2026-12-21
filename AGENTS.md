@@ -1,7 +1,7 @@
 # AGENTS.md
 
 `claude-code-gauntlet` is a Claude Code marketplace plugin: a multi-agent code review pipeline.
-There is no server, database, or Docker. Running it means running the suites below.
+There is no server, database, or Docker.
 
 `workflows/` and `agents/` each carry a short `AGENTS.md` of their own. `CONTRIBUTING.md` holds the
 CI coverage gates and everything else a human contributor needs.
@@ -10,9 +10,17 @@ CI coverage gates and everything else a human contributor needs.
 
 - **Build the mechanism, not the instruction.** Whatever code, a schema, a data structure, or a
   removed capability can enforce, it must. Prose in a prompt or agent file is the fallback.
-- **"Add more text" is a design smell.** If that is the fix under consideration, change the shape.
 - **Extending should cost one edit.** If a new dimension, field, or agent takes coordinated edits
   across several files, fix the shape instead of documenting the ritual.
+
+## Working
+
+- Run the tests for what you changed once, then the full suites once at the end. Check further only
+  for a risky change or a bug that is hard to reproduce.
+- Do what was asked, plus cleanup in and next to the code you touch. List other work worth doing in
+  the PR instead of doing it.
+- Weigh a reviewer's or another agent's objection on its evidence. One you can refute does not hold
+  up the work.
 
 ## Commands
 
