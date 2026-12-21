@@ -157,12 +157,13 @@ retry fires is not.
 
 ## End on the last real fact
 
-RULE: Stop at the last fact, adding no summary of what was already said and no offer of next steps.
+RULE: Stop at the last fact, with no summary of what was already said and no next steps except related work you left undone.
 
 **Self-check:** the final paragraph states a fact not already stated earlier in the reply.
 
 A closing restatement of the process is the single most common source of unread text. If the last
-paragraph would survive deletion without losing a fact, delete it.
+paragraph would survive deletion without losing a fact, delete it. Work that was seen and left alone
+is a fact the reader needs, so a short list of it stays.
 
 ## State gaps directly
 
