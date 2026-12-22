@@ -131,7 +131,11 @@ def test_redaction_tokens(prefix: str) -> None:
 # Payloads are assembled so that no credential-shaped literal sits in the tree.
 _KEY_BODY = "\n".join(["Ab1" * 21 + "A"] * 2 + ["Zz9="])
 _PEM = "-----BEGIN {0}-----\n{1}\n-----END {0}-----"
+_JWT = "eyJ" + "Ab1" * 6 + ".eyJ" + "Ab1-" * 6 + "." + "Ab1_-" * 8
 SECRETS = {
+    "github": "ghp_" + "Ab1" * 12,
+    "github-fine-grained": "github_pat_" + "Ab1" * 7 + "_" + "Ab1" * 19,
+    "github-installation": "ghs_" + "1234567_" + _JWT,
     "gitlab-routable": "glpat-" + "Ab1" * 9 + ".01." + "ab1" * 3,
     "aws-id": "AKIA" + "ABCD" * 4,
     "aws-secret": "aws_secret_access_key" + ' = "' + "Ab1/" * 10,
@@ -149,6 +153,7 @@ SECRETS = {
     "sendgrid": "SG." + "A" * 22 + "." + "b" * 43,
     "digitalocean": "dop_v1_" + "ab12" * 16,
     "vault": "hvs." + "Ab1-" * 8,
+    "openrouter": "sk-or-v1-" + "ab12" * 16,
     "jwt": "eyJ" + "Ab1" * 6 + ".eyJ" + "Ab1" * 6 + "." + "Ab1_" * 8,
     "pem": _PEM.format("RSA PRIVATE KEY", _KEY_BODY),
     "pem-escaped": _PEM.format("PRIVATE KEY", _KEY_BODY).replace("\n", "\\n"),
@@ -171,6 +176,8 @@ QUOTED_KEYS = {
 ORDINARY = (
     "highs_and_lows_over_time_window",
     "weighs_each_candidate_by_score",
+    "disk-" + "3f786850e387550fdab836ed7e6dc881de23001b",
+    "risk_test_" + "characterization",
     "3f786850e387550fdab836ed7e6dc881de23001b",
     "sha256:" + "ab12" * 16,
     "sha512-" + "Ab1/" * 21 + "==",
@@ -208,10 +215,29 @@ def test_redacts_private_keys_quoted_in_code_and_diffs(name: str) -> None:
     assert "PRIVATE KEY" not in redacted and redacted.endswith("[REDACTED]\nafter")
 
 
-@pytest.mark.parametrize("name", ["aws-id", "npm", "anthropic"])
-def test_redacts_credentials_after_an_escaped_newline(name: str) -> None:
-    assert text.redact_secrets(f"key:\\n{SECRETS[name]}") == "key:\\n[REDACTED]"
-    assert text.redact_secrets("key:\\nghp_" + "A" * 36) == "key:\\n[REDACTED]"
+@pytest.mark.parametrize(
+    "before",
+    [
+        "\x1b[32m",
+        "\x1b[2K",
+        "%20",
+        "%3a",
+        "%250A",
+        "\\x0a",
+        "\\U0000000A",
+        "\\12",
+        "\\n",
+        "=",
+    ],
+)
+def test_redacts_credentials_right_after_encoded_text(before: str) -> None:
+    for name, secret in SECRETS.items():
+        assert text.redact_secrets(before + secret) == before + "[REDACTED]", name
+    if before not in ("\x1b[2K", "%250A", "\\U0000000A", "\\12"):
+        lowercase = "sk-" + "ab12" * 8
+        assert text.redact_secrets(before + lowercase) == before + "[REDACTED]"
+    certificate_header = "eyJ" + "Ab1" * 900 + _JWT.removeprefix("eyJ" + "Ab1" * 6)
+    assert "Ab1" not in text.redact_secrets(before + certificate_header)
 
 
 @pytest.mark.parametrize("value", ORDINARY)
