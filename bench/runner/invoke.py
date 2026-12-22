@@ -15,6 +15,7 @@ reads the child's Workflow-record return envelope for pipeline failures, and loc
 dry-run payload. Stdlib-only.
 """
 
+import fcntl
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -513,38 +515,52 @@ _INSTRUCTION_FILES = (
 )
 
 
-def _seed_trust(config_dir, worktree):
-    """Merge ``worktree`` into ``.claude.json`` projects as trust-accepted.
+# A second is far longer than any config write takes.
+_CONFIG_READS = 10
 
-    Preserves any existing file content (other projects, other top-level keys); a
-    corrupt/absent file is treated as empty rather than raising.
+
+def _update_config(path, change):
+    """Apply ``change`` to a JSON config file that side-by-side reviews and Claude share.
+
+    One lock serializes our own writers, and the file is replaced whole so no child reads
+    half of it. Claude does not take the lock, so a torn read is tried again before the
+    file counts as corrupt, which is treated as empty.
     """
-    config_dir = Path(config_dir)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    path = config_dir / ".claude.json"
-
-    data = {}
-    if path.exists():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (ValueError, OSError):
-            data = {}
-    if not isinstance(data, dict):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(".bench-config.lock"), "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         data = {}
+        for _ in range(_CONFIG_READS if path.exists() else 0):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                break
+            except (ValueError, OSError):
+                time.sleep(0.1)
+        if not isinstance(data, dict):
+            data = {}
+        if change(data) is False:
+            return
+        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".bench-config")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+        os.replace(tmp, path)
 
-    projects = data.get("projects")
-    if not isinstance(projects, dict):
-        projects = {}
 
+def _seed_trust(config_dir, worktree):
+    """Mark ``worktree`` as trusted in ``.claude.json``, keeping everything else in it."""
     key = str(Path(worktree).resolve())
-    entry = projects.get(key)
-    if not isinstance(entry, dict):
-        entry = {}
-    entry["hasTrustDialogAccepted"] = True
-    projects[key] = entry
-    data["projects"] = projects
 
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    def trust(data):
+        projects = data.get("projects")
+        if not isinstance(projects, dict):
+            projects = data["projects"] = {}
+        entry = projects.get(key)
+        if not isinstance(entry, dict):
+            entry = projects[key] = {}
+        entry["hasTrustDialogAccepted"] = True
+
+    _update_config(Path(config_dir) / ".claude.json", trust)
 
 
 def _isolate_instructions(config_dir, run_dir):
@@ -554,28 +570,20 @@ def _isolate_instructions(config_dir, run_dir):
     or another repository would load that home's or repository's instructions into every agent.
     Files in the reviewed repository itself still load, as they do for a user.
     """
-    path = Path(config_dir) / "settings.json"
-    try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
-        settings = {}
-    if not isinstance(settings, dict):
-        settings = {}
     excludes = [
         str(parent / name)
         for parent in Path(run_dir).resolve().parents
         for name in _INSTRUCTION_FILES
     ]
-    # Overlapping runs from another workspace may share this config, so only ever add.
-    kept = settings.get("claudeMdExcludes") or []
-    if set(excludes) <= set(kept):
-        return
-    settings["claudeMdExcludes"] = [*kept, *(e for e in excludes if e not in kept)]
-    # Lanes share this config, so a child must never read a half-written file.
-    fd, tmp = tempfile.mkstemp(dir=config_dir, suffix=".settings")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(settings, handle, indent=2)
-    os.replace(tmp, path)
+
+    def exclude(settings):
+        # Overlapping runs from another workspace may share this config, so only ever add.
+        kept = settings.get("claudeMdExcludes") or []
+        if set(excludes) <= set(kept):
+            return False
+        settings["claudeMdExcludes"] = [*kept, *(e for e in excludes if e not in kept)]
+
+    _update_config(Path(config_dir) / "settings.json", exclude)
 
 
 def resolve_gh_token(base_env):

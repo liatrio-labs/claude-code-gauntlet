@@ -13,7 +13,9 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
@@ -185,6 +187,44 @@ def test_build_env_keeps_operator_instructions_and_memory_out_of_reviews(tmp_pat
     assert not any(Path(p).is_relative_to(reviewed) for p in excluded)
     assert settings["theme"] == "dark"
     assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+
+
+def test_side_by_side_reviews_never_drop_each_others_config(tmp_path):
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / ".claude.json").write_text('{"oauthAccount": {}}', encoding="utf-8")
+
+    def seed(index):
+        invoke._seed_trust(config, tmp_path / f"wt{index}")
+        invoke._isolate_instructions(config, tmp_path / f"ws{index}" / "runs" / "r")
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(seed, range(40)))
+
+    saved = json.loads((config / ".claude.json").read_text(encoding="utf-8"))
+    settings = json.loads((config / "settings.json").read_text(encoding="utf-8"))
+    assert "oauthAccount" in saved
+    assert len(saved["projects"]) == 40
+    assert all(
+        str((tmp_path / f"ws{i}" / "CLAUDE.md").resolve())
+        in settings["claudeMdExcludes"]
+        for i in range(40)
+    )
+
+
+def test_a_half_written_login_file_is_read_again(tmp_path):
+    path = tmp_path / ".claude.json"
+    path.write_text('{"oauthAcc', encoding="utf-8")
+    finish = threading.Timer(
+        0.15, path.write_text, ['{"oauthAccount": {}}'], {"encoding": "utf-8"}
+    )
+    finish.start()
+
+    invoke._seed_trust(tmp_path, tmp_path / "wt")
+
+    finish.join()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert set(saved) == {"oauthAccount", "projects"}
 
 
 def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
