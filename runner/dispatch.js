@@ -11,10 +11,12 @@ export const DEFAULT_LIMITS = Object.freeze({
   reviewTimeoutMs: 90 * 60_000,
 });
 
-// `rateLimited` is retried. `permanent` means no later call can succeed, so it stops the review.
+// `rateLimited` is retried. `invalidAnswer` is sent back to the model once with the reason.
+// `permanent` means no later call can succeed, so it stops the review.
 export class AgentFailure extends Error {
-  constructor(message, { permanent = false, rateLimited = false } = {}) {
+  constructor(message, { permanent = false, rateLimited = false, invalidAnswer = false } = {}) {
     super(message);
+    this.invalidAnswer = invalidAnswer;
     this.permanent = permanent;
     this.rateLimited = rateLimited;
   }
@@ -54,7 +56,7 @@ export function createDispatcher({ adapter, limits, signal, stop }) {
       // Null is the pipeline's own word for an agent that gave no answer.
       if (answer.value === null) return answer;
       const errors = schemaErrors(answer.value, options.schema);
-      if (errors.length) throw new AgentFailure(`the answer does not match its schema: ${errors.join('; ')}`);
+      if (errors.length) throw new AgentFailure(`the answer does not match its schema: ${errors.join('; ')}`, { invalidAnswer: true });
       return answer;
     } catch (error) {
       if (deadline.aborted && !signal.aborted) {
@@ -68,22 +70,29 @@ export function createDispatcher({ adapter, limits, signal, stop }) {
     await pool.take();
     const call = { label: options.label, agentType: options.agentType, model: options.model, attempts: 0, usage: null, error: null };
     calls.push(call);
+    let request = prompt;
+    let rateLimits = 0;
     try {
       for (;;) {
         call.attempts += 1;
         try {
-          const answer = await attempt(prompt, options);
+          const answer = await attempt(request, options);
           call.usage = answer.usage ?? null;
           return plainCopy(answer.value);
         } catch (error) {
           if (error.permanent) stop(error);
-          if (!error.rateLimited || call.attempts > limits.maxRetries) throw error;
-          await delay(limits.retryDelayMs * 2 ** (call.attempts - 1), undefined, { signal });
+          if (error.invalidAnswer && request === prompt) {
+            request = `${prompt}\n\nAn earlier answer to this task was rejected: ${error.message}\nAnswer the task again and correct that.`;
+          } else if (error.rateLimited && rateLimits < limits.maxRetries) {
+            await delay(limits.retryDelayMs * 2 ** rateLimits, undefined, { signal });
+            rateLimits += 1;
+          } else throw error;
         }
       }
     } catch (error) {
       call.error = signal.aborted ? String(signal.reason?.message ?? signal.reason) : error.message;
-      throw new Error(call.error);
+      // A stopped review can make no later call either, whatever stopped it.
+      throw new AgentFailure(call.error, { permanent: signal.aborted });
     } finally {
       pool.give();
     }

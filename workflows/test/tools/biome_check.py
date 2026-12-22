@@ -261,7 +261,9 @@ def main(
         extra = args.extra[1:] if args.extra[:1] == ["--"] else args.extra
         command = build_command(binary, extra)
         runner = _run_process if run is None else run
-        return max([runner(command, folder) for folder in LINTED_DIRS])
+        codes = [runner(command, folder) for folder in LINTED_DIRS]
+        # A process killed by a signal has a negative code.
+        return next((code for code in codes if code != 0), 0)
     except BiomeUsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

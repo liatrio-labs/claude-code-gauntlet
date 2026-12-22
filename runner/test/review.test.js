@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runReview } from '../review.js';
@@ -37,6 +37,22 @@ test('an output folder holds one review', async () => {
   const { args, adapter } = setup();
   await runReview({ args, adapter });
   await assert.rejects(runReview({ args, adapter }), /already holds a review/);
+
+  const claude = setup();
+  mkdirSync(claude.args.outputDir);
+  writeFileSync(join(claude.args.outputDir, 'code-gauntlet-report-abc1234.md'), 'made by Claude Code');
+  await assert.rejects(runReview(claude), /already holds a review/);
+});
+
+test('a stop during saving still leaves a whole review', async (t) => {
+  const { args, adapter } = setup();
+  const stopper = new AbortController();
+  const watch = setInterval(() => { if (existsSync(join(args.outputDir, 'runner-envelope.json'))) stopper.abort(new Error('stopped')); }, 1);
+  t.after(() => clearInterval(watch));
+  const result = await runReview({ args, adapter, signal: stopper.signal });
+  assert.equal(stopper.signal.aborted, true);
+  assert.equal(result.ok, true);
+  assert.match(read(args, `code-gauntlet-report-${args.headShaShort}.md`), /pipeline_version=/);
 });
 
 test('a stopped review is not saved, even though the pipeline tolerates failed agents', async () => {

@@ -221,7 +221,10 @@ def test_fetch_url_builds_the_pinned_request() -> None:
     assert urlopen.call_args.kwargs["timeout"] == 30
 
 
-def test_main_wires_the_default_process_adapter(pin_file: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("codes", [(17, 0), (0, 17), (-9, 0)])
+def test_main_fails_when_either_folder_does(
+    pin_file: Path, tmp_path: Path, codes: tuple[int, int]
+) -> None:
     final = tmp_path / TEST_VERSION / ASSET
     final.parent.mkdir(parents=True)
     final.write_bytes(DATA)
@@ -232,14 +235,14 @@ def test_main_wires_the_default_process_adapter(pin_file: Path, tmp_path: Path) 
     with patch.object(
         biome_check.subprocess,
         "run",
-        side_effect=[SimpleNamespace(returncode=17), SimpleNamespace(returncode=0)],
+        side_effect=[SimpleNamespace(returncode=code) for code in codes],
     ) as subprocess_run:
         code = main(
             ["--asset", ASSET, "--cache-dir", str(tmp_path)],
             environ={"HOME": str(tmp_path)},
             fetch=no_fetch,
         )
-    assert code == 17
+    assert code == next(code for code in codes if code)
     assert [call.kwargs["cwd"] for call in subprocess_run.call_args_list] == list(
         biome_check.LINTED_DIRS
     )

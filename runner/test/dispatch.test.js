@@ -40,13 +40,23 @@ test('a rate limit is retried up to the limit; any other failure is not', async 
   await assert.rejects(limited(3).agent('p', options), /slow down/);
 
   const broken = dispatcher(async () => { throw new AgentFailure('crashed'); });
-  await assert.rejects(broken.agent('p', options), /crashed/);
+  await assert.rejects(broken.agent('p', options), { message: 'crashed', permanent: false });
   assert.equal(broken.calls[0].attempts, 1);
   assert.equal(broken.stopper.signal.aborted, false);
 });
 
-test('an answer that breaks its schema is a failure', async () => {
-  await assert.rejects(dispatcher(async () => ({ value: { n: 'one' } })).agent('p', options), /does not match its schema: \$\.n: type/);
+test('an answer that breaks its schema goes back once with the reason, then fails', async () => {
+  const answering = (...answers) => {
+    const prompts = [];
+    return { prompts, ...dispatcher(async ({ prompt }) => { prompts.push(prompt); return { value: { n: answers.shift() } }; }) };
+  };
+  const corrected = answering('one', 1);
+  assert.deepEqual(await corrected.agent('p', options), { n: 1 });
+  assert.match(corrected.prompts[1], /^p\n\n.*does not match its schema: \$\.n: type/);
+
+  const stubborn = answering('one', 'two', 3);
+  await assert.rejects(stubborn.agent('p', options), /does not match its schema/);
+  assert.equal(stubborn.prompts.length, 2);
 });
 
 test('a call past its deadline fails alone', async () => {
@@ -67,6 +77,6 @@ test('a permanent failure or the call limit stops the review and every later cal
     const { agent, stopper } = dispatcher(run, limits);
     await Promise.allSettled([agent('p', options), agent('p', options)]);
     assert.equal(stopper.signal.reason.message, reason);
-    await assert.rejects(agent('p', options), { message: reason });
+    await assert.rejects(agent('p', options), { message: reason, permanent: true });
   }
 });

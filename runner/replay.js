@@ -59,7 +59,7 @@ export async function replayRecord({ record, pipeline, outputDir, signal }) {
     await writeFile(envelopePath, JSON.stringify({
       ...envelope, persistReturn: relocate(envelope.persistReturn, record.args.outputDir, outputDir),
     }));
-    const receipt = await saveArtifacts({ envelopePath, outputDir, python: record.args.python, signal });
+    const receipt = await saveArtifacts({ envelopePath, outputDir, python: record.args.python });
     saved = receipt.ok;
     if (!saved) failures.push(...receipt.errors, ...receipt.gaps);
   }

@@ -1,6 +1,6 @@
 // Runs one review from a finished pipeline input, with agents supplied by a host adapter.
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { loadPipeline, parallel } from '../workflows/host/pipelineHost.js';
 import { createDispatcher, DEFAULT_LIMITS } from './dispatch.js';
@@ -10,14 +10,17 @@ export const MANIFEST = 'runner-manifest.json';
 export const ENVELOPE = 'runner-envelope.json';
 
 // Artifact names carry only the commit, so a folder can hold one review. An exclusive create
-// is what keeps a second review of the same commit out of it.
+// is what keeps a second review of the same commit out of it. Claude Code leaves no manifest, so
+// its reviews are known by their report.
 export async function claimOutputDir(outputDir, manifest) {
   await mkdir(outputDir, { recursive: true });
+  const taken = `${outputDir} already holds a review; prepare each review in its own folder`;
+  if ((await readdir(outputDir)).some((name) => name.startsWith('code-gauntlet-report-'))) throw new Error(taken);
   try {
     await writeFile(join(outputDir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
   } catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    throw new Error(`${outputDir} already holds a review; prepare each review in its own folder`);
+    throw new Error(taken);
   }
 }
 
@@ -49,7 +52,7 @@ export async function runReview({ args, adapter, limits = {}, signal }) {
     const envelopePath = join(args.outputDir, ENVELOPE);
     await writeFile(envelopePath, JSON.stringify(envelope));
     if (!envelope.ok) return { ok: false, error: envelope.error, envelope, calls };
-    const receipt = await saveArtifacts({ envelopePath, outputDir: args.outputDir, python: args.python, signal: running });
+    const receipt = await saveArtifacts({ envelopePath, outputDir: args.outputDir, python: args.python });
     return { ok: receipt.ok, error: receipt.ok ? null : [...receipt.errors, ...receipt.gaps].join('; '), envelope, receipt, calls };
   } finally {
     clearTimeout(timer);
