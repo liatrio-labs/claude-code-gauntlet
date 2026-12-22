@@ -12,7 +12,7 @@ LAYERS = [
     "scorer score observations provenance stages ledger scoring_costs profiles",
     "validity invoke check checkpoint run description_eval delivery_replay validate_replay validation_replay",
     "leaks",
-    "populations looks audit compare simulation report windows verdict_analysis top_comments",
+    "populations looks audit compare simulation report windows verdict_analysis comment_replay",
 ]
 
 

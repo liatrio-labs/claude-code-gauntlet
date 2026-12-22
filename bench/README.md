@@ -444,12 +444,49 @@ Its first `RELEASES` entry is the current release: `python3 bench/publish_result
 Active scores and the read-only historical release dashboard appear in separate epoch sections.
 The header identifies the latest ledger entry, so committed inputs reproduce the committed page.
 
-## Known bugs in the first comments
+## Replay delivery rules
 
-`python bench/top_comments.py RUN[,RUN...] ...` cuts each scored review to its first 4, 5 and 8
-comments and counts the known bugs left, along with how many comments at each severity matched one.
-It prints the posted order beside the order and labels this checkout would give the same comments,
-and calls no model. A bug counts as kept only when the comment the judge matched to it is kept, not a duplicate of that comment. Each argument is one lane, and a later run in a lane replaces the PRs it reviewed again.
+`python bench/replay_comments.py RUN[,RUN...] ...` replays stored, already judged
+inline comments without calling a model. Each argument is one lane. Within a lane,
+a later run replaces the PRs it reviewed again. A PR missing delivery artifacts
+must be supplied by a later run.
+
+The report gives the posted order and labels, this checkout's ranking and labels,
+and the replay after applying the requested rules. Each view reports known bugs
+caught and total, comment counts and comments per PR, noise, valid extra comments,
+and known bugs kept by the first 4, 5, 8 and all comments, with a severity table.
+Any recorded match to a known bug counts, including a deduplicated sibling.
+Results are given for each lane and pooled.
+
+Rules can be combined. Filter the members of each stored issue, then apply the
+bar and rank the surviving issues before cutting to the requested limit.
+
+```bash
+python bench/replay_comments.py RUN --reviewers bug-detector,security-reviewer \
+  --bar '[{"agents":2},{"consequences":["present_failure"]}]' --top 8
+```
+
+- `--bar JSON` uses the checkout's `earnsInline` function. Each row is an alternative,
+  with an optional minimum agent count and list of allowed consequences.
+- `--reviewers a,b,c` restricts issue members to these agents, including their agreement.
+  A reviewer with no finding in the runs is refused.
+  A kept comment whose original lead was removed counts as approximate because its
+  text was judged with the original lead.
+- `--top N` keeps the first N traced comments by this checkout's ranking.
+- `--ignore-challenge` uses validator verdicts for eligibility and ranking.
+  Findings removed by a challenge verdict that the validator would have admitted
+  are reported as unjudged restorations for the selected reviewers. They have no
+  scored comment or established issue grouping, so they are excluded from recall,
+  inline counts, and the bar and rank cut.
+- `--judge PIN` selects a stored judge score when a run has multiple judge pins.
+  Runs scored by different judges are never pooled.
+  If only one pin is present, the latest-score pointer is used when available.
+- `--json` emits the per-lane and pooled reports as JSON.
+
+The replay uses stored trace links where available and otherwise matches the
+posted finding's title or verdict comment title to the scored comment, using
+the path to resolve ties. Untraced comments retain their posted labels and are
+always kept by delivery filters. Their count is reported in every view.
 
 ## What gets written where
 
@@ -463,7 +500,8 @@ Gitignored (`bench/workspace/`, `bench/.env`):
   `state/` checkpoint files, `scores/{epoch-id}/{score-id}/` packets and
   `latest-score.json`
 - `bench/workspace/claude-home/` — isolated `HOME`/`CLAUDE_CONFIG_DIR` so
-  operator config never leaks into a run
+  operator config never leaks into a run. Reviews also skip instruction files
+  above the reviewed repository, and saved memory is off
 - `bench/.env` — your API key(s), and the optional
   `CLAUDE_CODE_OAUTH_TOKEN` for `--child-auth subscription`
 
