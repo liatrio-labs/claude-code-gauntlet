@@ -1275,6 +1275,19 @@ class PluginIdentityGuardTest(InvokeTestBase):
         self.assertEqual(res.status, "invalid")
         self.assertEqual(res.reason, "plugin_identity_mismatch")
 
+    def test_wrong_script_path_is_caught_in_a_linked_login_folder(self):
+        login = Path(self.tmp) / "login"
+        login.mkdir()
+        home = Path(self.tmp) / "home"
+        home.mkdir()
+        (home / "config").symlink_to(login)
+        res = self._run(
+            "wrong_script_path",
+            extra_env={"BENCH_CLAUDE_HOME": str(home)},
+            child_auth="subscription",
+        )
+        self.assertEqual(res.reason, "plugin_identity_mismatch")
+
     def test_clean_identity_still_ok(self):
         res = self._run("ok")
         self.assertEqual(res.status, "ok")

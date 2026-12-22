@@ -350,7 +350,7 @@ def launch(command, source, dest, auth, timeout):
     }
     env = invoke.build_env(pr, dest, os.environ, child_auth=auth)
     invoke._seed_trust(Path(env["CLAUDE_CONFIG_DIR"]), dest / "worktree")
-    home = Path(env["CLAUDE_CONFIG_DIR"]).parent
+    home = Path(env["HOME"])
     if auth == "subscription" and invoke.api_key_helper_files(home):
         raise ValueError("isolated Claude settings contain an apiKeyHelper")
     baseline = invoke.snapshot_workflow_records(home)

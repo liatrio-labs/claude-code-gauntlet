@@ -759,7 +759,7 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
 
     config_dir = login or claude_home / "config"
-    if login:
+    if login and child_auth == SUBSCRIPTION_AUTH_MODE:
         _link_keychain(claude_home)
     env["HOME"] = str(claude_home)
     env["CLAUDE_CONFIG_DIR"] = str(config_dir)
@@ -1563,7 +1563,7 @@ def invoke_review(
     # Snapshot the plugin repo's pre-run dirty state so the post-run integrity guard flags
     # only NEW mutations the child introduced — never a pre-existing local edit.
     baseline_dirty = _plugin_dirty_paths(REPO_ROOT) or frozenset()
-    claude_home = Path(env["CLAUDE_CONFIG_DIR"]).parent
+    claude_home = Path(env["HOME"])
     wf_baseline = snapshot_workflow_records(claude_home)
 
     cmd = [
