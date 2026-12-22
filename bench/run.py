@@ -10,12 +10,11 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import traceback
 from collections import defaultdict
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,9 +25,17 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from bench.runner import checkpoint, invoke, ledger, mirrors, validity  # noqa: E402
-from bench.runner.costs import parse_costs  # noqa: E402
-from bench.runner.epochs import load_epoch  # noqa: E402
+from bench.runner import (  # noqa: E402
+    anchors,
+    checkpoint,
+    invoke,
+    ledger,
+    mirrors,
+    pinned_gh,
+    validity,
+)
+from bench.runner.contracts import ANCHORS, is_pinned  # noqa: E402
+from bench.runner.epochs import load_epoch, recorded_epoch_id  # noqa: E402
 from bench.runner.judges import key_names  # noqa: E402
 
 # Workspace layout (all under bench/workspace/, gitignored). Referenced as module
@@ -50,13 +57,9 @@ _TIER_SUBSET_KEY = {
     "subset": "gate",
     "holdout": "holdout",
     "mini": "mini",
+    "tuning": "tuning",
+    "held-out": "held-out",
 }
-
-# Naive anchor (spec H3): a bare single-pass review -- no --plugin-dir, prompt from the
-# PR title + full diff, a pinned turn budget so it cannot loop. Same isolation envelope
-# and output-capture path as the real review; scored through the same adapter downstream.
-NAIVE_MAX_TURNS = 40
-_ASK_RE = re.compile(r'"(?:name|tool_name)"\s*:\s*"AskUserQuestion"')
 
 
 # --------------------------------------------------------------------------- helpers
@@ -108,7 +111,8 @@ def _make_run_dir(tier):
 def _resolve_tier(tier, subsets, shas):
     """Return the ordered list of golden URLs for ``tier``.
 
-    Counts: smoke=3, mini=6, subset=15, holdout=10, full=all shas.json keys.
+    Counts: smoke=3, mini=6, subset=15, holdout=10, full=all shas.json keys. The second
+    set has tuning and held-out instead, and no tier that joins them.
     """
     if tier == "full":
         return list(shas.keys())
@@ -130,15 +134,19 @@ def _clear_dir(directory):
 
 def _run_epoch(args):
     if getattr(args, "_epoch", None) is None:
-        args._epoch = load_epoch(root=GOLDEN_DIR)
+        run_id = getattr(args, "resume", None) or getattr(args, "retry_failed", None)
+        recorded = recorded_epoch_id(_read_run_manifest(run_id)) if run_id else None
+        args._epoch = load_epoch(
+            epoch_id=getattr(args, "golden_epoch", None) or recorded
+        )
     return args._epoch
 
 
-def _target_urls(tier, explicit=None, *, epoch=None):
+def _target_urls(tier, explicit=None, *, epoch=None, limit=None):
     if explicit:
         return list(explicit)
-    epoch = epoch if epoch is not None else load_epoch(root=GOLDEN_DIR)
-    return _resolve_tier(tier, epoch.subsets, epoch.shas)
+    epoch = epoch if epoch is not None else load_epoch()
+    return _resolve_tier(tier, epoch.subsets, epoch.shas)[:limit]
 
 
 def _read_run_manifest(run_id):
@@ -162,7 +170,9 @@ def _first_target_pr(args):
             epoch=_run_epoch(args),
         )
     elif args.prs or args.tier:
-        urls = _target_urls(args.tier, args.prs, epoch=_run_epoch(args))
+        urls = _target_urls(
+            args.tier, args.prs, epoch=_run_epoch(args), limit=args.limit
+        )
     else:
         return None
     return {"url": urls[0]} if urls else None
@@ -231,6 +241,7 @@ def _compute_diff(worktree, base_sha, head_sha):
         capture_output=True,
         text=True,
         encoding="utf-8",
+        errors="replace",  # A reviewed file can hold bytes that are not UTF-8.
     )
     return result.stdout
 
@@ -379,270 +390,6 @@ def _judge_key_note(env_path, pin, env=None):
     )
 
 
-# ----------------------------------------------------------------------- naive anchor
-
-# The output contract appended to the naive prompt: the bare review has no plugin to
-# capture comments, so it must self-report them as a machine-readable block that
-# _naive_payload_from_result turns into the same dry-run payload the adapter consumes.
-_NAIVE_OUTPUT_CONTRACT = (
-    "\n\nOutput contract: after your review, END your final message with a single "
-    "fenced code block tagged `json` and nothing after it. The block must contain "
-    "exactly this shape:\n"
-    "```json\n"
-    '{"comments": [{"path": "<file path>", "line": <integer line number>, '
-    '"body": "<the full review comment>"}]}\n'
-    "```\n"
-    "Emit one object per distinct issue, in the diff's order; use an empty list "
-    '("comments": []) if you found no issues. Each body must be self-contained and '
-    "stand on its own without referring to your other comments."
-)
-
-# The opening line of a fenced block: ``` plus an optional language tag, at the start
-# of a line, through the newline. Anchored with MULTILINE so backticks *inside* a JSON
-# string (json.dumps keeps the object on one physical line) are never read as a fence.
-_FENCE_OPEN_RE = re.compile(r"^```[^\n]*\n", re.MULTILINE)
-# A whole fenced block (opening fence, lazy body, closing fence) -- used only by the
-# earlier-blocks fallback in _extract_comments, never for the final contract block.
-_JSON_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
-# A single trailing closing fence (with surrounding whitespace) at end of text.
-_TRAILING_FENCE_RE = re.compile(r"\s*```\s*$")
-
-
-def _naive_prompt(pr, diff_text, bench_entry):
-    # Vendored golden data carries pr_title but no PR body; the naive prompt uses the
-    # title plus the full diff (the changes are what the anchor is asked to review).
-    title = (bench_entry or {}).get("pr_title") or "PR #{}".format(pr["pr_number"])
-    return (
-        f"You are reviewing a pull request titled: {title}\n\n"
-        + "Below is the full diff of the change. Review it and report any bugs, "
-        "correctness problems, security issues, or notable quality concerns as concise "
-        "review comments, each citing the file and line it refers to. Only report real, "
-        "grounded issues.\n\n"
-        "----- BEGIN DIFF -----\n"
-        + (diff_text or "")
-        + "\n----- END DIFF -----\n"
-        + _NAIVE_OUTPUT_CONTRACT
-    )
-
-
-def _valid_naive_comment(item):
-    """True when ``item`` is a well-formed naive review comment.
-
-    The adapter downstream reads ``body`` (required) and optional ``path``/``line``,
-    so enforce that shape here: a dict with a non-empty string ``body``, a ``path``
-    that is a string or null, and a ``line`` that is an int or null. Anything else
-    (a bare string, a missing body, a numeric path, a stringified line) is malformed.
-    """
-    if not isinstance(item, dict):
-        return False
-    body = item.get("body")
-    if not isinstance(body, str) or not body.strip():
-        return False
-    path = item.get("path")
-    if path is not None and not isinstance(path, str):
-        return False
-    line = item.get("line")
-    return line is None or (isinstance(line, int) and not isinstance(line, bool))
-
-
-def _parse_comments_block(body):
-    """Return the ``comments`` list from a JSON block body, or None if malformed.
-
-    Well-formed = parses as a dict with a top-level ``comments`` list whose every
-    element passes ``_valid_naive_comment``. Any other shape yields None.
-    """
-    try:
-        obj = json.loads(body.strip())
-    except ValueError:
-        return None
-    if not isinstance(obj, dict) or not isinstance(obj.get("comments"), list):
-        return None
-    block = obj["comments"]
-    return block if all(_valid_naive_comment(c) for c in block) else None
-
-
-def _extract_comments(result_text):
-    """Return the comments list from the naive review's contract block, or None.
-
-    The output contract puts the real answer in the FINAL fenced block, with nothing
-    after it. Primary path: take the last real opening fence's span to the END of the
-    text and strip one trailing fence, then json.loads it -- so a comment body that
-    itself contains ``` cannot truncate the block (backticks inside a JSON string are
-    harmless once the whole block reaches json.loads). A trailing closing fence
-    followed by a newline registers as a fence line with a blank tail, so blank tails
-    are walked past to reach the opener.
-
-    If the last block is malformed, fall back to the earlier-blocks last-wins scan (a
-    block that fails to parse or validate is skipped) -- this both lets the model echo
-    the prompt's example fence and still have its real answer win, and yields None for
-    an all-malformed output (the caller marks the run naive_output_unparseable).
-    """
-    text = result_text or ""
-
-    for match in reversed(list(_FENCE_OPEN_RE.finditer(text))):
-        tail = _TRAILING_FENCE_RE.sub("", text[match.end() :])
-        if not tail.strip():
-            continue  # this fence line was the closing fence -- keep walking back
-        block = _parse_comments_block(tail)
-        if block is not None:
-            return block
-        break  # the contract block is malformed; defer to the earlier-blocks fallback
-
-    comments = None
-    for body in _JSON_BLOCK_RE.findall(text):
-        block = _parse_comments_block(body)
-        if block is not None:
-            comments = block
-    return comments
-
-
-def _naive_payload_from_result(result_text, pr_dir):
-    """Turn the naive review's self-reported comments into the adapter's dry-run payload.
-
-    Parses the last fenced ``json`` block (top-level ``comments`` list) out of the
-    envelope's result text and writes it to ``{pr_dir}/post-review-payload.json`` in the
-    exact GitHub dry-run shape bench/adapter/adapt.py consumes -- it reads only
-    ``platform`` + ``payload.comments``, so ``endpoint``/``method`` are null. Returns the
-    payload path, or None when no parseable block is present (caller marks the run failed,
-    which is retryable via --retry-failed).
-    """
-    comments = _extract_comments(result_text)
-    if comments is None:
-        return None
-    payload = {
-        "platform": "github",
-        "endpoint": None,
-        "method": None,
-        "payload": {"event": "COMMENT", "comments": comments},
-        "skipped": [],
-    }
-    dest = Path(pr_dir) / "post-review-payload.json"
-    dest.write_text(json.dumps(payload), encoding="utf-8")
-    return dest
-
-
-def _invoke_naive(
-    worktree,
-    pr,
-    run_dir,
-    diff_text,
-    bench_entry,
-    timeout_s,
-    child_auth=ledger.API_AUTH_MODE,
-    child_effort=None,
-):
-    """Run the bare single-pass anchor review; return an :class:`invoke.InvokeResult`.
-
-    Reuses the invoke layer's public building blocks (``build_env`` for the identical
-    isolation envelope, ``parse_costs`` for the receipt) but builds its own command
-    (no --plugin-dir, pinned --max-turns, prompt via stdin) and watchdog. No config-echo
-    check applies -- a no-plugin run prints no Headless config block -- and no dry-run
-    payload is expected; naive candidates are extracted downstream from the raw output.
-
-    The anchor is a real ``claude`` invocation, so it needs credentialing exactly like
-    the skill path: ``child_auth`` goes to ``build_env``, which owns the whole decision.
-    """
-    worktree = Path(worktree).resolve()
-    env = invoke.build_env(pr, run_dir, os.environ, child_auth=child_auth)
-    pr_dir = Path(run_dir) / invoke.pr_dir_name(pr)
-    pr_dir.mkdir(parents=True, exist_ok=True)
-    raw_path = pr_dir / "raw-naive.json"
-
-    claude_bin = invoke.pinned_cli(run_dir) or shutil.which(
-        "claude", path=env.get("PATH") or os.environ.get("PATH")
-    )
-    if not claude_bin:
-        return invoke.InvokeResult(
-            "failed", raw_json_path=str(raw_path), reason="claude_not_found"
-        )
-
-    cmd = [
-        claude_bin,
-        "-p",
-        "--output-format",
-        "json",
-        "--dangerously-skip-permissions",
-        "--max-turns",
-        str(NAIVE_MAX_TURNS),
-    ]
-    manifest = (
-        _load_json(Path(run_dir) / "run.json")
-        if (Path(run_dir) / "run.json").is_file()
-        else {}
-    )
-    requested_model = (manifest.get("requested_models") or {}).get(
-        "orchestrator"
-    ) or manifest.get("child_model")
-    if requested_model not in (None, "inherit"):
-        cmd += ["--model", requested_model]
-    if child_effort is not None:
-        cmd += ["--effort", child_effort]
-    prompt = _naive_prompt(pr, diff_text, bench_entry)
-
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(worktree),
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-        text=True,
-        encoding="utf-8",
-    )
-    try:
-        out, _ = proc.communicate(input=prompt, timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        with suppress(ProcessLookupError, PermissionError, OSError):
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-        try:
-            out, _ = proc.communicate(timeout=10)
-        except (subprocess.TimeoutExpired, ValueError, OSError):
-            out = ""
-        raw_path.write_text(out or "", encoding="utf-8")
-        return invoke.InvokeResult(
-            "timeout", raw_json_path=str(raw_path), reason="watchdog_timeout"
-        )
-
-    raw_path.write_text(out or "", encoding="utf-8")
-    if _ASK_RE.search(out or ""):
-        return invoke.InvokeResult(
-            "invalid", raw_json_path=str(raw_path), reason="askuserquestion_detected"
-        )
-
-    envelope = invoke.parse_result_envelope(out)
-    costs = parse_costs(envelope or {})
-    if envelope is None or proc.returncode != 0 or envelope.get("is_error"):
-        # Reuse invoke._fail_reason: it encodes is_error(subtype)/exit_N without the
-        # operator-precedence trap of a local ``subtype or ... if ... else ...`` (which
-        # stored reason "success" for an is_error envelope whose subtype was "success").
-        return invoke.InvokeResult(
-            "failed",
-            cost_usd=costs["cost_usd"],
-            per_model=costs["per_model"],
-            raw_json_path=str(raw_path),
-            reason=invoke._fail_reason(proc.returncode, envelope),
-        )
-
-    payload_path = _naive_payload_from_result(envelope.get("result"), pr_dir)
-    if payload_path is None:
-        return invoke.InvokeResult(
-            "failed",
-            cost_usd=costs["cost_usd"],
-            per_model=costs["per_model"],
-            raw_json_path=str(raw_path),
-            reason="naive_output_unparseable",
-        )
-
-    return invoke.InvokeResult(
-        "ok",
-        cost_usd=costs["cost_usd"],
-        per_model=costs["per_model"],
-        payload_path=str(payload_path),
-        raw_json_path=str(raw_path),
-    )
-
-
 # ------------------------------------------------------------------------- per-PR flow
 
 
@@ -783,7 +530,6 @@ def _run_prs(
             continue
 
         number = meta["pr_number"]
-        clone_url = "https://github.com/{}/{}.git".format(meta["owner"], meta["repo"])
         pr = {"url": url, **meta}
         # pr-{owner}-{repo}-{n}: golden URLs reuse pull numbers across repos, so a bare
         # pr-{n} would collide on --tier full. run.py, invoke.py, and score.py share
@@ -797,15 +543,7 @@ def _run_prs(
         # Mirror clone/fetch is per-PR: a single bad repo must fail only its own PR,
         # never abort the tier. Input drift (make_worktree) is a distinct outcome.
         try:
-            mirror = fixture_mirror or mirrors.ensure_mirror(clone_url, MIRRORS_DIR)
-            mirrors.make_worktree(
-                mirror,
-                meta["head_sha"],
-                meta["base_sha"],
-                meta["base_ref"],
-                worktree,
-                pr_number=number,
-            )
+            mirror = mirrors.checkout(meta, MIRRORS_DIR, worktree, fixture_mirror)
         except mirrors.DriftError as exc:
             _checkpoint_attempt(
                 run_dir,
@@ -844,17 +582,23 @@ def _run_prs(
             diff_text = _compute_diff(worktree, meta["base_sha"], meta["head_sha"])
             (pr_dir / "diff.patch").write_text(diff_text, encoding="utf-8")
 
+            if is_pinned(meta):
+                about = pinned_gh.fetch_description(meta["owner"], meta["repo"], number)
+                pinned_gh.install(
+                    pr_dir / "gh", {**pr, **about, "worktree": str(worktree.resolve())}
+                )
+
             _clear_dir(output_dir)
             # Snapshot per-child Workflow records before invoke so we can copy only
             # this PR's new/changed wf_*.json into pr_dir/workflows/ (G3 plugin-identity
             # gate). raw.json is the result envelope and never carries scriptPath.
-            is_naive = anchor == "naive"
             claude_home = invoke._claude_home(run_dir, os.environ)
             wf_baseline = (
-                {} if is_naive else invoke.snapshot_workflow_records(claude_home)
+                {} if anchor else invoke.snapshot_workflow_records(claude_home)
             )
-            if is_naive:
-                result = _invoke_naive(
+            if anchor:
+                result = anchors.invoke_anchor(
+                    anchor,
                     worktree,
                     pr,
                     run_dir,
@@ -876,7 +620,7 @@ def _run_prs(
                     child_auth=child_auth,
                 )
             _collect_artifacts(output_dir, pr_dir)
-            if not is_naive:
+            if not anchor:
                 invoke.collect_workflow_records(claude_home, pr_dir, wf_baseline)
                 from bench.runner.stages import collect_trace
 
@@ -1028,9 +772,7 @@ def _write_manifest(run_dir, run_id, tier, urls, timeout_s, args):
     env_fingerprint["config_echo"] = invoke.EXPECTED_ECHO_RECEIPT
     env_fingerprint["ambient_scrubbed"] = ambient_scrubbed
     invocation = (
-        f"naive:single-pass max-turns={NAIVE_MAX_TURNS}"
-        if args.anchor == "naive"
-        else "headless:/code-gauntlet"
+        ANCHORS[args.anchor].invocation if args.anchor else "headless:/code-gauntlet"
     )
     manifest = {
         "run_id": run_id,
@@ -1038,19 +780,9 @@ def _write_manifest(run_dir, run_id, tier, urls, timeout_s, args):
         "git_sha": _git_short_sha(),
         "started": _utc_iso(),
         "anchor": args.anchor,
-        # The naive anchor is its own baseline (not a deep-review pipeline), so it carries
-        # no tool label -- score._tool_label gives an explicit tool precedence over anchor,
-        # so writing one here would mask the "naive-anchor" ledger label. A skill run records
-        # the selected pipeline (deep-review-v2|v3) verbatim for the ledger row.
-        "tool": None if args.anchor == "naive" else args.tool,
-        # The child-session model pin, resolved per-tool. Naive anchor runs record None
-        # (they run _invoke_naive, not the skill) -- mirrors the tool field above.
-        "child_model": (
-            None
-            if args.anchor == "naive"
-            else _resolve_child_model(args.tool, args.child_model)
-        ),
-        # The naive anchor also spends a child session whose effort must survive retries.
+        # An explicit tool outranks the anchor's own label, so an anchor records none.
+        "tool": None if args.anchor else args.tool,
+        "child_model": _resolve_child_model(args.tool, args.child_model),
         "child_effort": args.child_effort,
         # Every child authenticates, so scoring needs the credential mode for every run.
         "child_auth": child_auth,
@@ -1160,7 +892,7 @@ def _new_run(args):
     if args.prs:
         tier, urls = "custom", _target_urls(args.tier, args.prs, epoch=epoch)
     else:
-        tier, urls = args.tier, _target_urls(args.tier, epoch=epoch)
+        tier, urls = args.tier, _target_urls(args.tier, epoch=epoch, limit=args.limit)
     if getattr(args, "_window", None):
         urls = list(args._window.pr_urls)
     fixture_urls = set(subsets.get("review_md_fixtures", []))
@@ -1209,12 +941,12 @@ def _resume(run_id, args, retry):
         manifest.get("anchor") if manifest.get("anchor") is not None else args.anchor
     )
     # Prefer the manifest's recorded pipeline so a resume re-runs the same tool it began
-    # with; fall back to the CLI default for pre-tool run.json files (or a naive run, whose
-    # None tool is unused because the anchor path skips the skill).
+    # with; fall back to the CLI default for pre-tool run.json files (or an anchor, whose
+    # None tool is unused because it skips the skill).
     tool = manifest.get("tool") or args.tool
     # Same precedence for the child-model pin: the manifest value wins so a resume re-runs
-    # the same model it began with; fall back to the per-tool default for pre-child_model
-    # run.json files (or a naive run, whose None value is unused by the anchor path).
+    # the same model it began with; fall back to the per-tool default for run.json files
+    # that predate the field.
     child_model = (
         (manifest.get("requested_models") or {}).get("orchestrator")
         or manifest.get("child_model")
@@ -1305,7 +1037,7 @@ def _score_only(
         return 2
     try:
         options = {
-            "epoch_id": epoch_id,
+            "epoch_id": epoch_id or recorded_epoch_id(_read_run_manifest(run_id)),
             "attempt_selection": validity.scoring_selection(run_dir),
         }
         if attribution:
@@ -1365,7 +1097,7 @@ def _check_only(run_id):
     )
     for failure in result.get("failures") or []:
         print(f"  FAIL: {failure}", file=sys.stderr)
-    # Naive-anchor refusal is a usage error (exit 2), not a smoke-gate failure.
+    # Refusing an anchor run is a usage error (exit 2), not a smoke-gate failure.
     if result.get("refused"):
         return 2
     return 0 if result.get("ok") else 1
@@ -1383,9 +1115,16 @@ def parse_args(argv=None):
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument(
         "--tier",
-        choices=["smoke", "mini", "subset", "holdout", "full"],
+        choices=[*_TIER_SUBSET_KEY, "full"],
         help="which PR set to run (smoke=3, mini=6 paired cut, subset=15 gate, "
-        "holdout=10, full=50)",
+        "holdout=10, full=50; the second set has tuning and held-out)",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        metavar="N",
+        help="only the first N PRs of the tuning or held-out tier, whose order keeps "
+        "every language in proportion",
     )
     parser.add_argument(
         "--runs", type=int, default=1, help="number of sequential runs (own dir each)"
@@ -1407,7 +1146,10 @@ def parse_args(argv=None):
     )
     parser.add_argument("--timeout-mins", type=int, default=45, dest="timeout_mins")
     parser.add_argument(
-        "--anchor", choices=["naive"], help="bare single-pass anchor review"
+        "--anchor",
+        choices=list(ANCHORS),
+        help="review with a comparison reviewer instead of the plugin: one bare prompt, "
+        "or Claude Code's built-in /code-review, which runs at --child-effort",
     )
     parser.add_argument(
         "--tool",
@@ -1455,7 +1197,12 @@ def parse_args(argv=None):
         help="with --score-only, the epoch judge that scores (default: the headline "
         "judge; the other one is the cross-check)",
     )
-    parser.add_argument("--golden-epoch", metavar="EPOCH_ID")
+    parser.add_argument(
+        "--golden-epoch",
+        metavar="EPOCH_ID",
+        help="which bug set to run or score (default: the first set, or the set the run "
+        "recorded)",
+    )
     parser.add_argument("--unseal-holdout", help="one-time final-SHA unseal receipt")
     parser.add_argument(
         "--check",
@@ -1500,7 +1247,34 @@ def parse_args(argv=None):
             parser.error(
                 "--prs contains URL(s) not in shas.json: {}".format(", ".join(unknown))
             )
+        sealed = set(urls) & set(_run_epoch(args).subsets.get("held-out", ()))
+        if sealed:
+            parser.error(
+                "--prs cannot pick from the held-out split, which is for final "
+                "comparisons: use --tier held-out, or PRs from the tuning split"
+            )
         args.prs = urls
+    if args.tier:
+        subsets = _run_epoch(args).subsets
+        tiers = [t for t, key in _TIER_SUBSET_KEY.items() if key in subsets]
+        if "held-out" not in subsets:
+            tiers.append("full")
+        if args.tier not in tiers:
+            parser.error(
+                f"--tier {args.tier} is not in this bug set, which has: {', '.join(tiers)}"
+            )
+    if args.limit is not None and (
+        args.limit < 1 or args.prs or args.tier not in ("tuning", "held-out")
+    ):
+        parser.error("--limit needs a positive number and --tier tuning or held-out")
+    if (
+        args.anchor
+        and ANCHORS[args.anchor].needs_model_and_effort
+        and (args.child_model in (None, "inherit") or args.child_effort is None)
+    ):
+        parser.error(
+            f"--anchor {args.anchor} requires --child-model and --child-effort"
+        )
     return args
 
 
@@ -1607,7 +1381,7 @@ def main(argv=None):
             value = getattr(args, key) or (prior_manifest or {}).get(key)
             setattr(args, key, str(Path(value).resolve()) if value else None)
         urls = (prior_manifest or {}).get("pr_urls") or (
-            _target_urls(args.tier, args.prs, epoch=_run_epoch(args))
+            _target_urls(args.tier, args.prs, epoch=_run_epoch(args), limit=args.limit)
             if args.tier or args.prs
             else ()
         )
@@ -1656,7 +1430,7 @@ def main(argv=None):
                 epoch=_run_epoch(args),
             )
             urls = prior.get("pr_urls") or _target_urls(
-                args.tier, args.prs, epoch=_run_epoch(args)
+                args.tier, args.prs, epoch=_run_epoch(args), limit=args.limit
             )
             if not validity.same_pr_set(urls, window.pr_urls):
                 raise ValueError("window requested PR matrix mismatch")

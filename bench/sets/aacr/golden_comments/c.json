@@ -1,0 +1,397 @@
+[
+ {
+  "pr_title": "GPU Vulkan: Fix recursive Submit calls causing defrag to fail",
+  "url": "https://github.com/libsdl-org/SDL/pull/12718",
+  "comments": [
+   {
+    "comment": "Submit-time cleanup (finished command buffers, empty allocations, pending destroys) now runs only on presenting submits, so non-presenting workloads accumulate resources without bound\n\nVULKAN_Submit now wraps the fence sweep that calls VULKAN_INTERNAL_CleanCommandBuffer, the checkEmptyAllocations release and VULKAN_INTERNAL_PerformPendingDestroys in `if (presenting)` (SDL_gpu_vulkan.c:10532-10570), with presenting = presentDataCount > 0 (10424). Headless/offscreen rendering, compute-only loops, and frames submitted while a window is minimized (no swapchain texture acquired, so no presentData) never recycle submitted command buffers, their fences and tracked resource references, never free empty allocations and never destroy released buffers/textures, until an explicit SDL_WaitForGPUIdle/WaitForGPUFences. submittedCommandBuffers and the command pools keep growing and GPU memory is never returned; before the PR every submit reclaimed completed work.\n\nMust say cleanup / command-buffer recycling / pending destroys no longer happen on non-presenting submits, so headless/offscreen/compute (or minimized) apps accumulate or leak resources. Comments only about moving the defrag call or brace style do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "CycleActiveTexture records the default-layout transition on the new texture before the NULL check, crashing on allocation failure\n\nVULKAN_INTERNAL_CycleActiveTexture (SDL_gpu_vulkan.c:5876-5889) now calls VULKAN_INTERNAL_TextureTransitionToDefaultUsage(renderer, commandBuffer, UNINITIALIZED, texture) immediately after VULKAN_INTERNAL_CreateTexture and before the existing `if (!texture) return;`. CreateTexture returns NULL on image creation/memory bind failure, and TextureTransitionToDefaultUsage dereferences texture->subresourceCount (2835), so cycling a texture under memory pressure crashes instead of taking the failure path.\n\nMust name the transition happening before the NULL check (ordering) in CycleActiveTexture. A generic NULL-check remark elsewhere does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "isDefrag field comment still says the command buffer was created for defragging\n\nDefragmentMemory now sets isDefrag on the application's presenting command buffer (SDL_gpu_vulkan.c:10608) instead of on a dedicated command buffer it acquired, but the VulkanCommandBuffer field comment at line 1070 still reads 'Whether this CB was created for defragging', which the change made wrong and which misdescribes why CleanCommandBuffer resets defragInProgress for that buffer.\n\nMust say the isDefrag comment is now inaccurate because the flag marks the presenting/app command buffer carrying defrag work.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "A cycled texture's only default-layout initialization now rides the application's command buffer, so cancelling that buffer leaves the active texture in UNDEFINED layout while SDL assumes the default layout\n\nVULKAN_INTERNAL_CycleActiveTexture (SDL_gpu_vulkan.c:5876-5885) now creates the replacement texture with transitionToDefaultLayout=false and records its UNINITIALIZED->default-layout barrier on the caller's commandBuffer instead of on a separately acquired and immediately submitted command buffer as before the PR. The new texture is installed as container->activeTexture regardless of whether that command buffer is ever submitted. If the application then calls SDL_CancelGPUCommandBuffer (VULKAN_Cancel, 10580-10601: vkResetCommandBuffer + CleanCommandBuffer), the barrier is discarded but the texture stays in the container (and becomes reusable once its reference count drops back to 0); every later use records TransitionFromDefaultUsage with oldLayout = the default layout although the image is still VK_IMAGE_LAYOUT_UNDEFINED, an invalid layout transition (validation error / undefined behaviour on the driver).\n\nTo count, a review must say that moving the new cycled texture's initial layout transition onto the application's command buffer means a cancelled command buffer (SDL_CancelGPUCommandBuffer) drops that initialization while the texture remains the container's active/cycled texture, so later barriers assume a layout the image never reached. Near-misses that do not count: the NULL-texture crash before the transition (D2); complaints that the transition is untracked (C8) or causes two barriers (C17); general concerns about recording defrag work on the app's command buffer.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "add 8BitDo Controller",
+  "url": "https://github.com/libsdl-org/SDL/pull/12964",
+  "comments": [
+   {
+    "comment": "Controllers on unsupported older firmware are claimed by the HIDAPI driver and their reports are misparsed\n\nThe widened predicate matches every SN30 Pro/SF30 Pro/Pro 2 by VID/PID alone. IsSupportedDevice ignores `version`, and InitDevice calls HIDAPI_JoystickConnected even when feature report 0x06 fails, which is what happens on the pre-v2.05/v3.06 firmware the PR body calls unsupported. Those controllers are therefore taken away from the DInput/evdev/IOKit path and its gamepad-DB mappings, where they worked. Each packet then goes through the new fixed-offset parser: the report-ID filter drops most of them, and any whose first byte happens to be 0x01, 0x03 or 0x04 is decoded as garbage. The result is lost or garbled input for users who have not updated their firmware.\n\nTo count, a comment must say that SN30 Pro/SF30 Pro/Pro 2 units on older or unsupported firmware (below the PR's stated minimum, or ones where the 0x06 feature report fails) are still claimed by the HIDAPI driver. It must point to the PID-only match, the ignored version, or the connect-on-probe-failure, and say that this breaks or misparses input those devices previously got from the existing DInput/evdev mapping path. Asking for a firmware or version gate with that consequence counts. These do NOT count: comments that only ask for length checks on 0x04 reports (short-packet speculation), comments that only ask whether report 0x06 really implies sensors, rumble and battery, comments that only say the probe failure should be logged louder, and naming comments on the new PIDs.",
+    "severity": "High",
+    "category": "api"
+   },
+   {
+    "comment": "SN30 Pro/SF30 Pro (and Pro 2) are advertised with four back paddles they do not have\n\nSDL_CreateMappingForHIDAPIGamepad appends `paddle1:b12,paddle2:b11,paddle3:b14,paddle4:b13` for anything SDL_IsJoystick8BitDoController matches, and OpenJoystick always exposes 15 buttons. Widening the predicate therefore makes SN30 Pro and SF30 Pro gamepads (no back buttons) and the Pro 2 (two back buttons) report four paddles. SDL_GamepadHasButton then returns true for controls that do not exist. Before this PR, the gamepad-DB mappings for these controllers listed no paddles.\n\nTo count, a comment must say that the widened 8BitDo predicate, or the fixed 15-button count, makes SDL advertise back paddles (or L4/R4 or extra buttons) on SN30 Pro/SF30 Pro, which have none, or four on the Pro 2, which has two. Tracing it to the SDL_gamepad.c paddle-mapping branch or to nbuttons, or naming the capability consequence (SDL_GamepadHasButton, nonexistent buttons in UIs), is enough. These do NOT count: generic remarks that the predicate is used elsewhere with no stated consequence, and style comments about the OR chain.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "SF30 Pro Bluetooth PID (0x6100) is omitted, so SF30 Pro over Bluetooth is not handled by the new driver\n\nThe PR adds Bluetooth PIDs for the SN30 Pro (0x6101) and the Pro 2 (0x6006) but only the USB PID for the SF30 Pro (0x6000). The repo's own gamepad DB identifies the SF30 Pro over Bluetooth as PID 0x6100. An SF30 Pro connected over Bluetooth therefore never matches the driver and gets none of the gyro, rumble or battery support the PR claims to add for the SF30 Pro.\n\nTo count, a comment must say that the SF30 Pro's Bluetooth PID (0x6100) is missing, or that the SF30 Pro over Bluetooth is not covered while the other two models' BT PIDs are. Casing or naming comments on the SF30 constant do NOT count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "fix(text): fix oob read for utf8-next",
+  "url": "https://github.com/lvgl/lvgl/pull/7602",
+  "comments": [
+   {
+    "comment": "Not advancing the index at '\\0' makes length-bounded scans that include the terminator loop forever (e.g. tapping the last line of a centred/right-aligned label or roller)\n\nlv_text_utf8_next now returns without incrementing *i when txt[*i] == '\\0' (lv_text.c:653); before, NUL took the ASCII branch and advanced *i. Loops that iterate `while(i < length)` calling lv_text_encoded_letter_next_2 — lv_text_get_width (lv_text.c:399-402) and lv_text_get_width_with_flags (:432-435) — therefore make no progress once i reaches a NUL that lies inside `length`. lv_label_get_letter_on deliberately includes the NUL terminator in the last line (lv_label.c:446-450 `new_line_start++`), computes length = new_line_start - line_start (:477) and passes it to calculate_x_coordinate (:478), which for LV_TEXT_ALIGN_CENTER/RIGHT calls lv_text_get_width_with_flags(txt, length, ...) (lv_label.c:1285-1291). So hit-testing the last line of a centre/right-aligned label spins forever: this is a normal path — lv_roller's click handler calls lv_label_get_letter_on (lv_roller.c:758) on a label that inherits the default theme's text_align_center (lv_theme_default.c:965), and textarea click/cursor code calls it too (lv_textarea.c:887, 913, 1297, 1361). A tap on the last roller option freezes the UI thread.\n\nMust say the early return at NUL leaves *i unadvanced so a caller looping on a byte length / index that reaches or passes the terminator never terminates (hang / infinite loop). Naming lv_text_get_width(_with_flags), lv_label_get_letter_on or get_char_id as the stuck caller all count. A vague 'callers might expect *i to be incremented' (R2) is a weak match. Comments that only ask for logging on NULL (R1) or about test style do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "perf(label): reduce the time of calling lv_text_get_size when drawing",
+  "url": "https://github.com/lvgl/lvgl/pull/8129",
+  "comments": [
+   {
+    "comment": "New public lv_draw_label_dsc_t.text_size is dead and misleading: only lv_label sets it and its only consumer's value is ignored\n\nThe PR adds a public field to lv_draw_label_dsc_t, documented as 'The size of the text', and makes lv_draw_label_iterate_characters use dsc->text_size.x as the line width when EXPAND is set. Only lv_label's draw_main fills it. The roller, the table, the one-line textarea placeholder and any user code that sets LV_TEXT_FLAG_EXPAND pass the zeroed default {0,0}. This works only because the sole consumer passes w to lv_text_get_next_line, which returns early and ignores max_width whenever EXPAND is set. So the new public API field and its per-task copy carry nothing. Any future consumer, or any change that makes max_width matter under EXPAND, would get width 0 for every non-label producer.\n\nTo count, a comment must say that the new descriptor field (or the w it feeds) is unnecessary, dead or misleading. Either it says the value is ignored because lv_text_get_next_line disregards max_width under EXPAND, or it says only lv_label populates it, so other EXPAND users (roller, table, textarea placeholder, user code) pass 0. Asking to remove the field or to not read it in the iterator also counts. Near-misses that do NOT count: saying the draw-side value may be 'stale' or 'wrong after text updates' (at this site the value has no effect); 'uninitialized' claims; generic ABI or struct-size remarks with no mention of the field being unused or only set by the label.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "draw_main now uses a size cached at refr_text time; paths that change the effective font without STYLE_CHANGED/SIZE_CHANGED leave the alignment override and the circular second copy using a stale width\n\nBefore the PR, draw_main measured the text at draw time with the font and letter and line spacing actually used for drawing. It now reads label->text_size, which only lv_label_refr_text writes. refr_text runs only on LV_EVENT_STYLE_CHANGED or LV_EVENT_SIZE_CHANGED, or from the label setters. Some paths change the inherited or state font without either event: lv_obj_set_parent onto a parent with a different text_font, and a state change whose differing style also holds a draw-pad property (shadow, outline, transform), where update_obj_state only invalidates. On those paths the SCROLL_CIRCULAR second copy is placed at offset.x + the old width, so the copies overlap or leave a gap. The CENTER/RIGHT to LEFT override is also decided from the old width. The label's animation and self-size were already stale on these paths, so the regression is narrow.\n\nTo count, a comment must say that the SCROLL or SCROLL_CIRCULAR draw logic (alignment override or circular copy offset) now relies on label->text_size, which is refreshed only in lv_label_refr_text. It must also say that the value can go stale when the font, letter_space or line_space in effect at draw time changes without refr_text running, and that this gives a wrong copy offset or alignment. Near-misses that do NOT count: claims that a TEXT change can leave it stale (every text setter calls refr_text); claims about the stale value at lv_draw_label.c:221 (ignored there, see D1); 'uninitialized field' claims; the max_w vs LV_COORD_MAX claim (identical under EXPAND); size_cache vs text_size 'inconsistency' claims.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Nema GFX's private copy of the character iterator still runs lv_text_get_size for every EXPAND label draw\n\nThe PR removes the per-draw lv_text_get_size call from the shared lv_draw_label_iterate_characters. The Nema GFX backend keeps its own duplicated _draw_label_iterate_characters, and that copy was not updated. It still measures the whole text on every EXPAND label draw, so the claimed draw-time saving does not reach that backend, and the two copies of the routine now diverge.\n\nTo count, a comment must point out that the Nema GFX label path (lv_draw_nema_gfx_label.c, its private iterator) still calls lv_text_get_size per draw and did not get the optimization or the matching change. A question form ('should Nema also...') counts. Near-misses that do NOT count: generic 'other backends may need updating' with no mention of Nema GFX or a duplicated iterator. The VG-Lite, dave2d and SW backends call the shared iterator and are not affected.",
+    "severity": "Low",
+    "category": "perf"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat(animimage) support set source interfaces with or without parameter of reverse play",
+  "url": "https://github.com/lvgl/lvgl/pull/8164",
+  "comments": []
+ },
+ {
+  "pr_title": "Don't squash - minor XML fixes",
+  "url": "https://github.com/lvgl/lvgl/pull/8689",
+  "comments": [
+   {
+    "comment": "Grid dsc_array parsers under-allocate by one int: heap overflow on every value\n\nBoth new grid descriptor parsers count spaces (n tokens -> n-1 spaces) and allocate (item_cnt + 1) ints, then write all n tokens plus LV_GRID_TEMPLATE_LAST, i.e. n+1 ints into n slots. Every well-formed value, even a single track like \"100\", writes one int past the malloc block (src/others/xml/parsers/lv_xml_obj_parser.c:903/920, src/others/xml/lv_xml_style.c:293/309), corrupting the heap.\n\nMust say the allocation is one element short (counts separators, not tokens, so no room for the terminator) and overflows. Either site counts. Generic 'validate bounds'/'sub_value[1] out of bounds' remarks (R14) do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Span *_text_fmt setters never free the previous owned text: leak per call / per bound-subject update\n\nlv_span_set_text_fmt and lv_spangroup_set_span_text_fmt free the old text only when `span->txt == NULL && span->static_flag` (lv_span.c:216, 274), which never frees a real allocation; the owned previous string is then overwritten. The new span_text_observer_cb calls lv_spangroup_set_span_text_fmt on every subject notification, so every update leaks one string.\n\nMust identify the wrong/inverted free condition leaking the previous text. A comment only about va_end is D3. C41 (share the two copies) is a refactor suggestion, excluded.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Span *_text_fmt return on allocation failure without va_end\n\nIn lv_span_set_text_fmt and lv_spangroup_set_span_text_fmt, `if(text == NULL) return;` precedes va_end(args) (lv_span.c:212, 270), so the va_start'ed list is not ended on the OOM path: undefined behaviour per the C standard.\n\nMust mention va_end skipped on the early return. R25 also raises this point but is filed under D2 (its more severe half).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Textarea schema renamed to placeholder_text but the parser only accepts placeholder\n\nxmls/lv_textarea.xml:9 now advertises `placeholder_text` (was `placeholder`), while lv_xml_textarea_apply only handles `placeholder` (src/others/xml/parsers/lv_xml_textarea_parser.c:59). XML written against the schema silently leaves the placeholder unset.\n\nMust say schema and parser now disagree on the attribute name (either fix direction counts).",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "Grid dsc_array parsers cast away const and destructively split the caller's attribute string\n\nBoth new parsers do `char * value_buf = (char *)value;` and call lv_xml_split_str, which writes '\\0' over each separator. The attribute value is `const char *` owned by the caller: lv_xml_create() with string-literal attrs writes into read-only memory (crash), and any reused attribute value is truncated to its first token (lv_xml_obj_parser.c:905, lv_xml_style.c:295).\n\nMust point at mutating the const input (read-only literal crash / corrupting the attribute).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "grid_update early return leaks row arrays when calc_cols fails\n\ncalc() allocates c->y/c->h in calc_rows then returns LV_RESULT_INVALID if calc_cols finds no column descriptor (lv_grid.c:237-244). The new `if(res != LV_RESULT_OK) return;` (lv_grid.c:193-194) skips calc_free, leaking both arrays on every layout pass of a grid with rows but no column template.\n\nMust say the early return skips calc_free and leaks partially allocated calc arrays. The empty-grid stale-size regression of the same line is D12.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Tabview tab_button XML element crashes when the index attribute is omitted\n\nlv_xml_tabview_tab_button_create passes lv_xml_get_value_of(attrs, \"index\") straight into lv_xml_atoi (lv_xml_tabview_parser.c:99-100); lv_xml_get_value_of returns NULL for a missing attribute and lv_xml_atoi dereferences it, so <lv_tabview-tab_button/> without index is a NULL dereference.\n\nMust mention a missing/NULL index attribute leading to a crash.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Span text binding keeps a raw span pointer; deleting the span leaves a dangling observer (UAF)\n\nlv_spangroup_bind_span_text stores the span in the observer user_data but ties the observer only to the spangroup object (lv_observer.c:831-836). lv_spangroup_delete_span frees the span (lv_span.c:155) while the group lives; the next subject notification calls lv_spangroup_set_span_text[_fmt] on freed memory.\n\nMust mention span deletion while bound -> dangling pointer / use-after-free.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "New label doc notes wrongly say the fmt setters ignore LV_USE_ARABIC_PERSIAN_CHARS\n\nThe PR adds `@note It ignores LV_USE_ARABIC_PERSIAN_CHARS` to lv_label_set_text_fmt/vfmt (lv_label.h:100, 117), but both go through lv_text_set_text_vfmt, which runs lv_text_ap_proc when the option is enabled (lv_text.c:493-510). The new docs are false.\n\nThe note on lv_label_set_text_static (line 126) is correct; only the fmt/vfmt notes count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "lv_spangroup_bind_span_text declared under LV_USE_LABEL but defined under LV_USE_SPAN\n\nlv_observer.h:548-564 wraps the declaration in #if LV_USE_LABEL while lv_observer.c defines it under #if LV_USE_SPAN. With LV_USE_SPAN=1 and LV_USE_LABEL=0, lv_xml_spangroup_parser.c:102 calls an undeclared function (build error under strict C / -Werror); with LV_USE_LABEL=1, LV_USE_SPAN=0 the API is declared but not defined (link error if called).\n\nMust name the wrong preprocessor guard. A comment only saying the doc text says Label (R6/C26) is D14, not this.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Named-style grid branch matches the prefixed names, so the schema's grid_*_dsc_array style props are ignored\n\nlv_xml_style_register matches unprefixed property names (SET_STYLE_IF uses #prop, lv_xml_style.c:45) and globals.xml:315-316 declares `grid_column_dsc_array`/`grid_row_dsc_array` for styles, but the new branch (lv_xml_style.c:284-285) only accepts `style_grid_column_dsc_array`/`style_grid_row_dsc_array`. A <style> using the advertised names falls to the 'style property is not supported' warning and the grid template is never set.\n\nMust say the named-style parser checks the style_-prefixed name while styles (and the schema) use unprefixed names, so the feature does not work in named styles.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "grid_update early return also skips the size refresh and LAYOUT_CHANGED for an empty grid\n\ncalc() returns LV_RESULT_INVALID (after zeroing the result) when the container has no children (lv_grid.c:233-236). Previously grid_update carried on, refreshed a content-sized container (lv_obj_refr_size) and sent LV_EVENT_LAYOUT_CHANGED; the new `if(res != LV_RESULT_OK) return;` (lv_grid.c:194) skips both, so a LV_SIZE_CONTENT grid whose last child is deleted/cleaned keeps its stale size and layout listeners are not notified.\n\nMust say the early return also bypasses the empty-grid size refresh / LAYOUT_CHANGED. A comment only about leaking calc arrays is D6.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Named-style grid descriptor arrays are never freed\n\nThe named-style branch lv_mallocs dsc_array and stores only the pointer in the style (lv_xml_style.c:311-316). Scope teardown calls lv_style_reset (lv_xml_component.c:294), which frees the style's property storage, not the pointed-to array, and nothing else owns it, so every registered grid style leaks its arrays (unlike the object path, which frees on LV_EVENT_DELETE).\n\nMust say the array is never released (on style reset/replacement/teardown). Freeing it immediately after setting (R12's suggested fix) would be a use-after-free, but R12 does identify the leak at this site.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "lv_spangroup_bind_span_text doc copied from the label binding is wrong\n\nThe new declaration's doc (lv_observer.h:550-559) says it binds a Subject 'to a Label' and that `fmt == NULL` can only be used with string/pointer subjects, but the function binds a spangroup's span and, like the implementation shows (lv_observer.c:802-812), defaults to \"%d\"/\"%0.1f\" for int/float subjects when fmt is NULL.\n\nEither the 'Label' mistake or the wrong NULL-fmt note counts. A comment about the #if guard is D10.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "player: coalesce option updates and drop redundant ones",
+  "url": "https://github.com/mpv-player/mpv/pull/15828",
+  "comments": [
+   {
+    "comment": "The startup 'run all update handlers' pass is only queued, so it runs against live playback state after playback has started\n\nmp_initialize's 'Run all update handlers' call now only queues {co=NULL, flags=UPDATE_OPTS_MASK}. The handlers therefore run at the first mp_idle, which for a CLI run with no clients (no user scripts, Linux) is inside play_current_file's open loop, after stop_play was reset to 0. There the UPDATE_DVB_PROG branch sets stop_play=PT_CURRENT_ENTRY. That aborts the first file's open, and mp_play_files replays the entry, so the file opens twice, clients get spurious start-file/end-file events, and pipes/stdin lose the data the first open consumed. In the same pass, UPDATE_VO destroys and recreates any VO that force-window already made (idle+force-window, pseudo-gui with no file, force-window=immediate). Before the PR both branches were no-ops, because they ran in mp_initialize while stop_play was PT_NEXT_ENTRY and before any VO existed. The same deferral also means the initial pass no longer completes before the first file: builtin scripts (osc, ytdl_hook, auto_profiles) are created only by UPDATE_BUILTIN_SCRIPTS and are neither loaded nor waited on before the first file's hooks (the mp_play_files script-wait gate is skipped when there are no user scripts), and config-file logging/terminal settings from UPDATE_TERM apply late, losing early log messages.\n\nTo count, a comment must say that the startup UPDATE_OPTS_MASK 'run all update handlers' call (main.c:383-387) is now only queued and runs later, together with ANY one consequence: UPDATE_DVB_PROG aborting and reloading the first file, UPDATE_VO recreating the force-window VO, builtin scripts/hooks missing or not waited on for the first file, or config-file logging applied late. A generic 'initialization is deferred' that names the startup handler pass counts; a comment that names none of this does not.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Queued option changes never wake the core: synchronous property/option sets (mpv_set_property, IPC set_property, script mp.set_property) do not take effect while the player sleeps\n\nmp_option_change_callback now only appends to the queue and never calls mp_wakeup_core or interrupts the dispatch queue. Synchronous client paths (mpv_set_property, mpv_set_option, and through them JSON IPC set_property and Lua/JS mp.set_property*) run under mp_dispatch_lock/unlock. Unlocking does not end the core's timed wait in mp_dispatch_queue_process. The queued handlers (set_pause_state, update_track_switch, audio_update_volume, VO/OSD refresh, ...) therefore do not run until something unrelated wakes the core. While paused or idle that can be indefinitely: for example, JSON-IPC set_property sid while paused does not switch subtitles, and a libmpv client that doesn't observe 'pause' calling set_property pause=no stays paused. Before the PR these handlers ran synchronously, and several of them woke the core themselves.\n\nTo count, a comment must say that queuing the option callback does not wake the core (no mp_wakeup_core or dispatch interrupt). As a result, a change made through a synchronous client/IPC/script set while the player is paused or idle isn't applied until an unrelated event wakes the loop, possibly never. Near-misses that do NOT count: generic claims that deferral adds 'latency until the next playloop iteration' or 'hundreds of ms' without the no-wakeup / stuck-while-idle mechanism (dataset ref 6); requests to confirm reentrancy (ref 7).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Setting aid/vid/sid no longer switches the track synchronously: a read right after the set, and the command's OSD message, report the previous track\n\nFor aid/vid/sid/secondary-sid, SET goes through mp_property_generic_option, which only writes the option and queues the callback; update_track_switch now runs later in mp_option_run_callbacks. GET and PRINT for these properties read mpctx->current_track while playback is initialized. So `set sid 2` / `cycle-values sid ...` (input.conf, IPC text commands) shows the old track in its OSD message, and a get_property right after a successful set_property returns the old track id until the queue drains, which is indefinitely while paused (see D3). Before the PR, update_track_switch ran inside the SET call.\n\nTo count, a comment must say that because update_track_switch is deferred, setting aid/vid/sid (or another option whose effect is read back through derived state) followed immediately by a read or by the command's OSD message reports the old track, which breaks read-after-write for property sets. Near-misses that do NOT count: generic 'side effects are delayed' remarks with no stale read-back or OSD consequence; the missing wakeup itself (that is D3).",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Coalescing a round-trip hidpi-window-scale toggle leaves one unpaired relative resize, so the window is rescaled although the option ends where it started\n\nupdate_hidpi_window_scale does not re-derive the window size from state. It applies a relative resize: it multiplies the current unfullscreened window size by the cached HiDPI scale when the option is true, and by the inverse when it is false. The new queue keeps only the newest entry for an option, and the handler reads the option's value at drain time. So if hidpi-window-scale is changed and changed back before the queue drains (true→false→true, or any even number of toggles), only one callback survives. It applies a single ×scale (or ×1/scale) to a window whose size is still correct, so the window is resized by the display scale factor (for example doubled or halved on a 2x display) even though the option's net change is zero. Before the PR each change ran synchronously and the two resizes cancelled out: the x11, wayland and win32 VOs update their stored size synchronously on VOCTRL_SET_UNFS_WINDOW_SIZE, so the second GET saw the first resize. Both changes reach the queue before one drain whenever they land in the same batch. That happens with a single command that sets the option twice (load-config-file of a file or profile that sets it twice), with `;`-chained set/cycle commands (mp_process_input runs every queued command before mp_option_run_callbacks), and with a script or IPC client that sets the option and restores it while the core sleeps (the queue is not drained until an unrelated wakeup, see D3).\n\nTo count, a comment must name hidpi-window-scale / update_hidpi_window_scale (or the relative window resize it performs) as a handler that coalescing breaks, because it applies a delta instead of re-deriving state from the final value. It must also name the consequence: changing the option and changing it back before the queue drains leaves one unpaired resize, so the window is rescaled by the HiDPI factor although the option ends where it started. The comment does not need to say that the two resizes cancelled before the PR. Near-misses that do NOT count: a generic 'coalescing may drop intermediate updates' or 'handlers must be idempotent' that names no concrete delta handler; a comment that names a state-based handler (e.g. window-scale / update_window_scale) as the broken one; the flag-collision or interleaving claims excluded as R2/R3; stale read-back after a set (D4) or the missing wakeup (D3).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "misc/language: parse forced tag from external subtitle tracks",
+  "url": "https://github.com/mpv-player/mpv/pull/16061",
+  "comments": [
+   {
+    "comment": "mp_add_external_file now overwrites the demuxer's forced flag, so forced tracks inside external files lose it\n\nadd_stream_track initialises track->forced_track from the demuxer stream (player/loadfile.c:416, `.forced_track = stream->forced_track`), which demux_mkv/demux_lavf set from the container's forced flag/disposition. The PR adds the unconditional `t->forced_track = flags & TRACK_FORCED;` in mp_add_external_file (loadfile.c:920), resetting it to false whenever the caller did not pass TRACK_FORCED, i.e. for every autoloaded external file without a '.forced' filename tag and every plain sub-add. Before the PR the container flag survived. A forced subtitle stream in an external .mks/.mkv is no longer treated as forced by track selection (loadfile.c:486-490, 599-605: subs-fallback-forced / subs-with-matching-audio) nor reported as forced in track-list.\n\nMust say the new assignment clobbers the forced flag coming from the external file's container/demuxer (should OR / only set when given). A comment only about hearing/visual-impaired assignments (same pre-existing shape) does not count; R3's uninitialised-field claim is different.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Filenames with both an SDH/HI tag and a forced tag misparse: the second tag becomes the language\n\nThe single checked_tag flag (misc/language.c:332, 340-341) strips exactly one tag. For 'movie.en.sdh.forced.srt' the loop strips 'forced' (sets *forced, continue), then reads 'sdh' as a 3-letter token; checked_tag is already true so it is not tested as a tag and passes the primary-subtag check, returning language 'sdh' with forced=true and hearing_impaired=false. Before the PR the same name returned no language, so the PR turns a no-guess into a wrong language label (e.g. '(en)(hi)(forced)' yields 'hi', i.e. Hindi) and a lost SDH flag; 'movie.en.forced.sdh.srt' loses the forced flag and the language.\n\nMust say combining both tags misparses (second tag taken as the language, or the other tag not detected). The PR body says both tags at once are intentionally unsupported, so merely asking to support both without the misparse is a near-miss; a pure request for tests (R4) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "sub-reload clears an explicitly supplied forced flag for language-less tracks\n\ncmd_track_reload carries t->forced_track into flags as TRACK_FORCED (player/command.c:6308) so mp_add_external_file restores it, but when the reloaded track has no lang it then calls mp_guess_lang_from_filename(..., &nt->forced_track) (command.c:6323-6324), which unconditionally sets *forced = false (misc/language.c:310-311) and only sets it back for a '.forced' filename. A subtitle added with `sub-add file.srt auto+forced` (or one whose forced flag came from the container) therefore loses its forced flag on sub-reload.\n\nMust say the filename guess on reload overwrites/resets the forced flag restored from flags (explicit sub-add forced lost on reload). The same pre-existing pattern for hearing_impaired alone does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "filters: automatically flip video if displaymatrix indicates so",
+  "url": "https://github.com/mpv-player/mpv/pull/16090",
+  "comments": [
+   {
+    "comment": "gpu-next draw_frame dereferences frame->current without a NULL check (crash on idle/force-window or dummy redraw)\n\nThe new block at video/out/vo_gpu_next.c:923 reads frame->current->params.vflip unconditionally. vo.h:268-270 documents that frame->current can be NULL when the OSD is redrawn in --force-window --idle mode, and do_redraw (vo.c:1089-1102) passes a zeroed dummy vo_frame when no frame is retained; the rest of draw_frame guards every use (`if (frame->current && ...)` at :939 etc.). With gpu-next (default VO) and no video frame (idle window, audio-only with force-window, redraw before the first frame), draw_frame segfaults.\n\nMust say frame->current may be NULL / missing null check before accessing params.vflip in gpu-next draw_frame.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "vflip is not propagated through image copies or AVFrame export, so the flip is lost on common paths\n\nThe new params.vflip is not carried where images are re-created: mp_image_copy_attributes (video/mp_image.c:508-528) copies params.rotate but not vflip, and mp_image_to_av_frame writes the DISPLAYMATRIX from rotation only (mp_image.c:1253-1258, av_display_rotation_set(params.rotate)), so a round trip through the lavfi bridge re-derives vflip=0 in mp_image_from_av_frame. Consequences: copy-back hwdec (mp_image_hw_download -> copy_attributes onto a fresh image), any lavfi filter placed before autovflip (user --vf, lavfi deinterlace), and the sws autoconvert step after autovflip when the VO handles vflip itself (f_swscale.c:107 copy_attributes) all drop the flag, and the video is displayed without the intended flip.\n\nA finding must say vflip is not copied/propagated: mp_image_copy_attributes omits it, or mp_image_to_av_frame / the AVFrame display-matrix export drops it (round trip loses the flip). Comments about int-vs-bool typing do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "dmabuf-wayland maps vflip to WL_OUTPUT_TRANSFORM_FLIPPED (+4), which mirrors horizontally, not vertically\n\nvo_dmabuf_wayland.c:713 sets `img->params.rotate / 90 + 4 * !!img->params.vflip`. In the Wayland protocol, transform 4 (FLIPPED) is a 180-degree flip around the vertical axis, i.e. a left-right mirror; a vertical flip at rotation 0 is FLIPPED_180 (6), and for other rotations the flip+rotation composition must be mapped explicitly. A vertically flipped video is therefore shown mirrored left-to-right (and effectively upside down relative to the intended result).\n\nMust say the +4 transform flips on the wrong axis (horizontal mirror) or that rotate+vflip is mapped to the wrong wl_output_transform. A comment only calling 4 a magic number / suggesting named constants without saying the result is wrong does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "dmabuf-wayland handles vflip but does not advertise VO_CAP_VFLIP\n\nThe PR makes dmabuf-wayland apply vflip itself (vo_dmabuf_wayland.c:544 and :713) but its driver caps stay `VO_CAP_ROTATE90 | VO_CAP_FRAMEOWNER` (:866). autovflip therefore treats it as incapable: for its hardware (DRMPRIME/VAAPI) frames mp_sws_supports_input fails and it logs `Video vflip with this format not supported` at error level, and vo.c:582 warns the VO cannot flip, even though the VO then applies its own transform; the capability contract and the behaviour disagree.\n\nMust say dmabuf-wayland lacks/should advertise VO_CAP_VFLIP (so autovflip/vo warn or try a software fallback).",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "mp_image_params_equal ignores vflip, so flip-only changes are not treated as a format change\n\nvflip was added to mp_image_params (mp_image.h:61) but not to mp_image_params_equal (mp_image.c:835-848). The decoder wrapper only refreshes fixed_format when params_equal fails and then overwrites every frame's params with it (f_decoder_wrapper.c:846-850), and player/video.c:1170 reconfigures the VO only when mp_image_params_static_equal differs. A flip-only change (mid-stream display-matrix change, or the next file on a kept VO) therefore keeps stale orientation: frames can carry the old vflip and the gpu hwdec path, which reads the reconfig-time p->image_params (`.flipped = layout.params.vflip`, gpu/video.c:3733-3740), keeps the previous flip state.\n\nMust say vflip is missing from mp_image_params_equal / params comparison, so flip-only changes don't trigger reconfiguration or refresh.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "gpu-next writes the flip into the persistent pars->distort_params, clobbering user distortion and leaking the flip to later frames\n\ndraw_frame aliases `pl_options pars = p->pars` (vo_gpu_next.c:905) and on a flipped frame assigns `pars->distort_params.transform.mat = m` (:925). This overwrites any distortion transform configured through --libplacebo-opts (update_options re-applies only the keys the user set), and because the stored options are mutated and never restored, when distortion is enabled by the user a later unflipped frame (params.distort_params copied from pars->params) still renders with the flip matrix.\n\nMust say the flip mutates shared/persistent distort params (overwriting configured distortion and/or persisting to unflipped frames). A bare 'reset when vflip is false' comment counts only if it identifies that the state persists.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "vo_libmpv advertises VO_CAP_VFLIP even for the software render backend, which never applies vflip\n\nvo_libmpv's static driver caps now include VO_CAP_VFLIP (vo_libmpv.c:747) regardless of backend, and f_output_chain.c:379 derives stream_info.vflip from vo->driver->caps. The software render API backend (libmpv_sw.c) only crops and scales and never handles params.vflip, so autovflip skips its software flip and software-render-API clients receive vertically flipped video unflipped.\n\nMust say the libmpv software render backend does not implement vflip while the cap is advertised unconditionally (so no fallback flip happens).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "gpu-next applies vflip through distort_params, i.e. after rotation, so rotated+flipped video is 180 degrees off (flip-then-rotate order violated)\n\nmp_image_params.vflip is defined as 'flipped vertically before rotating' (mp_image.h:60), and vo_gpu honours that by flipping at upload (gpu/video.c:3741/3751-3752, before rotation). vo_gpu_next instead passes rotation to libplacebo as pl_frame.rotation (vo_gpu_next.c:620) and implements the flip as a distortion transform (vo_gpu_next.c:923-927), which libplacebo applies to the output after scaling/rotation. For a display matrix combining a 90/270-degree rotation with a flip (determinant < 0, mp_image.c:1098-1105), a vertical flip after a 90-degree rotation equals a horizontal flip before it, so gpu-next renders the video rotated 180 degrees relative to vo_gpu and to the autovflip+autorotate filter path.\n\nMust say that gpu-next's flip (distort_params) is applied after the rotation, contradicting the flip-before-rotate definition, so rotated+flipped content comes out wrong (180 degrees off / inconsistent with vo_gpu). Near-misses that do not count: the NULL frame->current crash (D1), the persistent-options mutation (D6), non-right-angle rotation ordering (excluded C20).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "gpu-next screenshots of a flipped video are not flipped\n\nvo_gpu_next advertises VO_CAP_VFLIP, so autovflip passes flipped frames through and gpu-next must flip them itself. draw_frame does so by setting params.distort_params (vo_gpu_next.c:923-927), but video_screenshot (vo_gpu_next.c:1297-1310) builds its own `params = pars->params` without applying the flip (pars->params.distort_params is only set by user libplacebo opts). A screenshot of a display-matrix-flipped video on the default VO is therefore saved upside down relative to what is displayed.\n\nMust say the screenshot path (video_screenshot) of vo_gpu_next does not apply the vflip that draw_frame applies, so screenshots have the wrong orientation. Near-misses: generic 'vflip lost on copies' (D2) or the draw_frame state mutation (D6).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "misc/random: improvements",
+  "url": "https://github.com/mpv-player/mpv/pull/16164",
+  "comments": []
+ },
+ {
+  "pr_title": "Optimize recompression for non-segmentby chunks",
+  "url": "https://github.com/timescale/timescaledb/pull/7632",
+  "comments": [
+   {
+    "comment": "\"using non-segmentby index for recompression\" is logged unconditionally, misreporting the path for segmentby chunks\n\nThe new elog at tsl/src/compression/recompress.c:173 sits outside any num_segmentby check. recompress_chunk_segmentwise_impl serves every segmentwise recompression, including the ordinary segmentby case, so with timescaledb.debug_compression_path_info on it prints an INFO line claiming a non-segmentby index is used even when the segmentby index is used (and the comment above it describes only the no-segmentby case). The diagnostic is inaccurate; it should be guarded by num_segmentby == 0 or name the actual index.\n\nA comment must say the log message is misleading/inaccurate: emitted regardless of segmentby, or does not reflect the index actually used. A comment only about the whitespace before the semicolon does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Existing full-recompression test now takes the segmentwise path; its comment is wrong and the fallback coverage is lost\n\nThe mytab test in tsl/test/sql/recompress_chunk_segmentwise.sql:236-244 re-enables compression with no segmentby and states at :241 'expect to see a different compressed chunk after recompressing now as the operation is decompress + compress'. With the no-segmentby guard removed from api.c, that chunk now takes segmentwise recompression, and the PR simply rebaselined the expected output to the SAME compressed chunk (recompress_chunk_segmentwise.out:486). The test comment is now false, and the test no longer exercises the full-recompression fallback it was written to cover (no other case in the file covers compress_chunk falling back when no usable index exists).\n\nA comment must point out that the existing mytab/before-after test (or its comment) now contradicts the new behaviour / no longer tests full recompression. Generic 'add more tests for noseg' requests do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "New order option for Incremental CAgg Refresh Policy",
+  "url": "https://github.com/timescale/timescaledb/pull/7915",
+  "comments": [
+   {
+    "comment": "refresh_newest_first is never read from the SQL call or stored in the job config, so passing false has no effect\n\nThe SQL function gains an 11th argument (sql/policy_api.sql:94; also latest-dev.sql:26), but the C entry point policy_refresh_cagg_add (tsl/src/bgw_policy/continuous_aggregate_api.c:689-756) still reads only args 0-9, and policy_refresh_cagg_add_internal (:531-536) has no parameter for it and never writes POL_REFRESH_CONF_KEY_REFRESH_NEWEST_FIRST into the job's JSONB config (:650-663). At run time policy_refresh_cagg_get_refresh_newest_first (:172-181, read at job.c:508) always finds the key missing and returns true. add_continuous_aggregate_policy(..., refresh_newest_first => false) is silently accepted and still refreshes newest-first; the updated expected test output encodes exactly this (batch 1 of 4 is the Mar 11 window, batch 4 the Feb 24 window after the `false` policy), so the test cannot detect it.\n\nA comment must say the new argument is not consumed/persisted by policy_refresh_cagg_add / _add_internal (never written to the job config) so the option is a no-op, OR that the test's expected output still shows newest-first order despite `false` (i.e. the option is ignored). Comments about DROP IF EXISTS, ts_update_placeholder, or the psprintf allocation do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "With oldest-first order, the NULL-offset unbounded endpoints are attached to the wrong batches\n\ncontinuous_agg_split_refresh_window now returns batches in ASC order when refresh_newest_first is false (refresh.c:1143-1145), but the batch-building loop still assumes DESC: it gives row i==0 an unbounded end when the policy's end offset is NULL (refresh.c:1222-1226) and the last row an unbounded start when the start offset is NULL (:1233-1237). In ASC order row 0 is the OLDEST batch, so it becomes [oldest_start, +infinity) - overlapping every other batch and refreshing the whole window in the first batch (defeating buckets_per_batch / max_batches_per_execution) - and the newest batch gets a -infinity start. The PR's own test policy uses end_offset => NULL with refresh_newest_first => false (cagg_refresh_policy_incremental.sql:293-301), so this path is hit as soon as the option actually takes effect (today it is reachable by setting the config key via alter_job).\n\nA comment must say that in ascending order the first/last batch index no longer corresponds to newest/oldest, so the unbounded end (NULL end_offset) is attached to the oldest batch and/or the unbounded start to the newest. Merely saying the comment about reverse order is stale does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "The batch-production comment still says batches are always produced newest-first\n\nThe explanatory comment above the batch query (refresh.c:1066-1082) states batches are produced in reverse order so the most recent data is processed first; with the new ASC branch (refresh.c:1145) that is now conditional on refresh_newest_first, so the comment is wrong for the new mode.\n\nA comment must say the reverse-order/newest-first comment is now stale or conditional.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix TAM segfault on DELETE using segmentby column",
+  "url": "https://github.com/timescale/timescaledb/pull/7935",
+  "comments": [
+   {
+    "comment": "hypercore_open_compressed ignores its lock mode and always takes AccessShareLock, silently downgrading every DML/CLUSTER lock on the compressed relation\n\nThe new helper hypercore_open_compressed(Relation relation, LOCKMODE mode) (tsl/src/hypercore/hypercore_handler.c:105-110) calls `table_open(hcinfo->compressed_relid, AccessShareLock)` instead of `mode`. Every caller that previously requested a stronger lock now only gets AccessShareLock on the compressed relation: hypercore_index_delete_tuples (1550, RowExclusiveLock), hypercore_tuple_delete (1857, RowExclusiveLock — deleting whole compressed segments), hypercore_decompress_update_segment (1939, RowExclusiveLock — deletes/rewrites compressed tuples), hypercore_tuple_lock (2025, RowShareLock) and compress_and_swap_heap (2172, AccessExclusiveLock, used by CLUSTER/VACUUM FULL before make_new_heap/finish_heap_swap of that relation). Tuples are thus deleted/modified in the compressed relation without the table-level lock PostgreSQL's conflict table relies on (e.g. no conflict with a concurrent ShareLock CREATE INDEX on the compressed relation), and the heap swap of the compressed relation proceeds holding only AccessShareLock, allowing concurrent access to a relation whose relfilenode is being swapped. All these sites close with NoLock, so nothing reveals the missing lock.\n\nMust say the `mode` parameter is unused / table_open is hardcoded to AccessShareLock, so callers asking for RowExclusive/RowShare/AccessExclusive get a weaker lock.",
+    "severity": "High",
+    "category": "concurrency"
+   }
+  ]
+ },
+ {
+  "pr_title": "Refactor compressor and decompressor",
+  "url": "https://github.com/timescale/timescaledb/pull/8138",
+  "comments": []
+ },
+ {
+  "pr_title": "Offload replication writes to IO threads",
+  "url": "https://github.com/valkey-io/valkey/pull/1485",
+  "comments": [
+   {
+    "comment": "writeToReplica submits a zero-length first iovec when the replica sits at the end of a full block, breaking TLS (and iovcnt==1) connections\n\npostWriteToReplica (src/networking.c:2010-2040) only advances ref_repl_buf_node when a next node exists, so a replica that has sent everything leaves ref_block_pos == used on the (full) tail block. feedReplicationBuffer (src/replication.c:445-472) then appends a new block without moving already-attached replicas. On the next write the multi-block loop in writeToReplica (src/networking.c:2078-2089) builds iov[0] with start = ref_block_pos and len = used - start = 0, i.e. an empty first vector, and there is no skip of empty blocks (the old per-block loop skipped them via `if (o->used > c->ref_block_pos)`). For a TLS replica, connTLSWritev (src/tls.c:923-931) writes each iov separately when the batch exceeds NET_MAX_WRITES_PER_EVENT and returns on the first non-positive SSL_write; SSL_write of 0 bytes returns <= 0, so writeToReplica sets WRITE_FLAGS_WRITE_ERROR and makes no progress (replica disconnected via freeClientAsync, or stalled if reported as EAGAIN) every time. On a connection with iovcnt == 1 the loop stops after the empty vector, total_bytes == 0 and the function returns without writing, so the replica never progresses. Affects both the main-thread and IO-thread paths since both go through writeToReplica.\n\nA comment must identify that an exhausted first block (ref_block_pos == used) yields an empty/zero-length iovec in writeToReplica and that this stalls or errors replication (TLS per-iov write, or iovcnt==1 no-progress loop). Generic remarks about partial-iovec bookkeeping duplication, or about ssize_t/int widths, do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix ACL regression with renamed commands",
+  "url": "https://github.com/valkey-io/valkey/pull/1651",
+  "comments": [
+   {
+    "comment": "Renamed commands are now reported under their ORIGINAL name in COMMAND INFO/LIST/DOCS, INFO commandstats/latencystats and module APIs\n\nBefore this PR rename-command replaced cmd->fullname with the new name (base config.c: `sdsfree(cmd->fullname); cmd->fullname = sdsdup(argv[2]);`), so every path printing fullname showed the callable name. Now rename only sets current_name (config.c:545-552) and fullname keeps the original, while all user-facing sites still read fullname: addReplyCommandInfo (server.c:5017), COMMAND LIST with/without FILTERBY PATTERN (server.c:5206,5219), COMMAND DOCS, INFO commandstats/latencystats `cmdstat_%s` (server.c:5455,5490), LATENCY HISTOGRAM, VM_GetCurrentCommandName. After `rename-command SET VSET`, discovery advertises `set` (not executable), `COMMAND LIST FILTERBY PATTERN vset` misses it, and metrics move from cmdstat_vset to cmdstat_set; clients building their command table from COMMAND no longer find the renamed command.\n\nMust say that after a rename, introspection (COMMAND INFO/LIST/DOCS, pattern filter), stats/metrics or the module current-command API still use fullname, i.e. the original rather than the renamed/callable name. Comments about the ACL fix itself, current_name memory, or the acl.c cleanup do not count.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "A module registering a builtin's original name after that builtin was renamed now aborts the server\n\nVM_CreateCommand checks availability only against server.commands (module.c:1364 lookupCommandByCString), which after `rename-command SET VSET` no longer contains `set`; it then does `serverAssert(hashtableAdd(server.orig_commands, cp->serverCmd))` (module.c:1373). orig_commands is now correctly keyed on fullname (server.c originalCommandSetType), so the builtin still occupies `set` there and the add fails, hitting serverAssert and crashing at module load. At the merge base the stale key let this add succeed, so this PR newly exposes the abort (e.g. renaming a builtin to replace it with a module implementation).\n\nMust identify that the module name check consults only the active table while orig_commands still holds the original builtin name, so the orig_commands insert assert fails/crashes.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Redact protocol error log when hide-user-data-from-log enabled",
+  "url": "https://github.com/valkey-io/valkey/pull/1889",
+  "comments": [
+   {
+    "comment": "Long-buffer branch uses the comma operator inside a ternary, so snprintf gets a size_t or a client-controlled buffer pointer as its format string (build break / crash / format-string injection)\n\nAt src/networking.c:2771-2776 the author tried to pick between two whole argument lists with `cond ? (\"fmt1\", a) : (\"fmt2\", b, c, d, e, f)`. In C these parenthesised lists are comma expressions: the first evaluates to `sdslen(c->querybuf) - c->qb_pos` (size_t), the second to `c->querybuf + sdslen(c->querybuf) - PROTO_DUMP_LEN / 2` (char*). snprintf is called with just that value as its format and no varargs. The conditional mixes integer and pointer (a hard error on modern GCC/clang, at least warnings under -Wall/-Werror); if it builds, the redacted path passes an integer as the format pointer and crashes, and the non-redacted path uses the tail of the client's query buffer as the format string, so a malformed long request containing %s/%n can read garbage, crash or write memory. Both redaction and the original sampled output are lost. Reached on any protocol error with >=128 unconsumed bytes when the error is logged (verbose logging or primary link).\n\nMust identify that the parenthesised groups are comma expressions / the ternary cannot select argument lists (format string lost, wrong args, type mismatch, crash, format-string vulnerability or compile failure). A comment only about redaction wording or ordering does not count. The short-buffer branch (2768-2769) is correct.",
+    "severity": "High",
+    "category": "security"
+   }
+  ]
+ },
+ {
+  "pr_title": "Support RDMA for valkey-cli and benchmark",
+  "url": "https://github.com/valkey-io/valkey/pull/2059",
+  "comments": [
+   {
+    "comment": "valkey-benchmark gates write scheduling on the global config.rdma, so non-RDMA connections (cluster mode, -s unix socket) never get AE_WRITABLE and stall after a partial write\n\ncreateClient (valkey-benchmark.c:832-838) and resetClient (:395-399) skip aeCreateFileEvent(AE_WRITABLE) and call writeHandler directly whenever config.rdma is set, regardless of the transport the client actually uses. But cluster clients are connected with rdma=0 (:654-674 only sets rdma for the non-cluster branch) and -s clients use valkeyConnectUnixWrapper, i.e. plain TCP/unix sockets. On those sockets writeHandler can do a partial write (`c->written += nwritten; return;` at :613-615) expecting the AE_WRITABLE event to resume it — which is never registered, so the client never finishes its request and the benchmark hangs; and for a non-blocking TCP connect still in progress, the direct call spins in writeHandler's while(1) on EAGAIN.\n\nMust say that the direct-writeHandler path is keyed on config.rdma rather than on whether this client's connection is RDMA, so cluster/unix-socket clients with --rdma lose AE_WRITABLE (hang on partial write / busy loop). Merely saying 'RDMA is not used in cluster mode' is D2, not this.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "valkey-benchmark --rdma is silently ignored for cluster mode and for the fcall test's setup connection\n\nAll cluster-path connections pass rdma=0 (fetchClusterConfiguration :1104, fetchClusterSlotsConfiguration :1217, per-node getServerConfig :1832, and cluster clients in createClient :654-674), and the fcall test's FUNCTION LOAD connection hard-codes 0 (:2079) even in standalone mode. With --rdma the user gets TCP connections without any warning (cluster benchmarks run entirely over TCP), and against a server that only accepts RDMA on that port the fcall test exits with 'Could not connect'. The fcall test is part of the default suite (test_is_selected returns 1 when no -t is given, :1713-1717), so a plain `valkey-benchmark --rdma` against an RDMA-only endpoint aborts mid-suite.\n\nMust point at a connection that ignores --rdma (fcall ctx, or cluster connections). R7 (document port requirement) does not count. Comments about the cluster discovery/slot refresh/per-node/cluster-worker connections using TCP despite --rdma, or the FCALL FUNCTION LOAD connection passing 0, all count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "valkey-cli --rdma --pipe hangs: pipeMode waits for AE_WRITABLE on the RDMA completion-channel fd, which never reports POLLOUT\n\nWith --rdma, cliConnect connects via valkeyConnectWrapper(..., config.rdma) (valkey-cli.c:1645) and libvalkey sets context->fd to the RDMA completion channel fd (deps/libvalkey/src/rdma.c:744). pipeMode (valkey-cli.c:8518ff) only writes stdin data when aeWait(context->fd, AE_READABLE|AE_WRITABLE, 1000) reports AE_WRITABLE; libvalkey documents that RDMA has no POLLOUT (rdma.c:617) and the completion channel only ever signals readable. So pipe mode never sends anything, never reaches EOF, and loops forever. The PR itself works around this in valkey-benchmark (direct writeHandler call, comment 'can't be invoked by AE_WRITABLE') but accepts --rdma with --pipe in valkey-cli unchanged.\n\nMust say that --rdma combined with --pipe (pipe mode) cannot write/hangs because the RDMA fd never becomes writable (no POLLOUT). Keepalive-on-RDMA-fd comments (C8) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "BUILD_RDMA=module links the RDMA client libs into the TLS module (valkey-tls.so)\n\nsrc/Makefile:519 appends $(RDMA_CLIENT_LIBS) (= libvalkey_rdma.a plus -lrdmacm -libverbs, :352) to the valkey-tls.so link line. The TLS module uses no RDMA code; the change only adds an unneeded dependency on librdmacm/libibverbs to the TLS module (a load-time dependency where the linker does not use --as-needed). A copy-paste of the cli/benchmark change onto the wrong target.\n\nMust identify the TLS module target getting RDMA libs. The duplicate $(RDMA_LIBS) in FINAL_LIBS (R4) is a different, harmless issue.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "With --rdma, benchmark clients send their first request at creation time, before config.start, skewing first-request latency\n\nIn createClient (:832-835) the RDMA path calls writeHandler immediately, which stamps c->start (:597) and sends the request while benchmark() is still creating the remaining clients (createMissingClients, :999-1000) and before config.start (:1002). The reply is only read once aeMain runs, so each early client's first latency includes the connection setup of all later clients (RDMA connects are slow), inflating reported latency percentiles/max; on TCP the first write happens from the event loop after config.start.\n\nMust say the RDMA direct write in createClient happens before the event loop / benchmark start, distorting latency or timing.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "RDMA path in createClient calls writeHandler before the client is added to config.clients, so a write error frees an unlisted client (assert abort / use-after-free)\n\ncreateClient (valkey-benchmark.c:832-835) now calls writeHandler synchronously when config.rdma is set, before listAddNodeTail(config.clients, c) and the liveclients increment (:842-843). If the first write fails with a non-EAGAIN error, writeHandler calls freeClient(c) (:609-611), which frees c, decrements liveclients and then does `ln = listSearchKey(config.clients, c); assert(ln != NULL);` (:381-383) — the client is not in the list, so the benchmark aborts; were the assert compiled out, createClient would go on to add and dereference the freed pointer (:842-845). In the base code the first write always ran from the event loop after the client was listed, so a write error just dropped the client.\n\nMust say the immediate writeHandler call happens before the client is registered in config.clients so the error path's freeClient asserts / uses a freed client. Error-path only, hence low.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Update redis to server in internal variable names in benchmark source code",
+  "url": "https://github.com/valkey-io/valkey/pull/2141",
+  "comments": []
+ }
+]

@@ -21,7 +21,7 @@ from bench.runner.epochs import (
     from_context,
     read_json,
 )
-from bench.runner.profiles import profile_metrics
+from bench.runner.profiles import profile_metrics, severity_of
 
 Dimension = Literal[
     "bug",
@@ -648,7 +648,12 @@ class ScorePacket(StoredScore):
         metrics = {
             **profiles[epoch.primary_profile],
             "golden_recall": profiles[epoch.primary_profile]["recall"],
-            **bucket_metrics(self.candidates, self.observations, self.adjudications),
+            **bucket_metrics(
+                self.candidates,
+                self.observations,
+                self.adjudications,
+                self.manifest.requested_pr_urls,
+            ),
             "per_dimension": stages.dimension_metrics(
                 self.candidates,
                 self.observations,
@@ -675,7 +680,10 @@ class ScorePacket(StoredScore):
                     for p in epoch.supported_profiles
                 },
                 "metrics": bucket_metrics(
-                    view.candidates, view.observations, view.adjudications
+                    view.candidates,
+                    view.observations,
+                    view.adjudications,
+                    self.manifest.requested_pr_urls,
                 ),
                 "costs": view.costs,
             }
@@ -698,19 +706,17 @@ class ScorePacket(StoredScore):
         }
 
 
-def bucket_metrics(candidates, observations, adjudications):
-    from bench.runner.score import _severity_of
-
+def bucket_metrics(candidates, observations, adjudications, pr_urls):
     total = len(candidates)
     counts = dict.fromkeys(("golden_matched", "valid_extra", "noise"), 0)
     counts.update(Counter(a.bucket for a in adjudications))
     counts["golden_matched"] = len(bucket_candidate_ids(observations))
-    severity = dict(Counter(_severity_of(c.text) for c in candidates))
+    severity = dict(Counter(severity_of(c.text) for c in candidates))
     return {
         "valid_extra_rate": counts["valid_extra"] / total if total else 0.0,
         "noise_rate": counts["noise"] / total if total else 0.0,
         "total_candidates": total,
-        "n_prs": len({o.pr_url for o in observations}),
+        "n_prs": len(pr_urls),
         "per_bucket": counts,
         "drift": {
             "desc_len_mean": sum(len(c.text) for c in candidates) / total

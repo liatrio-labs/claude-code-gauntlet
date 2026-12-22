@@ -1,0 +1,323 @@
+"""Comparison reviewers and pinned pull requests, driven through the run loop."""
+
+import json
+import os
+import sys
+
+import pytest
+from gauntlet.forge import GitHub, ReviewTarget
+
+from bench import run
+from bench.runner import anchors, invoke, mirrors, pinned_gh
+from bench.runner.checkpoint import Checkpoint
+from bench.runner.contracts import ANCHORS
+from bench.runner.epochs import load_epoch
+
+SECOND_SET = "aacr-v1"
+FINDING = {
+    "file": "a.py",
+    "line": 2,
+    "summary": "Divides by zero",
+    "failure_scenario": "An empty list reaches the average.",
+}
+# Records how it was called and what its gh says, then prints the envelope it was given.
+FAKE_CLAUDE = """#!{python}
+import json, os, subprocess, sys
+def gh(*args):
+    done = subprocess.run(["gh", *args], capture_output=True, text=True)
+    return [done.returncode, done.stdout]
+with open({log!r}, "w") as log:
+    json.dump({{
+        "argv": sys.argv[1:],
+        "prompt": sys.stdin.read(),
+        "head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "view": gh("pr", "view", "7", "--json", "headRefOid,title"),
+        "comments": gh("api", "repos/octo/widget/issues/7/comments"),
+        "token": os.environ.get("GH_TOKEN"),
+    }}, log)
+print(open({envelope!r}).read())
+"""
+
+
+def script(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
+@pytest.fixture
+def pinned(tmp_path, git_repo, monkeypatch):
+    """A pull request pinned one commit before the head its author ended on."""
+    root, git = git_repo
+    (root / "a.py").write_text("one\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("checkout", "-qb", "feature")
+    (root / "a.py").write_text("one\ntwo\n", encoding="utf-8")
+    (root / "né w.py").write_text("x\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "reviewed")
+    head = git("rev-parse", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "pushed after the review")
+    for key in ("allowFilter", "allowAnySHA1InWant"):
+        git("config", f"uploadpack.{key}", "true")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.file://{root}.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/octo/widget.git")
+    return {
+        "owner": "octo",
+        "repo": "widget",
+        "pr_number": 7,
+        "head_sha": head,
+        "base_sha": base,
+        "base_ref": "main",
+        "checkout": "commit",
+    }
+
+
+@pytest.fixture
+def review(tmp_path, pinned, monkeypatch):
+    """Run one anchor over the pinned pull request with a fake claude."""
+    url = "https://github.com/octo/widget/pull/7"
+    monkeypatch.setattr(run, "MIRRORS_DIR", tmp_path / "mirrors")
+    real_bin, log, envelope = tmp_path / "bin", tmp_path / "log", tmp_path / "envelope"
+    script(real_bin / "gh", '#!/bin/sh\necho \'{"title": "Add two", "body": "why"}\'\n')
+    script(
+        real_bin / "claude",
+        FAKE_CLAUDE.format(python=sys.executable, log=str(log), envelope=str(envelope)),
+    )
+    monkeypatch.setenv("PATH", os.pathsep.join([str(real_bin), os.environ["PATH"]]))
+    monkeypatch.setenv("GH_TOKEN", "operator-token")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test")
+
+    def go(anchor, answer):
+        run_dir = tmp_path / "runs" / anchor
+        run_dir.mkdir(parents=True)
+        envelope.write_text(
+            json.dumps({"type": "result", "is_error": False, **answer}),
+            encoding="utf-8",
+        )
+        manifest = {"run_id": anchor, "anchor": anchor, "child_model": "some-model"}
+        (run_dir / "run.json").write_text(json.dumps(manifest), encoding="utf-8")
+        cp = Checkpoint(run_dir)
+        run._run_prs(
+            run_dir,
+            [url],
+            cp,
+            {url: pinned},
+            set(),
+            60,
+            anchor,
+            {url: {"pr_title": "Add two"}},
+            child_auth="subscription",
+            child_effort="high",
+        )
+        pr_dir = run_dir / invoke.pr_dir_name({"url": url, **pinned})
+        payload = pr_dir / "post-review-payload.json"
+        return (
+            cp.detail(url),
+            json.loads(log.read_text(encoding="utf-8")),
+            json.loads(payload.read_text(encoding="utf-8"))["payload"]["comments"]
+            if payload.is_file()
+            else None,
+        )
+
+    return go
+
+
+def test_the_built_in_review_reviews_the_pinned_commit(review, pinned):
+    detail, call, comments = review(
+        "code-review", {"structured_output": {"findings": [FINDING]}}
+    )
+    assert (detail["status"], detail["reason"]) == ("ok", None)
+    assert comments == [
+        {
+            "path": "a.py",
+            "line": 2,
+            "body": "Divides by zero\n\nAn empty list reaches the average.",
+        }
+    ]
+    assert call["head"] == pinned["head_sha"]
+    assert (
+        call["prompt"]
+        == f"/code-review high {pinned['base_sha']}...{pinned['head_sha']}"
+    )
+    assert call["argv"][-4:] == ["--model", "some-model", "--effort", "high"]
+    # The review sees the pinned head, no later comments, and no way to log in.
+    assert json.loads(call["view"][1]) == {
+        "headRefOid": pinned["head_sha"],
+        "title": "Add two",
+    }
+    assert (call["comments"][0], call["token"]) == (1, None)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [None, {"findings": None}, {"findings": [{"file": "a.py"}]}, {"findings": ["x"]}],
+)
+def test_a_built_in_review_without_usable_findings_fails(review, output):
+    detail, _, comments = review("code-review", {"structured_output": output})
+    assert (detail["status"], detail["reason"], comments) == (
+        "failed",
+        "code_review_output_unparseable",
+        None,
+    )
+
+
+def block(comments):
+    return "```json\n" + json.dumps({"comments": comments}) + "\n```\n"
+
+
+def test_the_naive_review_gets_the_diff_and_its_block_is_read(review):
+    comment = {"path": "a.py", "line": 2, "body": "Bug"}
+    detail, call, comments = review("naive", {"result": "Found:\n" + block([comment])})
+    assert (detail["status"], comments) == ("ok", [comment])
+    assert "+two" in call["prompt"]
+    assert "END your final message" in call["prompt"]
+
+
+GOOD = {"path": "a.py", "line": 1, "body": "good"}
+FENCED = {"path": "a.py", "line": 3, "body": "Use ```python\nx = 1\n``` here"}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("No issues.\n" + block([]), []),
+        (block([FENCED]), [FENCED]),
+        (block([{"body": "b"}]), [{"body": "b"}]),
+        (block([{"body": "first"}]) + "more\n" + block([GOOD]), [GOOD]),
+        (block([GOOD]) + block(["not a comment"]), [GOOD]),
+        ("just prose", None),
+        (block(["a string"]), None),
+        (block([{"path": "a.py", "line": 1}]), None),
+        (block([{"body": "  "}]), None),
+        (block([{"body": "b", "path": 5}]), None),
+        (block([{"body": "b", "line": "3"}]), None),
+        (block([{"body": "b", "line": True}]), None),
+    ],
+)
+def test_naive_comments_come_from_the_last_well_formed_block(text, expected):
+    assert anchors.extract_comments(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("envelope", "reason"),
+    [
+        ({"is_error": True, "subtype": "success"}, "is_error(success)"),
+        ({"result": "no block"}, "naive_output_unparseable"),
+    ],
+)
+def test_a_failed_naive_review_says_why(review, envelope, reason):
+    detail, _, _ = review("naive", envelope)
+    assert (detail["status"], detail["reason"]) == ("failed", reason)
+
+
+@pytest.fixture
+def installed(tmp_path, pinned, monkeypatch):
+    mirror = mirrors.ensure_pinned(
+        "https://github.com/octo/widget.git",
+        tmp_path / "mirrors",
+        pinned["head_sha"],
+        pinned["base_sha"],
+    )
+    tree = mirrors.make_worktree(
+        mirror,
+        pinned["head_sha"],
+        pinned["base_sha"],
+        pinned["base_sha"],
+        tmp_path / "tree",
+        None,
+    )
+    url = "https://github.com/octo/widget/pull/7"
+    about = {"url": url, "title": "Add two", "body": "why", "worktree": str(tree)}
+    pinned_gh.install(tmp_path / "gh", {**pinned, **about})
+    env = dict(os.environ)
+    pinned_gh.isolate(env, tmp_path / "gh")
+    monkeypatch.setenv("PATH", env["PATH"])
+    return tmp_path / "gh"
+
+
+def test_the_pinned_gh_answers_every_call_the_plugin_makes(installed, pinned):
+    forge, target = GitHub(), ReviewTarget("octo", "widget", 7)
+    view, _, status = forge.pr_view(7, capture_description=True)
+    assert status == 0
+    assert json.loads(view) == {
+        "state": "OPEN",
+        "isDraft": False,
+        "url": "https://github.com/octo/widget/pull/7",
+        "headRefOid": pinned["head_sha"],
+        "body": "why",
+    }
+    names, _, _ = forge.file_names(target)
+    assert [json.loads(line) for line in names.splitlines()] == ["a.py", "né w.py"]
+    assert "+two" in forge.diff(target)[0]
+    assert forge.review_entries(target).error is None
+    assert not (installed / "refused.log").exists()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["pr", "view", "7", "--json", "comments"],
+        ["pr", "view", "8", "--json", "title"],
+        ["pr", "view", "7", "--comments"],
+        ["pr", "diff", "7", "--repo", "octo/other"],
+        ["api", "repos/octo/widget/pulls/7/comments"],
+        ["auth", "token"],
+    ],
+)
+def test_the_pinned_gh_refuses_and_records_anything_else(installed, args, capfd):
+    assert pinned_gh.main([str(installed / "pull.json"), *args]) == 1
+    assert args[-1] in (installed / "refused.log").read_text(encoding="utf-8")
+
+
+def refuses(capsys, *argv):
+    with pytest.raises(SystemExit) as stop:
+        run.parse_args(list(argv))
+    assert stop.value.code == 2
+    return capsys.readouterr().err
+
+
+def test_the_second_set_runs_by_split_and_never_as_one(capsys):
+    second = ["--golden-epoch", SECOND_SET]
+    held_out = load_epoch(SECOND_SET).subsets["held-out"]
+    args = run.parse_args([*second, "--tier", "held-out", "--limit", "40"])
+    urls = run._target_urls(args.tier, epoch=run._run_epoch(args), limit=args.limit)
+    assert urls == list(held_out[:40])
+    assert "tuning, held-out" in refuses(capsys, *second, "--tier", "full")
+    assert "held-out split" in refuses(capsys, *second, "--prs", held_out[0])
+    assert "smoke, subset" in refuses(capsys, "--tier", "held-out")
+    assert "--limit" in refuses(capsys, "--tier", "smoke", "--limit", "2")
+
+
+def test_a_run_records_its_set_and_a_resume_reads_it_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "RUNS_ROOT", tmp_path)
+    flags = ["--anchor", "code-review", "--child-model", "m", "--child-effort", "low"]
+    args = run.parse_args(
+        ["--golden-epoch", SECOND_SET, "--tier", "tuning", "--limit", "1", *flags]
+    )
+    urls = list(load_epoch(SECOND_SET).subsets["tuning"][:1])
+    (tmp_path / "r").mkdir()
+    run._write_manifest(tmp_path / "r", "r", "tuning", urls, 60, args)
+    manifest = json.loads((tmp_path / "r/run.json").read_text(encoding="utf-8"))
+    recorded = ("epoch_id", "anchor", "tool", "child_model", "child_effort")
+    assert [manifest[k] for k in recorded] == [
+        SECOND_SET,
+        "code-review",
+        None,
+        "m",
+        "low",
+    ]
+    assert manifest["invocation"] == ANCHORS["code-review"].invocation
+    assert run._run_epoch(run.parse_args(["--resume", "r"])).epoch_id == SECOND_SET
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [[], ["--child-model", "m"], ["--child-model", "inherit", "--child-effort", "low"]],
+)
+def test_the_built_in_review_needs_an_explicit_model_and_effort(capsys, flags):
+    message = refuses(capsys, "--tier", "smoke", "--anchor", "code-review", *flags)
+    assert "requires --child-model and --child-effort" in message

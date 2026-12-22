@@ -36,6 +36,7 @@ from gauntlet.config import (
 )
 from gauntlet.registry import KNOB_REGISTRY, MODEL_ALIASES
 
+from bench.runner import pinned_gh
 from bench.runner.contracts import (
     EFFORT_KEYS,
     _is_superseded,
@@ -43,6 +44,7 @@ from bench.runner.contracts import (
     _owner,
     _pr_number,
     _repo,
+    is_pinned,
     parse_result_envelope,
     pr_dir_name,
 )
@@ -693,6 +695,8 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     env["HOME"] = str(claude_home)
     env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     env.update(_gh_auth_env(base_env))
+    if is_pinned(pr):
+        pinned_gh.isolate(env, run_dir / pr_dir_name(pr) / "gh")
 
     _seed_trust(config_dir, _worktree_dir(run_dir, pr))
     return env

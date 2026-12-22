@@ -1,0 +1,227 @@
+[
+ {
+  "pr_title": "feat: Sync strings from poeditor with github workflow",
+  "url": "https://github.com/bluewave-labs/Checkmate/pull/1897",
+  "comments": [
+   {
+    "comment": "Manual and scheduled runs use different English codes (en vs gb); one default path writes a stray en.json and leaves gb.json stale, the other asks POEditor for 'gb'\n\nThe workflow_dispatch input defaults to \"tr,en\", but the env fallback that applies on the nightly schedule is 'tr,gb'. The script's own default is 'tr,en' and the README says the default is tr and gb. The script writes temp/<code>.json verbatim and the workflow copies it into src/locales, while the app is keyed on \"gb\" (primaryLanguage and fallbackLng). So a default manual run adds a new en.json, which becomes an extra \"EN\" language in the selector with no flag, and never refreshes gb.json. The nightly run instead requests 'gb'. Whichever code the POEditor project uses, one of the two default triggers is wrong: it either syncs the wrong English file or fails the export and exits 1.\n\nTo count, a comment must point out the en-vs-gb language-code mismatch between any two of: the manual input default (tr,en), the scheduled fallback (tr,gb), the script default (tr,en) and the README (tr,gb). Stronger hits add the consequence: the app uses gb.json, so the manual default writes en.json and leaves gb stale, or the nightly run requests an unsupported code. A comment that only says the README contradicts the manual default counts, because it is the same inconsistency. Near-misses that do not count: generic advice to validate language input, or the whitespace-trimming issue (D5).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "key_value_json export is written unfiltered, so untranslated terms land in tr.json as \"\" and render blank instead of falling back to gb\n\nThe default key_value_json path saves POEditor's export exactly as received. The export request passes no filters or fallback_language, and POEditor includes untranslated terms with empty-string values. Today tr.json holds only the translated subset (105 lines vs 178 in gb.json), so missing Turkish keys fall back to gb. After a sync those keys become \"\", and i18next (24.x, returnEmptyString left at its default of true) treats an empty string as a valid translation, so Turkish users see blank labels. The array path does drop empty definitions; the default path does not.\n\nTo count, a comment must say that untranslated terms come back from POEditor as empty strings, are written into the locale file, and show blank text instead of falling back to gb/English. Acceptable fixes it might propose: filter empty values, or use filters=translated or fallback_language. A near-miss that does not count is R3, which argues the opposite: keep empty definitions in the array path. Generic 'validate the export' comments do not count either.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "One-way download sync overwrites locale files wholesale, deleting keys developers add in the repo before they reach POEditor\n\nThe workflow only downloads. It replaces src/locales/<lang>.json with POEditor's export (cp temp/* src/locales/) and pushes the result straight to the branch. The script does no merge with the existing file and no upload. Developers in this repo add strings by editing gb.json and tr.json directly in PRs, so every sync deletes any key not yet entered in POEditor and pushes that deletion. The affected components then show raw keys, and for gb, the fallback language, there is no fallback left.\n\nTo count, a comment must say the sync replaces the repo's locale files with the POEditor export, with no merge and no upload of repo-side terms, so keys added directly in the repo are lost or reverted on the next run. Near-misses that do not count: the 'empty {} export' comments (R13-R16), which are about an empty export rather than repo-side keys being overwritten, and formatting or ordering churn.",
+    "severity": "Low",
+    "category": "data"
+   },
+   {
+    "comment": "Workflow pushes with GITHUB_TOKEN but requests no contents: write permission\n\nThe Commit step runs `git push` with the checkout's GITHUB_TOKEN, but the workflow and job declare no `permissions:` block. On a repo or org whose default workflow token is read-only (GitHub's default for newer orgs and repos), the job downloads and commits and then fails on the push with a 403. Translations are never published.\n\nTo count, a comment must say the workflow needs `permissions: contents: write`, or equivalent, for the push, because the default GITHUB_TOKEN may be read-only. Near-misses that do not count: comments about which branch is pushed to (R19-R22), and token-exposure or supply-chain comments (R11).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "LANGUAGES is split on ',' without trimming or dropping empties, so 'tr, en' or a trailing comma requests ' en' or ''\n\nThe workflow_dispatch languages input is free text, and the script only splits it on ','. An operator who types 'tr, en' or leaves a trailing comma sends ' en' or '' as the POEditor language. That either fails the whole run (exit 1 after the first bad export) or writes an oddly named temp/' en'.json, which is copied into src/locales and loaded by the i18n glob as a new language.\n\nTo count, a comment must say the language list is not trimmed or filtered, so spaces or empty entries produce invalid or oddly named language codes. Near-misses that do not count: the en/gb default mismatch (D1) and generic 'validate env vars' comments (dataset ref 1).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "json (array) export conversion keys on item.term only, ignoring context, so nested keys collapse and collide\n\nThe workflow offers format=json as a supported input. For the array that export returns, the script builds a flat map keyed only by item.term and ignores item.context. POEditor stores the repo's nested keys (notifications.slack.label, notifications.discord.label, ...) as a term plus a parent-path context. Terms like label, description, webhookLabel and webhookPlaceholder therefore overwrite each other, and the nesting that t('notifications.slack.label') needs is lost. That breaks the notification-modal strings for any locale synced with format=json.\n\nTo count, a comment must say the array/json conversion drops context or nesting, so nested keys are flattened or terms collide and the locale no longer matches the nested lookups. A near-miss that does not count is R2, which only asks whether definitions can be objects (plurals). Comments about dropping empty definitions (R3) do not count either.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "develop -> master",
+  "url": "https://github.com/bluewave-labs/Checkmate/pull/2883",
+  "comments": [
+   {
+    "comment": "Expected-value matching compares the whole (JSON-parsed) payload and returns before jsonPath is applied: JSON monitors go DOWN or the check throws\n\nserver/src/service/infrastructure/networkService.js:156-169 compares expectedValue against `payload`, which for application/json responses is the JSON.parse'd object (135-140), and returns before the jsonPath block (171-188) runs. With jsonPath+expectedValue (both offered by the Create form) the extracted value is never compared: `payload === expectedValue` is always false and `new RegExp(expectedValue).test(payload)` tests '[object Object]', so healthy monitors are marked down (code 500); `payload.includes(expectedValue)` throws TypeError on an object/number, which is not HTTPError/RequestError and is rethrown at 200-202, so the job errors instead of recording a check. Conversely a successful whole-body match returns before jsonPath is validated at all.\n\nCounts: a comment saying the match ignores jsonPath / compares the whole parsed payload, or that returning early skips the jsonPath evaluation, or that `payload.includes` throws on a JSON-parsed (non-string) payload. A generic 'restructure the conditionals' remark (R22) or 'overwrites status code with 500' (R24) does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Docker ambiguity check fails a monitor whose exact container name is also an ID prefix (of another container or its own)\n\nserver/src/service/infrastructure/networkService.js:299-316 counts match METHODS, not distinct containers: exactNameMatch and partialIdMatch are computed independently (271-279), so a name made only of hex chars (e.g. 'db', 'cafe', 'abc') that is also the prefix of any container ID (possibly its own) yields matchTypes=['exact name','partial ID'] and the function returns status false before inspecting the container that was already selected by priority at 282. A running container is reported DOWN (incidents/notifications), and since IDs change on recreate, the monitor can flap; the log even says it is 'Using exact name match'.\n\nMust say a legitimate exact-name match is turned into a failure because a (lower-priority) partial-ID match also exists, or that ambiguity should compare distinct containers / honour the priority pick. R28 (claims the branch can never trigger) is the opposite and does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Ambiguous-match branch assigns 404 to status (then false) and never sets code\n\nserver/src/service/infrastructure/networkService.js:312-313 sets `dockerResponse.status = 404;` immediately followed by `dockerResponse.status = false;` — the 404 was meant for `code`. The returned response has code undefined, so buildCheck (statusService.js:225 `statusCode: code`) stores a check without a status code (and the new incident tooltip shows 'Status code: undefined'), unlike the not-found branch at 293-295.\n\nMust point at the duplicate status assignment / the missing code on the ambiguous branch.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Threshold migration swallows failures, so startup proceeds with unconverted fractional thresholds\n\nserver/src/db/mongo/migration/0001_migrateStatusWindowThreshold.js:12-15 catches any find/save error and returns false; migration/index.js:4 ignores the return value and MongoDB.js:69 continues connect normally. Monitors left at e.g. 0.6 are then compared against percentage failure rates (statusService.js:153-161: `failureRate >= monitor.statusWindowThreshold`), so a single failure in the window marks them down, until a later restart happens to rerun the migration successfully.\n\nMust say the migration failure is swallowed / its false return ignored so startup continues with partially migrated (fractional) thresholds. R15 (asks for a try/catch because an error would be an unhandled rejection) is the opposite claim and does not count; R11 (log ordering) does not count.",
+    "severity": "Low",
+    "category": "data"
+   },
+   {
+    "comment": "Tooltip callback that calls useTheme is invoked as a plain function inside DataTable's row loop (rules-of-hooks violation)\n\nclient/src/Components/Table/index.jsx:111-115 calls `config.tooltipContent(row)` during DataTable's render for every row, and IncidentTable's GetTooltip (IncidentTable/index.jsx:27-28) calls MUI `useTheme()`. The hook therefore runs as DataTable's own hook a variable number of times (once per row). In React 18.3 this does not throw (useContext takes no hook slot), but whenever the row count changes (pagination, filtering, refetch) React dev reports 'change in the order of Hooks called by DataTable', and any stateful hook later added to a tooltip would crash with 'Rendered more/fewer hooks'.\n\nCounts: a comment that GetTooltip's hook is executed inside DataTable's per-row loop / should be rendered as a component. The claimed hard crash is overstated for useContext-only hooks but the identification counts. A pure naming remark (R2: rename to PascalCase) does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "New Docker identifier regex rejects valid container names ending in '_', '.' or '-'\n\nclient/src/Validation/validation.js:133-135 requires every name to end with an alphanumeric character (`[a-zA-Z0-9][a-zA-Z0-9_.-]*[a-zA-Z0-9]|[a-zA-Z0-9]+`), but Docker allows names matching `[a-zA-Z0-9][a-zA-Z0-9_.-]+`, so containers named e.g. `worker_` or `app-` cannot be monitored by name through the form the PR just opened to names.\n\nMust say valid Docker names with a trailing '_', '.' or '-' are rejected. R8 (leading slashes / 12-64 hex overlap) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Incident tooltip renders 'Response time: undefined ms' for checks without a response time\n\nclient/src/Pages/Incidents/Components/IncidentTable/index.jsx:44-49 always renders `Response time: ${row?.responseTime} ms`, but responseTime is optional on Check (Check.js `responseTime: {type: Number}` without default) and failed Docker checks (networkService.js:293-296 not-found, 312-315 ambiguous) are recorded without one; those incidents show 'undefined ms'.\n\nMust say the tooltip shows 'undefined ms' (missing responseTime) for some incidents.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Accidental unused `import { match } from \"assert\"` in networkService\n\nserver/src/service/infrastructure/networkService.js:1 imports `match` from node's assert module (an IDE auto-import) that is never used; eslint's recommended `no-unused-vars` (server/eslint.config.js uses pluginJs.configs.recommended) reports it, so `npm run lint` errors on this file.\n\nMust name the unused `match` import.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "[refactor] Add element type for Activity",
+  "url": "https://github.com/facebook/react/pull/32499",
+  "comments": [
+   {
+    "comment": "DevTools imports the reconciler's ActivityComponent constant instead of using its version-aware ReactTypeOfWork map, leaving the new map entries dead\n\nreact-devtools-shared supports many React versions and maps work tags per version through getInternalReactConstants().ReactTypeOfWork, which the PR extends with `ActivityComponent: 31` / `-1` in every version branch (renderer.js:389,426,463,500,537). But those entries are never destructured; instead renderer.js:149 adds a runtime import `import {ActivityComponent} from 'react-reconciler/src/ReactWorkTags'` (the only non-type reconciler import in the DevTools backend) and uses that constant in the display-name switch (renderer.js:631) and shouldFilterFiber (renderer.js:1491). The tag is hard-coded to the current reconciler's numbering for every attached renderer regardless of version, bypassing the -1 guards the PR itself wrote for older versions; any renderer whose tag 31 means something else would be named/hidden as Activity, and the map entries are dead code.\n\nA comment must say DevTools should take ActivityComponent from the version-specific ReactTypeOfWork map (destructure it) rather than importing the reconciler's constant / crossing the package boundary into reconciler internals. Saying Activity should be visible in DevTools (R2) or asking for a comment on the tag does not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add test for multiple form submissions",
+  "url": "https://github.com/facebook/react/pull/33059",
+  "comments": [
+   {
+    "comment": "New test committed as `it.only`, skipping every other ReactDOMForm test (and failing lint)\n\npackages/react-dom/src/__tests__/ReactDOMForm-test.js:1673 declares the new test with `it.only(...)`, so Jest runs only this test in the file and the other ReactDOMForm tests are skipped in CI; regressions in them go unnoticed. The repo's ESLint config enables jest/no-focused-tests for __tests__ files (turned off only for setup/helper files), so lint fails as well.\n\nMust point out the leftover `.only` (focused test) and that it skips the rest of the file / fails lint.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Fix replaces a partial form hook list wholesale, discarding the existing transition-status hook and its queue\n\nWith the new condition at packages/react-reconciler/src/ReactFiberHooks.js:3264, a form fiber whose memoizedState holds the transition-status hook but whose `.next` is null (the partial list left when TransitionAwareHostComponent suspends in useThenable after its first useState, packages/react-reconciler/src/ReactFiberHooks.js:868-876) is treated as never upgraded: a brand-new stateHook/resetStateHook pair is assigned to both fiber and alternate (packages/react-reconciler/src/ReactFiberHooks.js:3318-3323). The existing hook's memoizedState (the pending thenable of the earlier submission) and its queue — into which the earlier startHostTransition dispatches its completion — are orphaned, so that submission's pending status/updates can be lost. The crash symptom is masked instead of repairing only the missing reset hook.\n\nMust say the new condition ignores/discards the existing single-hook state (pending status / queue) rather than reusing it or only adding the missing reset hook. A generic 'is this the right fix?' without the state-discard mechanism does not count; R1 counts.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Eslint: enforce valid JSdoc format",
+  "url": "https://github.com/mrdoob/three.js/pull/30076",
+  "comments": [
+   {
+    "comment": "valid-jsdoc is enabled in the ROOT config, so lint-addons / lint-editor / lint-fix now fail on untyped JSDoc outside src/\n\nThe rule is added to the root .eslintrc.json (lines 67-76, `root: true`), which every lint target inherits (examples/jsm, docs, editor via editor/.eslintrc.json extending it, test, utils, manual, playground). Only src/ was cleaned up. Existing JSDoc elsewhere has untyped tags that requireParamType/requireReturnType reject, e.g. examples/jsm/controls/ArcballControls.js:1209 `@returns The operation if it has been found, null otherwise` and editor/js/commands/AddObjectCommand.js:5-6 `@param editor Editor`. `npm run lint-addons`, `lint-editor` and the aggregate `lint-fix` now error. CI's `npm run lint` (= lint-core, src only) is unaffected, which is why it slips through.\n\nMust say the rule, enabled at the root, will flag code outside src (examples/addons/editor/...) that was not updated, breaking those lint scripts. Comments about individual JSDoc types inside src do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "getViewBounds documents minTarget/maxTarget as {number} though they are Vector2 outputs\n\nThe newly added JSDoc at PerspectiveCamera.js:115-117 types minTarget and maxTarget as {number}, but the method calls `minTarget.set(...).multiplyScalar(...)` / `maxTarget.set(...)` (lines 123, 127) and getViewSize passes Vector2 instances (line 140). The PR's stated goal is correct JSDoc for editor/type tooling; this wrong type misleads both.\n\nMust say minTarget/maxTarget should be Vector2 (objects) rather than number.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "fromCubemap documents renderTarget as type {null}, i.e. says no render target can be passed\n\nsrc/extras/PMREMGenerator.js:164 documents `@param {null} [renderTarget=null]` for fromCubemap, while the parameter is forwarded to _fromTexture, which uses a supplied target as the output (`renderTarget || this._allocateTargets()`), and WebGLCubeUVMaps passes a cached target. The sibling fromEquirectangular (line 148) says {WebGLRenderTarget}. The declared type is wrong for every non-default use.\n\nMust say the {null} type is wrong / should include WebGLRenderTarget.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Automatically clean shape data passed to ExtrudeGeometry",
+  "url": "https://github.com/mrdoob/three.js/pull/30750",
+  "comments": [
+   {
+    "comment": "Front and back caps vanish for every non-bevelled extrusion (bevelEnabled:false, extrudePath, bevelSegments:0, TextGeometry default)\n\nThe PR triangulates contractedContourVertices/expandedHoleVertices, but these are filled only inside the bevel-segment loop (`if ( t == 0 ) ...push`). When bevel is disabled, bevelSegments is forced to 0, so the loop never runs. triangulateShape([], []) then returns no faces, flen is 0, and buildLidFaces emits no bottom or top triangles. Every non-bevelled extrusion becomes an open tube of side walls with no caps.\n\nTo count, a comment must say that with bevel disabled (bevelEnabled:false, extrudePath, or bevelSegments 0) the arrays passed to triangulateShape are empty or never populated because the bevel loop does not run, so the lids/caps are missing. These do not count: comments that only ask for tests of the non-bevel path (R11/R12/R15/R20); R21's question about whether triangulating the bevel-offset layer is intentional, which does not identify the empty-array/no-cap failure.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "A hole that welds down to zero points crashes the constructor inside earcut (TypeError)\n\ncleanPoints compares with the last kept point and, at the wrap-around, compares points[0] with it. Once a ring is down to one point, that point is compared with itself (distance 0) and spliced, so a tiny or all-identical hole becomes []. With bevel enabled (the default), triangulateShape still registers a zero-length hole index, and earcut's eliminateHoles gets `undefined` from linkedList and dereferences `list.next`. `new ExtrudeGeometry` then throws on input that built fine at the merge base.\n\nTo count, a comment must say that cleanPoints can reduce a hole (or ring) to zero points, and that the empty hole then breaks triangulation (throw/crash in triangulateShape or earcut). These do not count: saying only that small holes or contours are erased or lose detail (that is D3); dataset ref 1's claim that cleanPoints itself throws on empty or 1-point input via points[0].x (false: the loop is not entered, or it compares the point with itself); its `points.length < 2` guard, which would not prevent a longer ring collapsing to empty.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Absolute 0.0002 world-unit weld threshold decimates or deletes valid small-scale shapes and holes\n\nThe threshold is a hard-coded world-space distance that ignores the shape's scale, and each point is measured against the last kept point. Any ring sampled more finely than 0.0002 loses vertices, and any contour or hole whose edges are all shorter than 0.0002 is spliced away entirely. Legitimate small-unit geometry that the merge base extruded faithfully now changes shape or produces no geometry at all, with no warning.\n\nTo count, a comment must say that the fixed or absolute 0.0002 threshold (not scale-aware) removes vertices from legitimately small or densely sampled shapes, or erases small contours or holes entirely. These do not count: pure renaming or `===` style comments; R9's seam re-check edge case (a different, contrived issue); requests only for tests of near-threshold contours.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "TSL: Introduce `computeKernel()`",
+  "url": "https://github.com/mrdoob/three.js/pull/31402",
+  "comments": [
+   {
+    "comment": "WGSLNodeBuilder now throws for any non-3-element workgroupSize, so previously valid, documented compute(count, [N]) calls crash at shader build\n\nThe PR adds a hard `workgroupSize.length !== 3` check that throws 'workgroupSize must have 3 elements'. Neither the compute() helper nor the ComputeNode constructor pads a shorter caller-supplied array (the [64, 1, 1] default only applies when the argument is undefined), so any existing user code passing a one-element workgroup size such as fn().compute(512, [128]) - which base turned into the valid '@workgroup_size( 128 )' and 'u32(128)' - now throws out of renderer.compute()/computeAsync() when the compute pipeline is built. The repo's own JSDoc examples in ComputeBuiltinNode.js document exactly this form. This is a breaking change to a public, documented API shape that WGSL itself accepts (missing dimensions default to 1).\n\nA comment counts if it says that 1-element (or fewer-than-3-element) workgroup sizes that previously worked now throw / are rejected, i.e. a breaking change, and that they should be padded with 1s or otherwise accepted. A comment only about 2-element arrays without the 1-element regression is a near-miss (2-element arrays already produced invalid `u32(8, 8)` in base). A comment only about the stale '@param {string} workgroupSize' JSDoc does not count. A comment about the dispatchSize (not workgroupSize) array length is a different issue and does not count.",
+    "severity": "High",
+    "category": "api"
+   },
+   {
+    "comment": "dispatchSize is dropped by computeAsync() and by compute()'s pre-init fallback, so an explicit 3D dispatch silently never happens (zero workgroups for array-form nodes)\n\nOnly Renderer.compute(computeNodes, dispatchSize) forwards the new argument. computeAsync(computeNodes) has no dispatchSize parameter and calls this.compute(computeNodes), and compute() called before initialisation returns this.computeAsync(computeNodes) without it. The backend then sees the default [0, 0, 0], treats it as invalid and falls back to computeNode.dispatchCount. For the new array form compute(fn, [x, y, z]) count is null, so dispatchCount = Math.ceil(null / size) = 0 and dispatchWorkgroups(0) runs nothing, with no warning; for a counted node the caller's explicit grid is silently replaced by the 1D count-derived dispatch. computeAsync is the path the renderer itself recommends (its own console warning).\n\nMust say that computeAsync, or the not-yet-initialised compute() -> computeAsync fallback, does not accept/forward dispatchSize, so the requested dispatch is lost. Either path alone counts. A general remark that dispatchSize should be validated, or that the [0,0,0] default is odd, without naming the dropped forwarding, does not count; nor does a remark about updateBefore or the WebGL backend (that is D3).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "The new dispatchSize is only honoured by WebGPUBackend: array-form (count = null) kernels silently run zero invocations on the WebGL fallback and via ComputeNode.updateBefore\n\ncompute(fn, [x, y, z]) sets count = null, so the node's only dispatch information is a dispatchSize passed to a direct renderer.compute call, and only WebGPUBackend reads that argument. WebGLBackend.compute (used by WebGPURenderer's automatic WebGL fallback) ignores the 5th argument the renderer now passes and draws computeNode.count points/instances (null -> 0), so the same code that works on WebGPU does nothing on the fallback; for counted nodes it likewise ignores the caller's explicit dispatch. ComputeNode.updateBefore (compute node embedded in a render node graph) calls renderer.compute(this) with no dispatchSize, so array-form nodes dispatch dispatchCount = 0 there. No error or warning is emitted in either case.\n\nCounts if the comment says the WebGL fallback backend ignores the new dispatchSize so the count-less/array-form kernel does nothing (or explicit dispatch is not honoured) there, OR that updateBefore / node-graph-driven compute cannot supply a dispatch size and therefore dispatches nothing. A comment only about computeAsync or the pre-init path belongs to D2. A claim that count = null produces NaN (it is 0) does not count by itself.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "WebGPUBackend fallback aliases dispatchSize to the per-node data object: computeNodeData.dispatchSize becomes dead and x/y/z are read/written on the wrong object (y/z undefined)\n\n`dispatchSize = isValid ? dispatchSize : computeNodeData;` makes the automatic-dispatch branch operate on the backend data object itself instead of computeNodeData.dispatchSize. The branch still initialises computeNodeData.dispatchSize = { x: 0, y: 1, z: 1 } but never reads it, writes .x/.y onto the backend's per-node data object, and calls dispatchWorkgroups(dispatchCount, undefined, undefined) on the normal (non-overflow) path. It only keeps working because WebIDL substitutes the defaults (1) for undefined optional y/z arguments; the code no longer does what it says and the intended cache is dead.\n\nMust identify that the fallback uses computeNodeData instead of computeNodeData.dispatchSize (so the nested cache is dead and y/z are undefined). Comments that name this mechanism count even if they overstate the consequence as a runtime failure (in browsers undefined optional args default to 1, so there is no functional failure today). The stale-y-after-overflow behaviour is pre-existing in base and alone does not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "test: add tests for REPL custom evals",
+  "url": "https://github.com/nodejs/node/pull/57691",
+  "comments": [
+   {
+    "comment": "Preview test assumes previews are available; fails under TERM=dumb and on --without-inspector builds\n\nThe 'does show previews if `preview` is set to `true`' test (test/parallel/test-repl-custom-eval.js:95-109) asserts the `// 'Hello custom eval World!'` preview line, but setupPreview returns no-op preview handlers when process.env.TERM === 'dumb' (lib/internal/repl/utils.js:141-144) and showPreview returns immediately when !process.features.inspector (utils.js:363-366). The new file neither resets TERM nor calls common.skipIfInspectorDisabled(), so this test fails in those supported test configurations even though custom eval works; the existing preview suites guard exactly these (test-repl-preview.js:10-13, test-repl-preview-without-inspector.js).\n\nMust say the preview assertion fails when previews are unavailable (TERM=dumb and/or no inspector) and needs a skip/guard. Comments only about eval() usage or global cleanup do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "chore: Reduce hydration comment for {:else if}",
+  "url": "https://github.com/sveltejs/svelte/pull/15250",
+  "comments": [
+   {
+    "comment": "remove_nodes() does not count the new `<!--[N-->` else-if opening marker, so hydration-mismatch cleanup stops at a nested `]` and leaves server DOM behind\n\nThe server now opens a non-first else-if branch with `<!--[1-->`, `<!--[2-->` and so on. `remove_nodes()` raises its nesting depth only for `[` and `[!`, but lowers it for every `]`. When the region being removed contains a nested else-if chain that rendered a later branch, cleanup returns at that inner chain's `<!--]-->` instead of the enclosing block's close. The rest of the server-rendered block (siblings and the outer `]`) stays in the DOM, and the block's anchor and hydrate_node point at the wrong comment. Hydration then continues against the wrong nodes, which gives stale or duplicated DOM or a full-app HYDRATION_ERROR remount (a hard `hydration_failed` with `recover: false`). This happens on the mismatch paths the runtime is designed to recover from locally: an if-block mismatch such as `{#if browser}`, an each-block mismatch or excess-item removal, and a svelte:boundary error during hydration.\n\nTo count, a comment must say that the new numbered opening marker (`<!--[1-->`, `[N`) is not recognised as a block opener by remove_nodes() or the hydration-mismatch cleanup's depth tracking, so the cleanup stops at a nested else-if's `]` and leaves stale server DOM behind or leaves a wrong anchor. A comment that names remove_nodes or the if/each/boundary mismatch cleanup balancing markers counts. These do not count: saying parseInt of the raw `<!--[1-->` string yields NaN (dataset ref 5, which is wrong); a generic 'add a hydration test' (R6); raising only the dev assign_locations walker, which is D2.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Dev-mode assign_locations() depth tracking ignores `[N` markers, so `__svelte_meta` source locations shift onto the wrong elements or go missing\n\nIn dev hydration, `assign_locations()` walks a template's sibling nodes and tags only elements at depth 0. It raises depth only for `[` and `[!`, but lowers it for any comment starting with `]`. When an else-if branch was server-rendered with `<!--[N-->`, the elements inside that branch are treated as top-level and take the template's element locations. After the branch's `]`, depth becomes -1, so the template's real sibling elements that follow get no `__svelte_meta` at all. This breaks dev source-location tooling, such as the inspector and the `hydration_html_changed` warning's location, for elements after a hydrated else-if chain.\n\nTo count, a comment must say that the dev location walker (assign_locations / add_locations in internal/client/dev/elements.js) does not count the numbered `[N` opening marker, so element source locations (`__svelte_meta`) are misassigned or missing after a hydrated else-if. A comment that raises only remove_nodes or mismatch cleanup counts for D1, not here. R9 covers both D1 and D2.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "fix: use fine grained for template if the component is not explicitly in legacy mode",
+  "url": "https://github.com/sveltejs/svelte/pull/16232",
+  "comments": [
+   {
+    "comment": "`Map.keys().some()` needs Iterator helpers: compiling any non-runes component throws on Node 18/20 (supported, and in CI)\n\nanalyze_component (packages/svelte/src/compiler/phases/2-analyze/index.js:441) evaluates `module.scope.references.keys().some(...)` whenever `!runes && options.runes !== false`. Map.prototype.keys() returns an iterator; Iterator.prototype.some only exists from Node 22 (V8 12.x). packages/svelte/package.json declares engines node >=18 and CI runs `pnpm test` on Node 18 (three OSes) and 20. On those runtimes every compile of an ordinary legacy/undecided component throws `TypeError: ...keys(...).some is not a function` — the runtime-legacy suite fails, and users on Node 18/20 (or older browsers running the compiler) cannot compile legacy components. Line 409 in the same function uses the portable `Array.from(module.scope.references.keys()).some(is_rune)`.\n\nMust say `.some` is called on a Map iterator, which is unavailable on supported Node versions / needs Array.from — i.e. compilation throws. Generic remarks about the condition's logic do not count.",
+    "severity": "High",
+    "category": "api"
+   },
+   {
+    "comment": "Legacy-prop detection misses `export var` / `var x; export { x }` (a second copy of the prop rule that already drifted), so such legacy components lose coarse-grained template tracking\n\nmaybe_runes (index.js:442-452) treats a component as explicitly legacy only if it exports a `let` declaration or an export specifier whose binding's declaration_kind is 'let'. The existing export analysis (index.js:514-526 marks every non-const exported VariableDeclaration as bindable_prop; 538-541 accepts declaration_kind 'var' or 'let') also makes `var` exports props. A legacy component whose props are `var`-declared therefore gets maybe_runes=true and build_expression (shared/utils.js:373) skips the legacy wrapper that `$.deep_read_state`s bindable props, so template calls/member expressions over such props stop updating when the parent mutates them in place. The prop classification now lives in two independent scans that already disagree.\n\nMust name `var`-declared exported props (export var / var + export {}) as a missed legacy signal, or say the maybe_runes export scan duplicates/diverges from the existing prop classification. A generic 'other legacy signals such as $: are missed' (R1) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "The new regression samples run under runtime-runes' forced `runes: true`, so they never evaluate maybe_runes and pass without the fix\n\nAll four samples live in tests/runtime-runes, whose suite is `runtime_suite(true)` (tests/runtime-runes/test.ts:4); common_setup (tests/runtime-legacy/shared.ts:~150-162) spreads config.compileOptions and then sets `runes` last, so every sample compiles with runes: true and `!runes` short-circuits maybe_runes (index.js:437-438). The legacy-runes-ambiguous sample therefore passes with the compiler change reverted, and the export-let sample asserts '1' — the forced-runes result — whereas under automatic mode its `export { x }` of a `let` makes maybe_runes false and the legacy untrack wrapper applies. The PR's regression coverage is vacuous and would mask a broken or reverted fix.\n\nMust say the new tests run with runes forced on (runtime-runes suite) so they never reach the maybe_runes path / pass without the fix (or that the export-let fixture's expectation reflects forced-runes behaviour). A mere 'add more tests' request, or the btn?.click optional-chaining nit (C1), does not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ }
+]

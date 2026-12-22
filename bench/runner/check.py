@@ -645,14 +645,14 @@ def workflow_stage_outcomes(pr_dir):
     return tuple(sorted(failures)), tuple(sorted(disclosures))
 
 
-def check_attempt(pr_dir, *, naive=False):
+def check_attempt(pr_dir, *, anchored=False):
     """Apply artifact and identity gates without the smoke-only nonempty-review gate."""
     payload = pr_dir / "post-review-payload.json"
     if not payload.is_file():
         return ["artifact_missing"]
     try:
         failures = _validate_payload_fields(_load_json(payload), pr_dir.name)
-        if not naive:
+        if not anchored:
             artifacts, _ = _check_artifact_completeness(pr_dir, pr_dir.name)
             identity, identity_ok = _check_echo_identity(
                 pr_dir, Path(__file__).resolve().parents[2], pr_dir.name
@@ -674,7 +674,7 @@ def check_run(run_dir, *, repo_root=None, plugin_pipeline=None):
     Returns ``{"ok": bool, "failures": [str, ...], "stats": {...}}``.
     Does not raise on gate failures — callers use ``ok`` / exit codes.
 
-    Naive-anchor runs are rejected (they never produce Workflow ``scriptPath``
+    Anchor runs are rejected (they never produce Workflow ``scriptPath``
     records); callers should treat that as a usage error (exit 2).
     """
     run_dir = Path(run_dir)
@@ -712,12 +712,14 @@ def check_run(run_dir, *, repo_root=None, plugin_pipeline=None):
     manifest = _load_manifest(run_dir)
     if manifest is None:
         failures.append("missing or unparseable run.json")
-    elif manifest.get("anchor") == "naive":
+    elif manifest.get("anchor"):
         return {
             "ok": False,
             "failures": [
                 "refused: --check applies to skill runs only "
-                "(this run has anchor=naive; no Workflow scriptPath records)"
+                "(this run has anchor={}; no Workflow scriptPath records)".format(
+                    manifest["anchor"]
+                )
             ],
             "stats": stats,
             "refused": True,

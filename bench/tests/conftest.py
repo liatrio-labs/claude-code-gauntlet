@@ -89,6 +89,13 @@ def score_case(tmp_path):
             for url, tools in candidates.items():
                 for tool, entries in tools.items():
                     claims = golden[url]["golden_comments"]
+                    groups.setdefault(url, {})[tool] = []
+                    if not claims:
+                        evaluations.setdefault(url, {})[tool] = {
+                            "skipped": True,
+                            "reason": "No golden comments",
+                        }
+                        continue
                     hits = (
                         self.hits.get(tool, self.hits.get("*", (0, 1)))
                         if entries
@@ -135,6 +142,34 @@ def score_case(tmp_path):
     )
     score._write_json(run / "run.json", dict(run_id="run", urls=[url]))
     return ScoreCase(run, tmp_path / "ledger.jsonl", url, payload, [], {})
+
+
+@pytest.fixture
+def scored_run(score_case, tmp_path):
+    """Score a run whose every PR has three comments, the first matching bugs ``hits``."""
+
+    from dataclasses import replace
+
+    from bench.runner import score
+
+    def build(run_id, urls, hits, epoch_id=None, **manifest):
+        run = tmp_path / "runs" / run_id
+        (run / "state").mkdir(parents=True)
+        for index, url in enumerate(urls):
+            score._write_json(run / f"state/{index}.json", {"url": url, "status": "ok"})
+            pr = run / score.io.pr_dir_name({"url": url})
+            pr.mkdir()
+            for name in ("post-review-payload.json", "diff.patch"):
+                (pr / name).write_bytes((score_case.payload.parent / name).read_bytes())
+        score._write_json(
+            run / "run.json", {"run_id": run_id, "urls": list(urls), **manifest}
+        )
+        for judge, matched in hits.items():
+            replace(
+                score_case, run=run, hits={"*": matched}, ledger=tmp_path / "ledger"
+            ).execute(judge=judge, epoch_id=epoch_id)
+
+    return build
 
 
 @pytest.fixture

@@ -23,6 +23,11 @@ from bench.runner.compare import packet_precision  # noqa: E402
 from bench.runner.epochs import DEFAULT_ROOT, load_epoch, read_json  # noqa: E402
 from bench.runner.observations import load_packet  # noqa: E402
 from bench.runner.populations import resolve_population  # noqa: E402
+from bench.runner.profiles import (  # noqa: E402
+    COMMENT_LIMITS,
+    bugs_found,
+    first_comments,
+)
 
 RUNS_ROOT = REPO_ROOT / "bench/workspace/runs"
 RECALL_POPULATIONS = {
@@ -102,6 +107,19 @@ def pooled_metrics(lanes, epoch, contamination):
             pairs.append((outcomes.count("matched"), len(outcomes)))
         add(key, pairs, percent, counted=True)
     gate = resolve_population("gate", epoch, "core", contamination)
+    for limit in COMMENT_LIMITS:
+        pairs = []
+        for lane in lanes:
+            counts = [
+                bugs_found(
+                    [o for o in lane[url].observations if o.pr_url == url],
+                    "core",
+                    first_comments(lane[url].candidates, limit),
+                )
+                for url in gate.pr_urls
+            ]
+            pairs.append(tuple(map(sum, zip(*counts, strict=True))))
+        add(f"first {limit} comments", pairs, percent, counted=True)
     matched, comments = [], []
     for lane in lanes:
         counts = [

@@ -205,7 +205,7 @@ def check_baseline_binding(manifest, treatment_sha, agent_read_sha256):
 def check_holdout(
     urls, epoch, unseal=None, treatment_sha=None, *, use=None, run_id=None
 ):
-    if set(urls) & set(epoch.subsets["holdout"]):
+    if set(urls) & set(epoch.subsets.get("holdout", ())):
         from bench.runner.looks import holdout
 
         holdout(unseal, treatment_sha, use=use, run_id=run_id)

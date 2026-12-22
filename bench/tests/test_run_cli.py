@@ -141,34 +141,6 @@ def make_invoke_expecting_auth(expected):
     return _inv
 
 
-def make_naive_expecting_auth(expected):
-    """A _invoke_naive fake that refuses any child_auth other than *expected*."""
-
-    def _naive(
-        worktree,
-        pr,
-        run_dir,
-        diff_text,
-        bench_entry,
-        timeout_s,
-        child_auth="api",
-        child_effort=None,
-    ):
-        assert child_auth == expected, (
-            f"_invoke_naive got child_auth={child_auth!r}, want {expected!r}"
-        )
-        payload = (
-            Path(run_dir) / run.invoke.pr_dir_name(pr) / "post-review-payload.json"
-        )
-        payload.parent.mkdir(parents=True, exist_ok=True)
-        payload.write_text(
-            json.dumps({"payload": {"comments": []}, "skipped": []}), encoding="utf-8"
-        )
-        return run.invoke.InvokeResult("ok", cost_usd=0.11, payload_path=str(payload))
-
-    return _naive
-
-
 # -------------------------------------------------------------------------------- base
 
 
@@ -253,26 +225,6 @@ class PrereqTest(RunTestBase):
         self.assertNotIn("ANTHROPIC_API_KEY", joined)  # key present -> not a failure
         self.assertIn("claude CLI not found", joined)
         self.assertIn("uv not found", joined)
-
-    def test_manifest_invocation_labels_naive_and_skill(self):
-        import types
-
-        for anchor, expected in (
-            ("naive", f"naive:single-pass max-turns={run.NAIVE_MAX_TURNS}"),
-            (None, "headless:/code-gauntlet"),
-        ):
-            run_dir = self.tmp / "manifest-{}".format(anchor or "skill")
-            run_dir.mkdir(parents=True)
-            args = types.SimpleNamespace(
-                anchor=anchor,
-                fidelity="dry-run",
-                tool="deep-review-v3",
-                child_model=None,
-                child_effort=None,
-            )
-            run._write_manifest(run_dir, "rid", "smoke", [], 60, args)
-            manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["invocation"], expected)
 
     def test_quoted_empty_key_is_a_failure(self):
         # A quoted-empty value must fail prereqs the same way build_env would treat
@@ -952,12 +904,6 @@ class ToolWiringTest(RunTestBase):
         manifest = self._manifest_for(["--tier", "smoke", "--tool", "deep-review-v2"])
         self.assertEqual(manifest["tool"], "deep-review-v2")
 
-    def test_naive_anchor_leaves_tool_unset(self):
-        # score._tool_label gives an explicit tool precedence over anchor, so a naive run
-        # must not carry a tool label or its "naive-anchor" ledger label would be masked.
-        manifest = self._manifest_for(["--tier", "smoke", "--anchor", "naive"])
-        self.assertIsNone(manifest["tool"])
-
     def test_run_prs_forwards_tool_to_invoke_review(self):
         captured = {}
 
@@ -1006,10 +952,6 @@ class ToolWiringTest(RunTestBase):
     def test_explicit_child_model_wins_over_per_tool_default(self):
         manifest = self._manifest_for(["--tier", "smoke", "--child-model", "opus"])
         self.assertEqual(manifest["child_model"], "opus")
-
-    def test_naive_anchor_leaves_child_model_unset(self):
-        manifest = self._manifest_for(["--tier", "smoke", "--anchor", "naive"])
-        self.assertIsNone(manifest["child_model"])
 
     def test_run_prs_forwards_child_model_to_invoke_review(self):
         captured = {}
@@ -1460,17 +1402,6 @@ class ChildAuthWiringTest(RunTestBase):
         )
         self.assertEqual(manifest["child_auth"], "subscription")
 
-    def test_naive_anchor_still_records_child_auth(self):
-        # Deliberately unlike tool/child_model, which are null for a naive run: the anchor
-        # authenticates too (_invoke_naive builds its env through build_env), so dropping
-        # the label would lose the auth provenance the ledger's cost honesty reads.
-        manifest = self._manifest_for(
-            ["--tier", "smoke", "--anchor", "naive", "--child-auth", "subscription"]
-        )
-        self.assertEqual(manifest["child_auth"], "subscription")
-        self.assertIsNone(manifest["tool"])
-        self.assertIsNone(manifest["child_model"])
-
     def test_env_fingerprint_carries_the_same_value(self):
         manifest = self._manifest_for(
             ["--tier", "smoke", "--child-auth", "subscription"]
@@ -1499,53 +1430,6 @@ class ChildAuthWiringTest(RunTestBase):
         self.assertEqual(
             cp.status(PLAIN_URL), "ok", self._detail(cp, PLAIN_URL).get("reason")
         )
-
-    def test_run_prs_forwards_the_mode_to_the_naive_anchor(self):
-        self._install_runner_fakes()
-        run_dir = self.runs_root / "auth-forward-naive"
-        run_dir.mkdir(parents=True)
-        cp = run.checkpoint.Checkpoint(run_dir)
-        with patch.object(
-            run, "_invoke_naive", make_naive_expecting_auth("subscription")
-        ):
-            run._run_prs(
-                run_dir,
-                [PLAIN_URL],
-                cp,
-                self.shas,
-                set(),
-                60,
-                "naive",
-                self.bench_data,
-                child_auth="subscription",
-            )
-        self.assertEqual(
-            cp.status(PLAIN_URL), "ok", self._detail(cp, PLAIN_URL).get("reason")
-        )
-
-    def test_invoke_naive_forwards_the_mode_to_build_env(self):
-        # build_env owns the whole credential decision, so the only thing to pin here is
-        # that the anchor hands it the mode rather than defaulting to the metered key.
-        captured = {}
-        empty_bin = self.tmp / "no-claude-bin"
-        empty_bin.mkdir()
-
-        def spy(pr, run_dir, base_env, child_auth="api"):
-            captured["child_auth"] = child_auth
-            return {"PATH": str(empty_bin)}
-
-        with patch.object(run.invoke, "build_env", spy):
-            result = run._invoke_naive(
-                self.tmp,
-                NAIVE_PR,
-                self.runs_root / "naive-auth",
-                "diff",
-                {},
-                30,
-                child_auth="subscription",
-            )
-        self.assertEqual(captured["child_auth"], "subscription")
-        self.assertEqual(result.reason, "claude_not_found")
 
     def test_new_run_threads_the_resolved_mode(self):
         self._install_runner_fakes(invoke_fn=make_invoke_expecting_auth("subscription"))
@@ -1976,288 +1860,6 @@ class CliGuardTest(RunTestBase):
                 rc = run.main(["--resume", "does-not-exist"])
         self.assertEqual(rc, 2)
         self.assertIn("nothing to resume", stderr.getvalue())
-
-
-# --------------------------------------------------------------- naive anchor output
-
-
-NAIVE_FAKE_CLAUDE = """#!/usr/bin/env python3
-import os, sys, json
-try:
-    sys.stdin.read()
-except Exception:
-    pass
-result = os.environ.get("FAKE_NAIVE_RESULT", "")
-envelope = {
-    "type": "result", "subtype": "success", "is_error": False,
-    "result": result, "total_cost_usd": 0.33,
-    "modelUsage": {"claude-opus-4-8": {"inputTokens": 10, "outputTokens": 5, "costUSD": 0.33}},
-    "usage": {"input_tokens": 10, "output_tokens": 5},
-    "permission_denials": [],
-}
-sys.stdout.write(json.dumps(envelope) + "\\n")
-"""
-
-NAIVE_PR = {
-    "url": "https://github.com/octo/widget/pull/7",
-    "owner": "octo",
-    "repo": "widget",
-    "pr_number": 7,
-    "head_sha": "a" * 40,
-    "base_sha": "b" * 40,
-    "base_ref": "main",
-}
-
-
-class NaivePayloadParseTest(RunTestBase):
-    def test_fenced_block_written_verbatim_in_github_shape(self):
-        pr_dir = self.tmp / "pr-7"
-        pr_dir.mkdir()
-        text = (
-            "Here are my findings.\n```json\n"
-            '{"comments": [{"path": "a.py", "line": 3, "body": "Null deref [HIGH]"}]}\n```\n'
-        )
-        dest = run._naive_payload_from_result(text, pr_dir)
-        self.assertIsNotNone(dest)
-        payload = json.loads(Path(dest).read_text(encoding="utf-8"))
-        self.assertEqual(payload["platform"], "github")
-        self.assertIsNone(payload["endpoint"])
-        self.assertIsNone(payload["method"])
-        self.assertEqual(payload["payload"]["event"], "COMMENT")
-        self.assertEqual(
-            payload["payload"]["comments"],
-            [{"path": "a.py", "line": 3, "body": "Null deref [HIGH]"}],
-        )
-        self.assertEqual(payload["skipped"], [])
-
-    def test_body_with_triple_backticks_parses_fully(self):
-        # A comment body that itself contains ``` must not truncate the contract block:
-        # the last fence runs to end-of-text, so backticks inside the JSON string reach
-        # json.loads intact and the body is preserved verbatim.
-        pr_dir = self.tmp / "pr-7"
-        pr_dir.mkdir()
-        body = "Use ```python\nx = 1\n``` instead of the raw call"
-        text = (
-            "Here are my findings.\n```json\n"
-            + json.dumps({"comments": [{"path": "a.py", "line": 3, "body": body}]})
-            + "\n```\n"
-        )
-        dest = run._naive_payload_from_result(text, pr_dir)
-        self.assertIsNotNone(dest)
-        payload = json.loads(Path(dest).read_text(encoding="utf-8"))
-        self.assertEqual(
-            payload["payload"]["comments"], [{"path": "a.py", "line": 3, "body": body}]
-        )
-
-    def test_last_block_with_comments_wins(self):
-        pr_dir = self.tmp / "pr-7"
-        pr_dir.mkdir()
-        text = (
-            '```json\n{"comments": [{"path": "x", "line": 1, "body": "first"}]}\n```\n'
-            'more prose\n```json\n{"comments": [{"path": "y", "line": 2, "body": "second"}]}\n```'
-        )
-        dest = run._naive_payload_from_result(text, pr_dir)
-        payload = json.loads(Path(dest).read_text(encoding="utf-8"))
-        self.assertEqual(
-            [c["body"] for c in payload["payload"]["comments"]], ["second"]
-        )
-
-    def test_empty_comments_list_is_written(self):
-        pr_dir = self.tmp / "pr-7"
-        pr_dir.mkdir()
-        text = 'No issues found.\n```json\n{"comments": []}\n```'
-        dest = run._naive_payload_from_result(text, pr_dir)
-        self.assertIsNotNone(dest)
-        payload = json.loads(Path(dest).read_text(encoding="utf-8"))
-        self.assertEqual(payload["payload"]["comments"], [])
-
-    def test_no_parseable_block_returns_none(self):
-        pr_dir = self.tmp / "pr-7"
-        pr_dir.mkdir()
-        self.assertIsNone(
-            run._naive_payload_from_result("just prose, no json block", pr_dir)
-        )
-        self.assertFalse((pr_dir / "post-review-payload.json").exists())
-
-    def test_prompt_appends_output_contract(self):
-        prompt = run._naive_prompt(NAIVE_PR, "some diff", {"pr_title": "T"})
-        self.assertIn(run._NAIVE_OUTPUT_CONTRACT, prompt)
-        self.assertIn("```json", prompt)
-
-
-class NaiveInvokeTest(RunTestBase):
-    def _install_naive_fake(self, result_text):
-        bindir = self.tmp / "naive-bin"
-        bindir.mkdir(exist_ok=True)
-        claude = bindir / "claude"
-        claude.write_text(NAIVE_FAKE_CLAUDE, encoding="utf-8")
-        claude.chmod(0o755)
-        return {
-            "PATH": str(bindir) + os.pathsep + os.environ.get("PATH", ""),
-            "FAKE_NAIVE_RESULT": result_text,
-        }
-
-    def _run_naive(self, result_text):
-        run_dir = self.runs_root / "naive-run"
-        run_dir.mkdir(parents=True, exist_ok=True)
-        worktree = self.tmp / "wt"
-        worktree.mkdir(exist_ok=True)
-        with patch.dict(os.environ, self._install_naive_fake(result_text)):
-            result = run._invoke_naive(
-                worktree, NAIVE_PR, run_dir, "diff text", {"pr_title": "T"}, 30
-            )
-        return result
-
-    def test_ok_with_parseable_block_sets_payload(self):
-        text = (
-            "Findings:\n```json\n"
-            '{"comments": [{"path": "a.py", "line": 3, "body": "Bug"}]}\n```'
-        )
-        result = self._run_naive(text)
-        self.assertEqual(result.status, "ok")
-        self.assertIsNotNone(result.payload_path)
-        payload = json.loads(Path(result.payload_path).read_text(encoding="utf-8"))
-        self.assertEqual(payload["payload"]["comments"][0]["body"], "Bug")
-
-    def test_unparseable_output_is_failed_and_retryable(self):
-        result = self._run_naive("no structured output here at all")
-        self.assertEqual(result.status, "failed")
-        self.assertEqual(result.reason, "naive_output_unparseable")
-
-    def test_empty_comments_is_ok_with_empty_payload(self):
-        result = self._run_naive('```json\n{"comments": []}\n```')
-        self.assertEqual(result.status, "ok")
-        payload = json.loads(Path(result.payload_path).read_text(encoding="utf-8"))
-        self.assertEqual(payload["payload"]["comments"], [])
-
-    def test_delegates_to_canonical_envelope_parser(self):
-        # run.py must not re-implement the tolerant envelope parser; it delegates to the
-        # shared invoke.parse_result_envelope. Spy-wrap the canonical parser and confirm
-        # the real _invoke_naive path routes through it.
-        real = run.invoke.parse_result_envelope
-        calls = []
-
-        def spy(text):
-            calls.append(text)
-            return real(text)
-
-        with patch.object(run.invoke, "parse_result_envelope", spy):
-            result = self._run_naive('```json\n{"comments": []}\n```')
-        self.assertEqual(result.status, "ok")
-        self.assertTrue(calls)
-
-
-# --------------------------------------------------------------- naive failure reason
-
-
-# A parametrizable naive fake: FAKE_NAIVE_IS_ERROR / _SUBTYPE / _EXIT / _RESULT let a
-# test drive the exact failure envelope + exit code the reason logic must classify.
-NAIVE_FAKE_CLAUDE_PARAM = """#!/usr/bin/env python3
-import os, sys, json
-try:
-    sys.stdin.read()
-except Exception:
-    pass
-envelope = {
-    "type": "result",
-    "subtype": os.environ.get("FAKE_NAIVE_SUBTYPE", "success"),
-    "is_error": os.environ.get("FAKE_NAIVE_IS_ERROR") == "1",
-    "result": os.environ.get("FAKE_NAIVE_RESULT", ""),
-    "total_cost_usd": 0.33,
-    "modelUsage": {"claude-opus-4-8": {"inputTokens": 10, "outputTokens": 5, "costUSD": 0.33}},
-    "usage": {"input_tokens": 10, "output_tokens": 5},
-    "permission_denials": [],
-}
-sys.stdout.write(json.dumps(envelope) + "\\n")
-sys.exit(int(os.environ.get("FAKE_NAIVE_EXIT", "0")))
-"""
-
-
-class NaiveFailureReasonTest(RunTestBase):
-    def _run_param(self, **fake_env):
-        bindir = self.tmp / "naive-param-bin"
-        bindir.mkdir(exist_ok=True)
-        claude = bindir / "claude"
-        claude.write_text(NAIVE_FAKE_CLAUDE_PARAM, encoding="utf-8")
-        claude.chmod(0o755)
-        overrides = {"PATH": str(bindir) + os.pathsep + os.environ.get("PATH", "")}
-        overrides.update({k: str(v) for k, v in fake_env.items()})
-        run_dir = self.runs_root / "naive-reason-run"
-        run_dir.mkdir(parents=True, exist_ok=True)
-        worktree = self.tmp / "wt-reason"
-        worktree.mkdir(exist_ok=True)
-        with patch.dict(os.environ, overrides):
-            return run._invoke_naive(
-                worktree, NAIVE_PR, run_dir, "diff text", {"pr_title": "T"}, 30
-            )
-
-    def test_is_error_with_success_subtype_keeps_both(self):
-        # The precedence bug computed reason "success" for an is_error envelope whose
-        # subtype was "success"; _fail_reason must report is_error(success) instead.
-        res = self._run_param(
-            FAKE_NAIVE_IS_ERROR="1", FAKE_NAIVE_SUBTYPE="success", FAKE_NAIVE_RESULT="x"
-        )
-        self.assertEqual(res.status, "failed")
-        self.assertEqual(res.reason, "is_error(success)")
-
-    def test_nonzero_exit_without_is_error_reports_exit_code(self):
-        res = self._run_param(FAKE_NAIVE_EXIT="7", FAKE_NAIVE_RESULT="x")
-        self.assertEqual(res.status, "failed")
-        self.assertEqual(res.reason, "exit_7")
-
-
-# ------------------------------------------------------------ naive comment validation
-
-
-class NaiveCommentValidationTest(RunTestBase):
-    """_extract_comments rejects a malformed comments block so the run fails cleanly."""
-
-    def _extract(self, comments_obj):
-        text = "```json\n" + json.dumps(comments_obj) + "\n```"
-        return run._extract_comments(text)
-
-    def test_string_element_rejected(self):
-        self.assertIsNone(self._extract({"comments": ["a string"]}))
-
-    def test_missing_body_key_rejected(self):
-        self.assertIsNone(self._extract({"comments": [{"path": "a.py", "line": 1}]}))
-
-    def test_empty_body_rejected(self):
-        self.assertIsNone(self._extract({"comments": [{"body": "   "}]}))
-
-    def test_nonstring_path_rejected(self):
-        self.assertIsNone(self._extract({"comments": [{"body": "b", "path": 5}]}))
-
-    def test_nonint_line_rejected(self):
-        self.assertIsNone(self._extract({"comments": [{"body": "b", "line": "3"}]}))
-
-    def test_bool_line_rejected(self):
-        # bool is an int subclass; a JSON true/false is still not a line number.
-        self.assertIsNone(self._extract({"comments": [{"body": "b", "line": True}]}))
-
-    def test_minimal_valid_dicts_with_null_path_line_ok(self):
-        out = self._extract({"comments": [{"body": "b", "path": None, "line": None}]})
-        self.assertEqual(out, [{"body": "b", "path": None, "line": None}])
-
-    def test_body_only_dict_ok(self):
-        self.assertEqual(self._extract({"comments": [{"body": "b"}]}), [{"body": "b"}])
-
-    def test_invalid_block_does_not_override_earlier_valid_block(self):
-        text = (
-            '```json\n{"comments": [{"body": "good", "path": "a.py", "line": 1}]}\n```\n'
-            '```json\n{"comments": ["bad element"]}\n```'
-        )
-        self.assertEqual(
-            run._extract_comments(text),
-            [{"body": "good", "path": "a.py", "line": 1}],
-        )
-
-    def test_unparseable_shape_yields_none_payload(self):
-        pr_dir = self.tmp / "pr-val"
-        pr_dir.mkdir()
-        text = '```json\n{"comments": ["just a string"]}\n```'
-        self.assertIsNone(run._naive_payload_from_result(text, pr_dir))
-        self.assertFalse((pr_dir / "post-review-payload.json").exists())
 
 
 class CheckWatchLineTest(RunTestBase):

@@ -16,7 +16,16 @@ import shutil
 import subprocess
 from pathlib import Path
 
-__all__ = ["DriftError", "ensure_mirror", "make_worktree", "remove_worktree"]
+from bench.runner.contracts import is_pinned
+
+__all__ = [
+    "DriftError",
+    "checkout",
+    "ensure_mirror",
+    "ensure_pinned",
+    "make_worktree",
+    "remove_worktree",
+]
 
 
 class DriftError(Exception):
@@ -91,23 +100,59 @@ def ensure_mirror(clone_url, mirrors_dir, refresh=False):
     return mirror
 
 
+def ensure_pinned(clone_url, mirrors_dir, *commits):
+    """Return a bare repository that holds ``commits`` and their history.
+
+    For a pull request pinned to a commit its author has since pushed past, where the
+    pull ref no longer names the reviewed code. File contents arrive as they are read,
+    because the repositories behind these pull requests are too large to mirror whole.
+    """
+    clone_url = str(clone_url)
+    mirror = Path(mirrors_dir) / f"pinned-{_mirror_dirname(clone_url)}"
+    at = ["-C", str(mirror)]
+    # Both are no-ops on a complete repository and repair one whose setup was cut short.
+    mirror.mkdir(parents=True, exist_ok=True)
+    _git([*at, "init", "--bare", "--quiet"])
+    _git([*at, "config", "remote.origin.url", clone_url])
+    missing = [
+        sha
+        for sha in commits
+        if _git([*at, "show-ref", "--verify", f"refs/pinned/{sha}"], False).returncode
+    ]
+    if missing:
+        refs = [f"{sha}:refs/pinned/{sha}" for sha in missing]
+        _git(
+            [
+                *at,
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--filter=blob:none",
+                "origin",
+                *refs,
+            ]
+        )
+    return mirror
+
+
 def make_worktree(mirror, head_sha, base_sha, base_ref, dest, pr_number):
     """Add a detached worktree at ``head_sha``, guarding against input drift.
 
     Verifies ``refs/pull/{pr_number}/head == head_sha`` and
     ``merge-base(head_sha, base_ref) == base_sha`` against the mirror; either
     mismatch raises :class:`DriftError` naming the PR and no worktree is created.
+    ``pr_number`` is None for a pinned commit, which has no pull ref to compare.
     """
     mirror = Path(mirror)
     dest = Path(dest)
-    pull_ref = f"refs/pull/{pr_number}/head"
-
-    actual_head = _git(["-C", str(mirror), "rev-parse", pull_ref]).stdout.strip()
-    if actual_head != head_sha:
-        raise DriftError(
-            f"PR #{pr_number}: {pull_ref} is now {actual_head}, expected pinned "
-            f"head {head_sha} -- input drift, refusing to score."
-        )
+    if pr_number is not None:
+        pull_ref = f"refs/pull/{pr_number}/head"
+        actual_head = _git(["-C", str(mirror), "rev-parse", pull_ref]).stdout.strip()
+        if actual_head != head_sha:
+            raise DriftError(
+                f"PR #{pr_number}: {pull_ref} is now {actual_head}, expected pinned "
+                f"head {head_sha} -- input drift, refusing to score."
+            )
 
     actual_base = _git(
         ["-C", str(mirror), "merge-base", head_sha, base_ref]
@@ -134,6 +179,21 @@ def make_worktree(mirror, head_sha, base_sha, base_ref, dest, pr_number):
 
     _git(["-C", str(mirror), "worktree", "add", "--detach", str(dest), head_sha])
     return dest
+
+
+def checkout(meta, mirrors_dir, dest, mirror=None):
+    """Check out the reviewed commit of one ``shas.json`` entry; return its mirror."""
+    clone_url = "https://github.com/{owner}/{repo}.git".format(**meta)
+    head, base = meta["head_sha"], meta["base_sha"]
+    if is_pinned(meta):
+        mirror = ensure_pinned(clone_url, mirrors_dir, head, base)
+        make_worktree(mirror, head, base, base, dest, pr_number=None)
+    else:
+        mirror = mirror or ensure_mirror(clone_url, mirrors_dir)
+        make_worktree(
+            mirror, head, base, meta["base_ref"], dest, pr_number=meta["pr_number"]
+        )
+    return mirror
 
 
 def remove_worktree(mirror, dest):

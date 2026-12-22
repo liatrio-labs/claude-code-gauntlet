@@ -15,6 +15,8 @@ from bench.adjudicator.adjudicate import file_context, slice_hunk
 from bench.runner import contracts as io
 from bench.runner import observations, provenance, scorer, stages
 from bench.runner.contracts import (
+    ANCHORS,
+    RAW_NAMES,
     ScoreRef,
     _is_superseded,
     artifact_allowed,
@@ -25,7 +27,6 @@ from bench.runner.contracts import (
 from bench.runner.costs import parse_costs
 from bench.runner.decode import decode
 from bench.runner.epochs import (
-    DEFAULT_ROOT,
     digest,
     file_hash,
     in_profile,
@@ -56,7 +57,6 @@ SURFACE_PASS_ERRORS = (
     subprocess.SubprocessError,
 )
 
-_SEVERITY_RE = re.compile(r"\[(CRITICAL|HIGH|MEDIUM|LOW)\]", re.IGNORECASE)
 _PULL_RE = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/(\d+)")
 
 
@@ -240,11 +240,6 @@ def _head_file_lines(pr_info, path):
     return []
 
 
-def _severity_of(text):
-    m = _SEVERITY_RE.search(text or "")
-    return m.group(1).upper() if m else "UNKNOWN"
-
-
 def _now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -269,15 +264,12 @@ def _git_head():
 def _tool_label(manifest):
     """Ledger tool label from the run manifest.
 
-    An explicit manifest ``tool`` wins (experiment override); otherwise the run's
-    ``anchor`` field decides -- ``"naive"`` -> ``"naive-anchor"`` (the bare same-model
-    anchor), anything else -> ``"deep-review-v2"`` (the v2 skill run). The scorer's
+    An explicit manifest ``tool`` wins (experiment override), then the anchor's own label.
+    A run that records neither predates both fields and is a v2 skill run. The scorer's
     internal candidates key stays ``deep-review`` regardless -- only labeling changes.
     """
-    explicit = manifest.get("tool")
-    if explicit:
-        return explicit
-    return "naive-anchor" if manifest.get("anchor") == "naive" else "deep-review-v2"
+    anchor = ANCHORS.get(manifest.get("anchor"))
+    return manifest.get("tool") or (anchor.label if anchor else "deep-review-v2")
 
 
 def _read_run_manifest(run_dir):
@@ -297,9 +289,7 @@ def _infer_tier(run_id):
 
 def _read_pr_costs(pr_dir):
     envelope = None
-    # raw.json is the real review's envelope; raw-naive.json the naive anchor's.
-    # A PR dir carries one or the other -- probe both, real review taking precedence.
-    for raw_name in ("raw.json", "raw-naive.json"):
+    for raw_name in RAW_NAMES:
         raw = pr_dir / raw_name
         if raw.is_file():
             envelope = io.parse_result_envelope(
@@ -347,17 +337,14 @@ def _read_run_costs(run_dir, *, pr_dirs=None):
 
 
 def _build_ledger_row(run_dir, costs, manifest, pin, adjudicator_pin, scorer_sha):
+    anchor = ANCHORS.get(manifest.get("anchor"))
     run_id = manifest.get("run_id") or Path(run_dir).name
     tier = manifest.get("tier") or _infer_tier(run_id)
     envelope = {
         "cap": manifest.get("cap", 25),
         "fixtures": manifest.get("fixtures", []),
         "invocation": manifest.get("invocation")
-        or (
-            "naive:single-pass"
-            if manifest.get("anchor") == "naive"
-            else "headless:/code-gauntlet"
-        ),
+        or (anchor.invocation if anchor else "headless:/code-gauntlet"),
     }
     return {
         "run_id": run_id,
@@ -462,6 +449,29 @@ def _capture_adjudications(request, matched, per_pr, route, adjudicator):
         )
     exclusive_json(request.work_dir / (request.tool + "-adjudicator-usage.json"), usage)
     return tuple(verdicts), tuple(contexts), total_cost(usage)
+
+
+def _keep_scorer_output(model_dir, dest, epoch):
+    """Copy the scorer's files, counting comments on a pull request with no known bugs.
+
+    The scorer skips such a pull request. Every comment on it is one no known bug matches,
+    and leaving them out would flatter the precision of a reviewer that comments freely.
+    """
+    for name in ("candidates.json", "dedup_groups.json"):
+        copy_exclusive(model_dir / name, dest / name)
+    evaluations = read_json(model_dir / "evaluations.json")
+    for url, tools in read_json(model_dir / "candidates.json").items():
+        if epoch.scorer_input[url]["golden_comments"]:
+            continue
+        for tool, comments in tools.items():
+            evaluations.setdefault(url, {})[tool] = {
+                "true_positives": [],
+                "false_negatives": [],
+                "tp": 0,
+                "fp": len({c["text"] for c in comments}),
+                "fn": 0,
+            }
+    _write_json(dest / "evaluations.json", evaluations)
 
 
 def _collect_surface_candidates(
@@ -573,8 +583,7 @@ def score_surface_view(
         )
     else:
         run_scorer(request.evaluator.judge_pin, route, model)
-    for name in ("candidates.json", "dedup_groups.json", "evaluations.json"):
-        copy_exclusive(model / name, root / name)
+    _keep_scorer_output(model, root, request.epoch)
     groups = observations.dedup_groups(
         read_json(root / "dedup_groups.json"), candidates
     )
@@ -634,7 +643,7 @@ def score_run(
     """
     run_dir = Path(run_dir).resolve()
     env = os.environ if env is None else env
-    epoch = load_epoch(epoch_id, root=DEFAULT_ROOT)
+    epoch = load_epoch(epoch_id)
     pin = judge or epoch.judge_pin
     if pin not in epoch.evaluator_pins:
         raise ValueError(f"judge {pin!r} is not one of the epoch's judges")
@@ -647,7 +656,7 @@ def score_run(
             "no scorable PRs: no PR completed with status 'ok'; re-run or --retry-failed"
         )
     urls = tuple(sorted(r[0] for r in records))
-    if len(urls) != len(set(urls)) or set(urls) - {b.pr_url for b in epoch.bugs}:
+    if len(urls) != len(set(urls)) or set(urls) - set(epoch.scorer_input):
         raise ValueError("duplicate or unknown requested PR identity")
     manifest = _read_run_manifest(run_dir)
     requested = manifest.get("urls", manifest.get("pr_urls", urls))
@@ -781,8 +790,7 @@ def score_run(
             pr_dir / name
             for name in (
                 "diff.patch",
-                "raw.json",
-                "raw-naive.json",
+                *RAW_NAMES,
                 "result.json",
                 "costs.json",
                 "measurement-artifact.json",
@@ -949,8 +957,7 @@ def score_run(
         scorer.execute(epoch, pin, route, model_dir, env=env)
     else:
         run_scorer(pin, route, model_dir)
-    for name in ("candidates.json", "dedup_groups.json", "evaluations.json"):
-        copy_exclusive(model_dir / name, pending / name)
+    _keep_scorer_output(model_dir, pending, epoch)
     evaluations = read_json(pending / "evaluations.json")
     groups = observations.dedup_groups(
         read_json(pending / "dedup_groups.json"), candidate_map

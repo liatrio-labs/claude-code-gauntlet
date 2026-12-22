@@ -36,6 +36,7 @@ PROFILE_CATEGORIES["core"] = PROFILE_CATEGORIES["strict"] | {
     "test_gap",
 }
 DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "golden"
+SETS_ROOT = DEFAULT_ROOT.parent / "sets"
 
 
 class GoldenCommentWire(TypedDict):
@@ -208,12 +209,35 @@ def from_context(context) -> GoldenEpoch:
     )
 
 
-def load_epoch(
-    epoch_id: str | None = None, *, root: Path = DEFAULT_ROOT
-) -> GoldenEpoch:
-    spec = decode(EpochSpec, read_json(root / "epoch.json"))
+def epoch_roots() -> dict[str, Path]:
+    """Every bug set a run can use, by epoch id, the default set first."""
+    roots = [DEFAULT_ROOT, *sorted(p.parent for p in SETS_ROOT.glob("*/epoch.json"))]
+    return {read_json(root / "epoch.json")["epoch_id"]: root for root in roots}
+
+
+def recorded_epoch_id(manifest: dict | None) -> str | None:
+    """The bug set a run was made on, or None when that set is no longer active.
+
+    None selects the default set, so a run made under a retired answer key is still
+    scored against the one that replaced it.
+    """
+    recorded = (manifest or {}).get("epoch_id")
+    return recorded if recorded in epoch_roots() else None
+
+
+def load_epoch(epoch_id: str | None = None, *, root: Path | None = None) -> GoldenEpoch:
+    if root is None:
+        root = epoch_roots().get(epoch_id) if epoch_id else DEFAULT_ROOT
+        if root is None:
+            raise ValueError(f"no active golden epoch {epoch_id!r}")
+    # Every set takes its judges and scorer from the default set, so scores from two sets
+    # always come from the same ones.
+    spec = decode(
+        EpochSpec,
+        {**read_json(DEFAULT_ROOT / "epoch.json"), **read_json(root / "epoch.json")},
+    )
     if epoch_id is not None and epoch_id != spec.epoch_id:
-        raise ValueError("only the active golden epoch is runnable")
+        raise ValueError(f"{root} is not golden epoch {epoch_id!r}")
     if (
         not spec.supported_profiles
         or len(set(spec.supported_profiles)) != len(spec.supported_profiles)

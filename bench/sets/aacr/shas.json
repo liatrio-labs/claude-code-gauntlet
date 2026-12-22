@@ -1,0 +1,1658 @@
+{
+ "https://github.com/CherryHQ/cherry-studio/pull/5540": {
+  "owner": "CherryHQ",
+  "repo": "cherry-studio",
+  "pr_number": 5540,
+  "head_sha": "83a25941859179b635105c9b4fd79d5542e3701e",
+  "base_sha": "ac0fe75078940c44159e83713558b899db8639b3",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/CherryHQ/cherry-studio/pull/5637": {
+  "owner": "CherryHQ",
+  "repo": "cherry-studio",
+  "pr_number": 5637,
+  "head_sha": "5644b00b87e07fa1acd84d4ec93f9f2fb1205090",
+  "base_sha": "227ea3e39be11684d1720e9bf604539541f21a36",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/72920": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 72920,
+  "head_sha": "d67628cd7e7aeeba2a60bea273c5cfc08714120c",
+  "base_sha": "66394a7495d9ce9bb9defe27185358d402cef8d2",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/73546": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 73546,
+  "head_sha": "40a4654d7b114f1d42f48680d57007ae80897cd1",
+  "base_sha": "d144f444affac79d6b43b45fc1d68c46a7766750",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/74715": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 74715,
+  "head_sha": "79224f240cf020f73a9f492ce293d046fc0b7949",
+  "base_sha": "6a1676ef28d3522eb4f74ad3423ad09752c232dc",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/75218": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 75218,
+  "head_sha": "36ea28ab28fd93258143ab4312e60e2b5e244843",
+  "base_sha": "4ff4869e3bdd97f7de69f51f994fc7089c6fd412",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/75474": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 75474,
+  "head_sha": "3eee8866fb55acab61eaba6dc9eebd847f483913",
+  "base_sha": "280ecea7c6e906888b0cb3bd3a84fa5c23a43cb9",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/80345": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 80345,
+  "head_sha": "5fb6ee38d2d7d2fc6e1a67005b12d3b9aaac418f",
+  "base_sha": "fe23559f719b77a1f8395ebcaafd778ae7183b6e",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/80391": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 80391,
+  "head_sha": "f9d51faa7cba634f38a711494003d404946b05de",
+  "base_sha": "76957a2de2b46b54f45f87d3f2e814e774d4f85a",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/80597": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 80597,
+  "head_sha": "f9987c89a4cfaa95269385f24323dc6f44cda6e9",
+  "base_sha": "1b7dc9c25090cf8cd75eb92b951cc74033eccab0",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/82441": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 82441,
+  "head_sha": "314352043db0170026d11475bcaf67c7bb4fc311",
+  "base_sha": "26938d351af00dd87d23cf7778552631439b8ce2",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ClickHouse/ClickHouse/pull/85873": {
+  "owner": "ClickHouse",
+  "repo": "ClickHouse",
+  "pr_number": 85873,
+  "head_sha": "73ecc7d809300ed1c29e1078712c531ebddcb181",
+  "base_sha": "9e13a594de549fd477e1b90be9fbd57068889548",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/18688": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 18688,
+  "head_sha": "a440ff7e4138c20ed2ac66977a199ebbf295e493",
+  "base_sha": "3b502359353e2a74dee8a8bcfed5750b69f32cdc",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/19411": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 19411,
+  "head_sha": "a050e422e23ce3eaee960b75ceff236b34f369b9",
+  "base_sha": "fbb1225f909bd7de602d9cd1b540d8099ca3429a",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/19426": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 19426,
+  "head_sha": "e59692501d1a08e7306189fed5c31b02553f7746",
+  "base_sha": "81040d684d372f224269231de09c815fe6ca59ae",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/19977": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 19977,
+  "head_sha": "39c5968bdc6c0b20d94d4a629cd43eafee1e56d0",
+  "base_sha": "855ad6c70904f911b2ce7114dd1a5bc24da98bd1",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/20156": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 20156,
+  "head_sha": "699b45c086f53858897aa8c688bbedaf570c644f",
+  "base_sha": "53c4c2ef50870fd7a540b9511548b97a73f399b2",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/20336": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 20336,
+  "head_sha": "290bdc79d1ad92669431458a62205d694522586e",
+  "base_sha": "7bf1b5d78722549775386e50feb3894f44b40e0b",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/20612": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 20612,
+  "head_sha": "ec3da2e93e3fd8f69f113ca14abf892dfb86c11b",
+  "base_sha": "9a6a98f824436656cae242ae26b043f78411ebba",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/20825": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 20825,
+  "head_sha": "870d7f5385af5d377994479ce6ad017465bdad3d",
+  "base_sha": "d84d9c9bd19eff174a6a5de29282be5808ff1be4",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/21257": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 21257,
+  "head_sha": "eb761fd69cf1fb9c674e385bb1d419814526ba5a",
+  "base_sha": "ce368cb7a0dd6a3f57e5cabc3e7745c5669683a9",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/22235": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 22235,
+  "head_sha": "f8cd64328c49510285490dfd9872253ce7a53040",
+  "base_sha": "730e07db5d2acafe7723eb89c83641375c375bc3",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/FreeCAD/FreeCAD/pull/22744": {
+  "owner": "FreeCAD",
+  "repo": "FreeCAD",
+  "pr_number": 22744,
+  "head_sha": "82fef4a22503dd3affdd39e7120b6f71e9423f86",
+  "base_sha": "f3e1e6cec065f0295e38d36a68e0390f1b977a32",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/PowerShell/PowerShell/pull/24910": {
+  "owner": "PowerShell",
+  "repo": "PowerShell",
+  "pr_number": 24910,
+  "head_sha": "ec952ce3b70c87885ed756ffca2bec128f07c51b",
+  "base_sha": "311674b9a5e52091635d0e9d4bcfaec7aaa6e8f1",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/PowerShell/PowerShell/pull/25780": {
+  "owner": "PowerShell",
+  "repo": "PowerShell",
+  "pr_number": 25780,
+  "head_sha": "ea07b93a40f64274505e3a070c1fd91684ff2959",
+  "base_sha": "ce76ae1def6d5b00fff0d855ec01575121268ef3",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/alibaba/spring-ai-alibaba/pull/869": {
+  "owner": "alibaba",
+  "repo": "spring-ai-alibaba",
+  "pr_number": 869,
+  "head_sha": "3555a95e7b888335d9f72e432eb4f9fb9640e8cd",
+  "base_sha": "67d55b967da90edfc8ccfdab7f914454bb908e57",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/alibaba/spring-ai-alibaba/pull/903": {
+  "owner": "alibaba",
+  "repo": "spring-ai-alibaba",
+  "pr_number": 903,
+  "head_sha": "4bc73055c7b33f53433d9725eab5010b85a59632",
+  "base_sha": "d81ba177cc8b3da5f18190c18f2de55b80bb5895",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/appwrite/appwrite/pull/9999": {
+  "owner": "appwrite",
+  "repo": "appwrite",
+  "pr_number": 9999,
+  "head_sha": "710b8bda565c411ecb23e8b670d0ba7f45d2b3f3",
+  "base_sha": "e267283fa9981f6f1e7af73d77437ad0bec5a255",
+  "base_ref": "1.7.x",
+  "checkout": "commit"
+ },
+ "https://github.com/astral-sh/uv/pull/12941": {
+  "owner": "astral-sh",
+  "repo": "uv",
+  "pr_number": 12941,
+  "head_sha": "61b521f4e9a1e8bdba760394740814f25cc108c2",
+  "base_sha": "041c7a5e63d5559ce5571a30e177c072b1b357b2",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/bitcoin/bitcoin/pull/31405": {
+  "owner": "bitcoin",
+  "repo": "bitcoin",
+  "pr_number": 31405,
+  "head_sha": "4ba2e480ffa0b77113953bee4ff5c9349e277e7e",
+  "base_sha": "b432e367427f1f9fe0f0a5800e31e496f00cd38d",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/bitcoin/bitcoin/pull/31886": {
+  "owner": "bitcoin",
+  "repo": "bitcoin",
+  "pr_number": 31886,
+  "head_sha": "724546e28a5778e1c3f5100406ed7237f76aab55",
+  "base_sha": "db36a92c02b83f2e6477a5a55fc061319f7cc6a3",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/bitcoin/bitcoin/pull/32425": {
+  "owner": "bitcoin",
+  "repo": "bitcoin",
+  "pr_number": 32425,
+  "head_sha": "e98c51fcce9ae3f441a416cab32a5c85756c6c64",
+  "base_sha": "baa848b8d38187ce6b24a57cfadf1ea180209711",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/bluewave-labs/Checkmate/pull/1897": {
+  "owner": "bluewave-labs",
+  "repo": "Checkmate",
+  "pr_number": 1897,
+  "head_sha": "29e03a6294edfe43b49eba20fe49099cef601d34",
+  "base_sha": "7c369e84052aaee15a6dedf8928b5af4c869037b",
+  "base_ref": "develop",
+  "checkout": "commit"
+ },
+ "https://github.com/bluewave-labs/Checkmate/pull/2883": {
+  "owner": "bluewave-labs",
+  "repo": "Checkmate",
+  "pr_number": 2883,
+  "head_sha": "32b54ddf11ea27b8ed85d2139fe38e0dcb7f3d43",
+  "base_sha": "841251d09eb6d512cf27806b5ed089a9ce873b68",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/browser-use/browser-use/pull/1482": {
+  "owner": "browser-use",
+  "repo": "browser-use",
+  "pr_number": 1482,
+  "head_sha": "0b21e50ca640581ecd46990475c8b223eaa05045",
+  "base_sha": "b50bb2216721b82d81e0fda8fb50a31266e09ce4",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/browser-use/browser-use/pull/3172": {
+  "owner": "browser-use",
+  "repo": "browser-use",
+  "pr_number": 3172,
+  "head_sha": "72f1585f9add5b72e829eaee3b5bff684e0b08d3",
+  "base_sha": "e85a547378b236c9788802d28e816f10940a7e53",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/browser-use/browser-use/pull/857": {
+  "owner": "browser-use",
+  "repo": "browser-use",
+  "pr_number": 857,
+  "head_sha": "aab7b3bb54e2b15ee3b32ad7de74c91fc8b22f52",
+  "base_sha": "01abdc414b4bea9da34d10c2fb5383c870396f50",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/cline/cline/pull/1808": {
+  "owner": "cline",
+  "repo": "cline",
+  "pr_number": 1808,
+  "head_sha": "cb4d5c90460885942cbbae0298b95f4ee5682086",
+  "base_sha": "283d7d6928755ce5f62827e25c437a7a77964549",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/cline/cline/pull/2347": {
+  "owner": "cline",
+  "repo": "cline",
+  "pr_number": 2347,
+  "head_sha": "7d18fb9df620c61420c6939df22fb6f7af836bb2",
+  "base_sha": "23a0d4164651f039da6c730dac07a4a47689513e",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/cline/cline/pull/4676": {
+  "owner": "cline",
+  "repo": "cline",
+  "pr_number": 4676,
+  "head_sha": "d0a8db831cbe657faf792f00c0e3325de0b75fb4",
+  "base_sha": "e84f2ff962f708a68390bc855cf9cd07228a3637",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/cline/cline/pull/4786": {
+  "owner": "cline",
+  "repo": "cline",
+  "pr_number": 4786,
+  "head_sha": "2195a689b787a963bdacc35d348f4590c30a2692",
+  "base_sha": "0ec447c9922dd928c660470842a0236a0e385073",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/cline/cline/pull/5177": {
+  "owner": "cline",
+  "repo": "cline",
+  "pr_number": 5177,
+  "head_sha": "419534ccd4241fc11827741eb0d76ba0c9d21277",
+  "base_sha": "a1bf1f95a30ca95581d9811488636aec42dd2f80",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/cline/cline/pull/5524": {
+  "owner": "cline",
+  "repo": "cline",
+  "pr_number": 5524,
+  "head_sha": "ca7f02b8cf8cd36d832a63e1c9ad892356c7df66",
+  "base_sha": "9dc021a881852866d3ef5c9636b929a9e1b68f22",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/cline/cline/pull/5955": {
+  "owner": "cline",
+  "repo": "cline",
+  "pr_number": 5955,
+  "head_sha": "f098af0f52bf1cdb7eb561c380caef5746b58d40",
+  "base_sha": "8cdc4a936d64483f3123509ab3688f452fcd6d91",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/comfyanonymous/ComfyUI/pull/6033": {
+  "owner": "comfyanonymous",
+  "repo": "ComfyUI",
+  "pr_number": 6033,
+  "head_sha": "0bb60235132cc72daea81427107a40ba1ccb5ddf",
+  "base_sha": "2cddbf0821c0e9b74993b2e2b546af2b0d57aa2c",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/comfyanonymous/ComfyUI/pull/6542": {
+  "owner": "comfyanonymous",
+  "repo": "ComfyUI",
+  "pr_number": 6542,
+  "head_sha": "b55c2247654476fbc744e572ba7a834fd9378745",
+  "base_sha": "fca304debf5a4e6c71f8def10ac41cf69519fde3",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/comfyanonymous/ComfyUI/pull/8446": {
+  "owner": "comfyanonymous",
+  "repo": "ComfyUI",
+  "pr_number": 8446,
+  "head_sha": "4dcd698e489da69294ee01de0350a9a02e3e4b41",
+  "base_sha": "c7b25784b141a298d8ee5f0d830a29da6e8a3d54",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/dbeaver/dbeaver/pull/36789": {
+  "owner": "dbeaver",
+  "repo": "dbeaver",
+  "pr_number": 36789,
+  "head_sha": "dc67ca7cf486ceaf45559318cdcbca193847188d",
+  "base_sha": "8627b84646d4ffa6a36c54e9cd5edec11035d945",
+  "base_ref": "devel",
+  "checkout": "commit"
+ },
+ "https://github.com/dbeaver/dbeaver/pull/37564": {
+  "owner": "dbeaver",
+  "repo": "dbeaver",
+  "pr_number": 37564,
+  "head_sha": "bc3ac7bb47092a934b344791d8aa3a1c41e6c8f7",
+  "base_sha": "2125ab9048023375ae49aa66f65be384f128d4a3",
+  "base_ref": "devel",
+  "checkout": "commit"
+ },
+ "https://github.com/dbeaver/dbeaver/pull/38239": {
+  "owner": "dbeaver",
+  "repo": "dbeaver",
+  "pr_number": 38239,
+  "head_sha": "ed40132dcb3c6ab5502056b7de0e47c0858ec016",
+  "base_sha": "0f78c420bd314d078cb8d58e4fb55572d2b090aa",
+  "base_ref": "devel",
+  "checkout": "commit"
+ },
+ "https://github.com/dbeaver/dbeaver/pull/38915": {
+  "owner": "dbeaver",
+  "repo": "dbeaver",
+  "pr_number": 38915,
+  "head_sha": "8224826969254a49e68e025cae82d3cf1574de38",
+  "base_sha": "1faab74be397e7577708fa64f0ec6bc5c6057b78",
+  "base_ref": "devel",
+  "checkout": "commit"
+ },
+ "https://github.com/dotnet/aspnetcore/pull/59322": {
+  "owner": "dotnet",
+  "repo": "aspnetcore",
+  "pr_number": 59322,
+  "head_sha": "8ac940ff581aa344ab8f859874f6d4c0ecaec6b6",
+  "base_sha": "3fe06183a8d3ef32de0d16863d232d5652b1fe9b",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/dotnet/aspnetcore/pull/61006": {
+  "owner": "dotnet",
+  "repo": "aspnetcore",
+  "pr_number": 61006,
+  "head_sha": "0ce67cdee87e9fee014ba95c11e8e36b8913041c",
+  "base_sha": "f83c97fa0b91f83bd20511d1abf235dc48b596e2",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/dotnet/aspnetcore/pull/62734": {
+  "owner": "dotnet",
+  "repo": "aspnetcore",
+  "pr_number": 62734,
+  "head_sha": "742f022e92563bd6fb87d1c752f25fd14e1b2a43",
+  "base_sha": "1b5d54eb39283b0d028841bd4a73fe8ebaa4abd7",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/dotnet/aspnetcore/pull/62936": {
+  "owner": "dotnet",
+  "repo": "aspnetcore",
+  "pr_number": 62936,
+  "head_sha": "2f372e8ff137aa24114269576fc1912f12ff5402",
+  "base_sha": "e7d49f52363753a4faa2a22538eace7a923382ce",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/118183": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 118183,
+  "head_sha": "bef908cb3aaf20210b267551df1210ad881722c5",
+  "base_sha": "4f030efcd50781fe6e624dc08046b834786edb4a",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/118626": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 118626,
+  "head_sha": "a9973f67256e21340a8b00039531e69b724d0856",
+  "base_sha": "0cc08a9196f75b3bcd630a55331578b1fc335b74",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/118895": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 118895,
+  "head_sha": "a6a4623f4a0216b515a8cb323110305504431459",
+  "base_sha": "d3f2956116eea89543dc4979bd3cdfc5c54d8bd7",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/118998": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 118998,
+  "head_sha": "902352ac82dfa1d0b0a54ef7f0d86d6733691ba5",
+  "base_sha": "dbbcb09244cd65b52c13f78e500deb5fdcd3edd9",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/119759": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 119759,
+  "head_sha": "a3bac5f2d4020183019a47d8d64c08123f7ec25d",
+  "base_sha": "4ac8d55ff7c5612413e4a45e14a2b39f3e85f3a9",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/120546": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 120546,
+  "head_sha": "761281a81a4002518df11ee62e5b9e34355c8778",
+  "base_sha": "1d9acc1a421e83776512b0606c6bd2bb95df750c",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/123744": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 123744,
+  "head_sha": "4d9b96f4ac1af0cb871f1d3b77169f9f1e83d194",
+  "base_sha": "6b27e420fed187de0add194eb32bb940688af26f",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/124403": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 124403,
+  "head_sha": "e355340162f24705db5e48ea2cf0a867490ae001",
+  "base_sha": "a2b0d96778589ce5478f3a2870341e899d138545",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/125732": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 125732,
+  "head_sha": "e38d20c726cffb1ef9563d3146951a5356596464",
+  "base_sha": "930b4ab9957ed4a6376bcac7ba17f7bb2e82d125",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/126376": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 126376,
+  "head_sha": "10d682d9aa4b1c2976e1db769ba04cb15256da9e",
+  "base_sha": "79297438ed2b6f2fb5315508157d6584c84f1760",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/127697": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 127697,
+  "head_sha": "2adcb2d510ac8667f771842572c4b2c8bcaf2992",
+  "base_sha": "b8d741765f1a38d07bb503a6129899ac13242222",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/132077": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 132077,
+  "head_sha": "5e318eba16c2327289af2e96b9c099ec7469acfa",
+  "base_sha": "63258f49bfc4a9895f40fac8da7ae676a1840aeb",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/133365": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 133365,
+  "head_sha": "5e604e492648a95f7adef067aeb2b9fc2ca4a206",
+  "base_sha": "971c87dc70b66d81faba990854d0c084fbe34823",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/elastic/elasticsearch/pull/133945": {
+  "owner": "elastic",
+  "repo": "elasticsearch",
+  "pr_number": 133945,
+  "head_sha": "dc8943ff2d735c9cd71adef644378ca2850db34f",
+  "base_sha": "bede881840643d36010595d19db22803824723d0",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/electron/electron/pull/45671": {
+  "owner": "electron",
+  "repo": "electron",
+  "pr_number": 45671,
+  "head_sha": "2cc56562e22cd36c70f0b632c3297d62c3c58b06",
+  "base_sha": "22b7403cd1beb2aa95bec223ddd6f328c18b7f8c",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/electron/electron/pull/46660": {
+  "owner": "electron",
+  "repo": "electron",
+  "pr_number": 46660,
+  "head_sha": "100ad244b742d221ad129e96bef934e8128403a9",
+  "base_sha": "32fea719b393c2757c4737386564c910d49b529e",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/electron/electron/pull/46982": {
+  "owner": "electron",
+  "repo": "electron",
+  "pr_number": 46982,
+  "head_sha": "c4864570586f4c2f019797d3b0a9c4c76e93396b",
+  "base_sha": "924a8da940ec0acefeb6d43e74f5669a8704d159",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/electron/electron/pull/47361": {
+  "owner": "electron",
+  "repo": "electron",
+  "pr_number": 47361,
+  "head_sha": "6084595c5608226e961d251bfb5ec138de8022ca",
+  "base_sha": "2a51a997ebd60d9e093ecb58dfb791361e87c161",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/facebook/react/pull/32499": {
+  "owner": "facebook",
+  "repo": "react",
+  "pr_number": 32499,
+  "head_sha": "b045f18e378341876ee69e729fc855cab501c3cd",
+  "base_sha": "2980f27779cf37a9656b25418a3c5cfca989e244",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/facebook/react/pull/33059": {
+  "owner": "facebook",
+  "repo": "react",
+  "pr_number": 33059,
+  "head_sha": "be58f26f9a6e579d8df36d901a59249d9ac1393f",
+  "base_sha": "8e9a5fc6c1a6252ca1727ab8fe0d4ee13f2568ec",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/filamentphp/filament/pull/15181": {
+  "owner": "filamentphp",
+  "repo": "filament",
+  "pr_number": 15181,
+  "head_sha": "77874d0c3782a257101c3fb578144a6950f3dc9c",
+  "base_sha": "753ceeac007a0d0aa4423971b01d651288720873",
+  "base_ref": "3.x",
+  "checkout": "commit"
+ },
+ "https://github.com/filamentphp/filament/pull/15217": {
+  "owner": "filamentphp",
+  "repo": "filament",
+  "pr_number": 15217,
+  "head_sha": "871ec75815e1f92da141e9aef80f287f7779dfe7",
+  "base_sha": "e4a7ecf0e65574522eb9fbe70b7339f41de0bbe2",
+  "base_ref": "4.x",
+  "checkout": "commit"
+ },
+ "https://github.com/filamentphp/filament/pull/15267": {
+  "owner": "filamentphp",
+  "repo": "filament",
+  "pr_number": 15267,
+  "head_sha": "d47632c0583bac481d4ce7cc9b6b1711d0f8e0fc",
+  "base_sha": "ce4d9d08df41142ff219bb3dc44968084eaae0dc",
+  "base_ref": "3.x",
+  "checkout": "commit"
+ },
+ "https://github.com/filamentphp/filament/pull/15756": {
+  "owner": "filamentphp",
+  "repo": "filament",
+  "pr_number": 15756,
+  "head_sha": "912f080f3bf9873c1d059bcb9df485e3d8939220",
+  "base_sha": "8b44845f2bfab244f650d38e1b0ac00e733612e7",
+  "base_ref": "3.x",
+  "checkout": "commit"
+ },
+ "https://github.com/gofr-dev/gofr/pull/1325": {
+  "owner": "gofr-dev",
+  "repo": "gofr",
+  "pr_number": 1325,
+  "head_sha": "b9cdcbb2b9fc78499d15d51ffbb7c861592b0efe",
+  "base_sha": "567a9ca6e318ed76523533cdfc47c6199f1e5ac6",
+  "base_ref": "development",
+  "checkout": "commit"
+ },
+ "https://github.com/gofr-dev/gofr/pull/1355": {
+  "owner": "gofr-dev",
+  "repo": "gofr",
+  "pr_number": 1355,
+  "head_sha": "dc0b3e630423b72cb9b2f273fdc18a5c11d12984",
+  "base_sha": "30116f05e9b88763fabc862af0a0f3a8a83a0c5b",
+  "base_ref": "development",
+  "checkout": "commit"
+ },
+ "https://github.com/gofr-dev/gofr/pull/1395": {
+  "owner": "gofr-dev",
+  "repo": "gofr",
+  "pr_number": 1395,
+  "head_sha": "2c0c0997cad66a1ee1e47f95db6a830394157c00",
+  "base_sha": "ca741320534061d5e4550931949e27543b6c69bf",
+  "base_ref": "development",
+  "checkout": "commit"
+ },
+ "https://github.com/gofr-dev/gofr/pull/1617": {
+  "owner": "gofr-dev",
+  "repo": "gofr",
+  "pr_number": 1617,
+  "head_sha": "49ab39432cf4892ee84569099b8065dfe45fae92",
+  "base_sha": "4d679f47e1525868cfeee249f981b18f054a1824",
+  "base_ref": "development",
+  "checkout": "commit"
+ },
+ "https://github.com/gofr-dev/gofr/pull/1681": {
+  "owner": "gofr-dev",
+  "repo": "gofr",
+  "pr_number": 1681,
+  "head_sha": "c1a26ade6db7da96622c9bdca7674ef7094c122f",
+  "base_sha": "717443dc91dbf04169789d41bd4998a6ac858a14",
+  "base_ref": "development",
+  "checkout": "commit"
+ },
+ "https://github.com/gofr-dev/gofr/pull/1696": {
+  "owner": "gofr-dev",
+  "repo": "gofr",
+  "pr_number": 1696,
+  "head_sha": "5e284aec0447be34c96a252e959067c8bcd9cd4c",
+  "base_sha": "92564a7accc4dc1e7570c3dc044b6250510e1177",
+  "base_ref": "development",
+  "checkout": "commit"
+ },
+ "https://github.com/google-gemini/gemini-cli/pull/4163": {
+  "owner": "google-gemini",
+  "repo": "gemini-cli",
+  "pr_number": 4163,
+  "head_sha": "e7ed0a410ae510cda8b53ea20f3d758bd90a0f00",
+  "base_sha": "7ffe8038efaa5bf263a2a933819bcd4badd37dc2",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/google-gemini/gemini-cli/pull/4828": {
+  "owner": "google-gemini",
+  "repo": "gemini-cli",
+  "pr_number": 4828,
+  "head_sha": "77ea28a234023019ddda3f4a5f7a81b3514d3eb8",
+  "base_sha": "273e74c09da89492d16fc076cfbff4d043eafa4c",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/google-gemini/gemini-cli/pull/5793": {
+  "owner": "google-gemini",
+  "repo": "gemini-cli",
+  "pr_number": 5793,
+  "head_sha": "4c150ab4befb2a727b493d732d8d3d01f388e492",
+  "base_sha": "0d65baf9283138da56cdf08b00058ab3cf8cbaf9",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/google-gemini/gemini-cli/pull/5819": {
+  "owner": "google-gemini",
+  "repo": "gemini-cli",
+  "pr_number": 5819,
+  "head_sha": "6fd82699700fc19ea30a7b29a059f392ccfbb2cc",
+  "base_sha": "3af4913ef3f00de71744de551a568aa713a3beec",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/google-gemini/gemini-cli/pull/8154": {
+  "owner": "google-gemini",
+  "repo": "gemini-cli",
+  "pr_number": 8154,
+  "head_sha": "0fa1bd7ac417366f321ed2554caeaef550321959",
+  "base_sha": "bd0f085ae896e97373b451180f70ff551142fd7e",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/google-gemini/gemini-cli/pull/8797": {
+  "owner": "google-gemini",
+  "repo": "gemini-cli",
+  "pr_number": 8797,
+  "head_sha": "d64b61ef89f01ecdc0e095a995d47522245a0065",
+  "base_sha": "0534ca74d4e67b00ed51e9f8bf568efc3ecaf834",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/google-gemini/gemini-cli/pull/9177": {
+  "owner": "google-gemini",
+  "repo": "gemini-cli",
+  "pr_number": 9177,
+  "head_sha": "c6e624883852318b71baa2a060c933bb5de591ef",
+  "base_sha": "570b0086b606d2a6d55a2bdcd08b8a91c8092c8d",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/immich-app/immich/pull/14777": {
+  "owner": "immich-app",
+  "repo": "immich",
+  "pr_number": 14777,
+  "head_sha": "91b3b6aebd3a02a4ac158b21ce469138df893178",
+  "base_sha": "e0fc8734bfff7a41baeeacda3790a91c3bfd93bc",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/immich-app/immich/pull/14874": {
+  "owner": "immich-app",
+  "repo": "immich",
+  "pr_number": 14874,
+  "head_sha": "7e2009f038cbf3f26403af6582af3cf8ba91672f",
+  "base_sha": "c3be74c450ba7d57ccfc9f6c0463478e579682a0",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/immich-app/immich/pull/16893": {
+  "owner": "immich-app",
+  "repo": "immich",
+  "pr_number": 16893,
+  "head_sha": "d38f1f55f42d600d05058e70d6ccee9679623591",
+  "base_sha": "f659ef4b7aeb20f2fe433abb7fc6f7b4d95bb0ea",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/immich-app/immich/pull/17124": {
+  "owner": "immich-app",
+  "repo": "immich",
+  "pr_number": 17124,
+  "head_sha": "966c3f22d034c230a14bb21b02627ef6d00eec68",
+  "base_sha": "6ba94ac2f2f78c871f56874a7c2ff61b2ff4a06b",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/immich-app/immich/pull/17535": {
+  "owner": "immich-app",
+  "repo": "immich",
+  "pr_number": 17535,
+  "head_sha": "5f4759196534661bd332085514878d0efbb7ce84",
+  "base_sha": "92f0973a46acd813fd595fb6fdbf8cf143992b51",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/immich-app/immich/pull/17879": {
+  "owner": "immich-app",
+  "repo": "immich",
+  "pr_number": 17879,
+  "head_sha": "b7a12558bc8e69c9c96b9a5b12f61f94689ea0e3",
+  "base_sha": "d0014bdf94feecf84b375499a8e48bb9fa47a8b3",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/immich-app/immich/pull/18043": {
+  "owner": "immich-app",
+  "repo": "immich",
+  "pr_number": 18043,
+  "head_sha": "9032c7e021872a913e28de2e79bd9ab9806e7413",
+  "base_sha": "15d431ba6a9caf6ba8f4a97ea357bfcd00c7245b",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/infiniflow/ragflow/pull/5065": {
+  "owner": "infiniflow",
+  "repo": "ragflow",
+  "pr_number": 5065,
+  "head_sha": "2d06022b78536bd22a0fd83f38804f39aa34cce8",
+  "base_sha": "409310aae90c12ad8a85320c4a71b2108485edc9",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/infiniflow/ragflow/pull/6553": {
+  "owner": "infiniflow",
+  "repo": "ragflow",
+  "pr_number": 6553,
+  "head_sha": "705123406ec7cd5eb1f9be26f6c5c31357aeffc9",
+  "base_sha": "b271cc34b3e5fa24ca067d662b2b0ac4fb561c51",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/infiniflow/ragflow/pull/6691": {
+  "owner": "infiniflow",
+  "repo": "ragflow",
+  "pr_number": 6691,
+  "head_sha": "a63caa1087852ada98964678be26b7c4d8363af6",
+  "base_sha": "e2b66628f4728aeda0c1db5aa8e75d5d6729f3db",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/infiniflow/ragflow/pull/7151": {
+  "owner": "infiniflow",
+  "repo": "ragflow",
+  "pr_number": 7151,
+  "head_sha": "f189316eae1c199a5891f7a8bc47d53bb1b5c818",
+  "base_sha": "487aed419e393122558770b9df0c65e18412cc88",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/juspay/hyperswitch/pull/7353": {
+  "owner": "juspay",
+  "repo": "hyperswitch",
+  "pr_number": 7353,
+  "head_sha": "59ec03ceef191dcada50380ec20cd843b80a87b6",
+  "base_sha": "9f334c1ebcf0e8ee15ae2af608fb8f27fab2a6b2",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/juspay/hyperswitch/pull/8063": {
+  "owner": "juspay",
+  "repo": "hyperswitch",
+  "pr_number": 8063,
+  "head_sha": "5e0fa17a5e9e977daa4b896e1dfc2de61f526113",
+  "base_sha": "34dd99d8050a84f0478cdb4fa0f0cc83608e52d9",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/juspay/hyperswitch/pull/9130": {
+  "owner": "juspay",
+  "repo": "hyperswitch",
+  "pr_number": 9130,
+  "head_sha": "0231de6ae6795ef7fa85e5ab87b6fe46a4955333",
+  "base_sha": "24beaa224a08301b40ee18c617cbf116049eb3d5",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/kestra-io/kestra/pull/6844": {
+  "owner": "kestra-io",
+  "repo": "kestra",
+  "pr_number": 6844,
+  "head_sha": "06e7c6e48e22420da5bb0bf3188bc00f73974c9a",
+  "base_sha": "e36ee1d6ba2f99402ebd4a71e356e3e071f0557c",
+  "base_ref": "develop",
+  "checkout": "commit"
+ },
+ "https://github.com/kestra-io/kestra/pull/7191": {
+  "owner": "kestra-io",
+  "repo": "kestra",
+  "pr_number": 7191,
+  "head_sha": "0ec45f028467c99d8d1efeee6c201210d9433e6d",
+  "base_sha": "2e09777790d4a64d746175f94f8e2861844aaede",
+  "base_ref": "develop",
+  "checkout": "commit"
+ },
+ "https://github.com/kestra-io/kestra/pull/7381": {
+  "owner": "kestra-io",
+  "repo": "kestra",
+  "pr_number": 7381,
+  "head_sha": "3c2a2765fcd06d7fe127e362ddc9a706d4073047",
+  "base_sha": "dc64d81dd0f1d9832df6e69883a33c95dff5398d",
+  "base_ref": "develop",
+  "checkout": "commit"
+ },
+ "https://github.com/keycloak/keycloak/pull/38723": {
+  "owner": "keycloak",
+  "repo": "keycloak",
+  "pr_number": 38723,
+  "head_sha": "805c204a9dbfb5b8128de8f70c9f3fbd6d6583f9",
+  "base_sha": "b3b30a8620dcce0b0d5caee429d07789afbad147",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/keycloak/keycloak/pull/40283": {
+  "owner": "keycloak",
+  "repo": "keycloak",
+  "pr_number": 40283,
+  "head_sha": "04ad5d530007517b60e2bf8706542556078d17f7",
+  "base_sha": "00d556d747d61d20bbc92185e9d63da20bb85200",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/langflow-ai/langflow/pull/5388": {
+  "owner": "langflow-ai",
+  "repo": "langflow",
+  "pr_number": 5388,
+  "head_sha": "b1cbdbad29eb3fe3895de1663b2e77b3943b1aef",
+  "base_sha": "4b0c42e52076fb7cdca084a1ab06d46f87fecff1",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/langflow-ai/langflow/pull/5896": {
+  "owner": "langflow-ai",
+  "repo": "langflow",
+  "pr_number": 5896,
+  "head_sha": "9513d152197e5336fbc00eb6b891f1ffb25ad62d",
+  "base_sha": "22e24fa718a511e657c7c120721fa129f3c3b677",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/langflow-ai/langflow/pull/6044": {
+  "owner": "langflow-ai",
+  "repo": "langflow",
+  "pr_number": 6044,
+  "head_sha": "bcfe6f9ded091cd360b3212b6e9f5a58cbcdac5e",
+  "base_sha": "e15fddd3aaac4b1773ea09f60d63b81591894f7a",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/langflow-ai/langflow/pull/6652": {
+  "owner": "langflow-ai",
+  "repo": "langflow",
+  "pr_number": 6652,
+  "head_sha": "623929065f9ae45792afce2eb3185dad353df78e",
+  "base_sha": "3d5c00c613cbeb162044778ec2ad15b3032e4d02",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/laravel/framework/pull/54226": {
+  "owner": "laravel",
+  "repo": "framework",
+  "pr_number": 54226,
+  "head_sha": "180c25ff94ae2dff26d2ca5f8bf779af1e8fc8c2",
+  "base_sha": "1472088e7026f8d87d3c38dfc1bc7e023329a039",
+  "base_ref": "11.x",
+  "checkout": "commit"
+ },
+ "https://github.com/laravel/framework/pull/56591": {
+  "owner": "laravel",
+  "repo": "framework",
+  "pr_number": 56591,
+  "head_sha": "0a5238acfc4ca99c363283bf3bb16e20905f2a39",
+  "base_sha": "6d94b16fd5f4f72bb741f9b900b83179c8ab46c9",
+  "base_ref": "12.x",
+  "checkout": "commit"
+ },
+ "https://github.com/libsdl-org/SDL/pull/12718": {
+  "owner": "libsdl-org",
+  "repo": "SDL",
+  "pr_number": 12718,
+  "head_sha": "96dfef35c4b0b89f2f8d9c2ecc4f5e3a25d3e7a0",
+  "base_sha": "ab34ea5a2684766e510de1daf8ae44c41b6af704",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/libsdl-org/SDL/pull/12964": {
+  "owner": "libsdl-org",
+  "repo": "SDL",
+  "pr_number": 12964,
+  "head_sha": "15267271865f73c996719238425f1604fc2fa205",
+  "base_sha": "71303b41bf89c4bb68dbe1bed12fd2ee1dc0dd41",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/linera-io/linera-protocol/pull/3075": {
+  "owner": "linera-io",
+  "repo": "linera-protocol",
+  "pr_number": 3075,
+  "head_sha": "024925dfbeff5daaecdd2cd733cda2825eff1bb7",
+  "base_sha": "73816f6f8c07708c474394c610f4f32f88be0e7b",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/linera-io/linera-protocol/pull/3151": {
+  "owner": "linera-io",
+  "repo": "linera-protocol",
+  "pr_number": 3151,
+  "head_sha": "8fb32bb8a463a3b19e291426f83833027739f868",
+  "base_sha": "1468fa524c9d9cdada5334c599252212573f5154",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/linera-io/linera-protocol/pull/4639": {
+  "owner": "linera-io",
+  "repo": "linera-protocol",
+  "pr_number": 4639,
+  "head_sha": "3535ddb83de7dfae5db1732a7f1535031d31380a",
+  "base_sha": "c31634e52d719fdf60694f47812e2f007022ae26",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/lvgl/lvgl/pull/7602": {
+  "owner": "lvgl",
+  "repo": "lvgl",
+  "pr_number": 7602,
+  "head_sha": "a0067e3984cc95bb3ed0dce9abb664ee6a01a199",
+  "base_sha": "3f13398673c810ce5b3f7b21a7b89753f5e9ba97",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/lvgl/lvgl/pull/8129": {
+  "owner": "lvgl",
+  "repo": "lvgl",
+  "pr_number": 8129,
+  "head_sha": "4a57db33476f1caf3e85726a6b1e189c68c1f36b",
+  "base_sha": "e150297232acb283717f5d22e49e39c80ebb5667",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/lvgl/lvgl/pull/8164": {
+  "owner": "lvgl",
+  "repo": "lvgl",
+  "pr_number": 8164,
+  "head_sha": "9cce37c219f95701fecc44f74595aa9c6effbdba",
+  "base_sha": "344ba9fe99b487f7f5164900679d56acf2d8bff2",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/lvgl/lvgl/pull/8689": {
+  "owner": "lvgl",
+  "repo": "lvgl",
+  "pr_number": 8689,
+  "head_sha": "e526b2a1faa4672eeb3610b466ecc25b1abb220b",
+  "base_sha": "2e3e1ea29406128732c97ece9a92814843a051c1",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/PowerToys/pull/40814": {
+  "owner": "microsoft",
+  "repo": "PowerToys",
+  "pr_number": 40814,
+  "head_sha": "c1cedce10cfe7436da12580ea231d5837520ef69",
+  "base_sha": "e1474c1f3020e2615c438d82b29f48626f456a9f",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/semantic-kernel/pull/11361": {
+  "owner": "microsoft",
+  "repo": "semantic-kernel",
+  "pr_number": 11361,
+  "head_sha": "a712b62f7804121730a95d34195cad365eb350b7",
+  "base_sha": "78a67933e3acb418a21f6794a0d25aca519eaff9",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/typescript-go/pull/1000": {
+  "owner": "microsoft",
+  "repo": "typescript-go",
+  "pr_number": 1000,
+  "head_sha": "45c0de96a08812aff07974b859bc2327e7fe25ed",
+  "base_sha": "a06d95b0fe0346851ada34b05d1af901b2e28ab3",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/typescript-go/pull/1354": {
+  "owner": "microsoft",
+  "repo": "typescript-go",
+  "pr_number": 1354,
+  "head_sha": "ae447d3b2a6db00072941e1992a09981b6096061",
+  "base_sha": "15def0236938e25ec7822755444f4d58c68045be",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/typescript-go/pull/1446": {
+  "owner": "microsoft",
+  "repo": "typescript-go",
+  "pr_number": 1446,
+  "head_sha": "892b4a3f6b701352047ceb019fc0683ab1146bb3",
+  "base_sha": "5e6bd1efcfb0020fc221d06492248db780d68eb1",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/typescript-go/pull/691": {
+  "owner": "microsoft",
+  "repo": "typescript-go",
+  "pr_number": 691,
+  "head_sha": "1a84d8d5705df98fd1e1f81d9d3115a7a203509d",
+  "base_sha": "da4e121142cd3f891785b573a194b9caaaa01d55",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/typescript-go/pull/698": {
+  "owner": "microsoft",
+  "repo": "typescript-go",
+  "pr_number": 698,
+  "head_sha": "100dbc5127e723c4108efc02a179d9aec5fce32a",
+  "base_sha": "8a218b02a52b13d0ca8264a4c897c6dbd0b2b4d5",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/microsoft/typescript-go/pull/831": {
+  "owner": "microsoft",
+  "repo": "typescript-go",
+  "pr_number": 831,
+  "head_sha": "b970689fe86e0b6ef4f5285b18343ddf16b294eb",
+  "base_sha": "d851a61fc472fd4e50f0d23b84bd6f102bec3a6e",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/mpv-player/mpv/pull/15828": {
+  "owner": "mpv-player",
+  "repo": "mpv",
+  "pr_number": 15828,
+  "head_sha": "0729afe8d7067f0e4d69000309ec6f3e24ac3926",
+  "base_sha": "e4b64fba9c5c6ca97189f32c056d05c2b47cebd6",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/mpv-player/mpv/pull/16061": {
+  "owner": "mpv-player",
+  "repo": "mpv",
+  "pr_number": 16061,
+  "head_sha": "0b0330fa9d5d70c78f36e1010a3b826fa7046387",
+  "base_sha": "6c4218252278c582c7a40654c66f8216aac43326",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/mpv-player/mpv/pull/16090": {
+  "owner": "mpv-player",
+  "repo": "mpv",
+  "pr_number": 16090,
+  "head_sha": "ff45a8103e3c5ec3e786b950b4852c2750de936f",
+  "base_sha": "a55ae5d6cdba0f96968b56e91a3999db40e31e61",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/mpv-player/mpv/pull/16164": {
+  "owner": "mpv-player",
+  "repo": "mpv",
+  "pr_number": 16164,
+  "head_sha": "dbd327d36fd0dc80ebd6e5517c102a92e31a0836",
+  "base_sha": "5ba7ee513751dd005379a06fb627303e6fe1b3dd",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/mrdoob/three.js/pull/30076": {
+  "owner": "mrdoob",
+  "repo": "three.js",
+  "pr_number": 30076,
+  "head_sha": "7388f600209ce8a98f7211cd0e93a170b6e98d61",
+  "base_sha": "1fc010cb7bd1e17d94c1a33ba8dacdf9e34193cb",
+  "base_ref": "dev",
+  "checkout": "commit"
+ },
+ "https://github.com/mrdoob/three.js/pull/30750": {
+  "owner": "mrdoob",
+  "repo": "three.js",
+  "pr_number": 30750,
+  "head_sha": "96ab0720fc65368e32ee3f2389cb192f96d8adff",
+  "base_sha": "17d0b43abd9b20c7038d161bcaae81479a58c7ce",
+  "base_ref": "dev",
+  "checkout": "commit"
+ },
+ "https://github.com/mrdoob/three.js/pull/31402": {
+  "owner": "mrdoob",
+  "repo": "three.js",
+  "pr_number": 31402,
+  "head_sha": "b55b9e97f6d0f5829e4d8fc364949e72b0d9e98c",
+  "base_sha": "de413e2112ff1ae80599f145b101354a1476976c",
+  "base_ref": "dev",
+  "checkout": "commit"
+ },
+ "https://github.com/mudler/LocalAI/pull/4577": {
+  "owner": "mudler",
+  "repo": "LocalAI",
+  "pr_number": 4577,
+  "head_sha": "e466450c007539a2b1e4d2951c6756ff004a2b52",
+  "base_sha": "20edd44463c15baa305d8cb988f05a5600baa13b",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/n8n-io/n8n/pull/13323": {
+  "owner": "n8n-io",
+  "repo": "n8n",
+  "pr_number": 13323,
+  "head_sha": "93216919462181f52d6994f8f20a9a478716545f",
+  "base_sha": "fa488f15619f798a0360c96492f2928ac661d9ee",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/n8n-io/n8n/pull/15057": {
+  "owner": "n8n-io",
+  "repo": "n8n",
+  "pr_number": 15057,
+  "head_sha": "61fc500fee842539e2a5011303147fdf5df0cd96",
+  "base_sha": "cfea538f1cdb1a3db76915b485fbd315e092217c",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/n8n-io/n8n/pull/15362": {
+  "owner": "n8n-io",
+  "repo": "n8n",
+  "pr_number": 15362,
+  "head_sha": "77ece2e572096e6ad267e7f9363ebbf9f8ba46e8",
+  "base_sha": "131baabb7fc660b00470ff1c5981ca65ee58753d",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/n8n-io/n8n/pull/20188": {
+  "owner": "n8n-io",
+  "repo": "n8n",
+  "pr_number": 20188,
+  "head_sha": "f523897785e1a45484b31c9bb16e66e060553601",
+  "base_sha": "4c0e19f637821ac4f2a734c74f7e593ee7951694",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/n8n-io/n8n/pull/20210": {
+  "owner": "n8n-io",
+  "repo": "n8n",
+  "pr_number": 20210,
+  "head_sha": "ebe680fbcacd9210aa219ab01d98012ac1d6faae",
+  "base_sha": "c3fff03945869778635d270085122fb01953d3b2",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/n8n-io/n8n/pull/20344": {
+  "owner": "n8n-io",
+  "repo": "n8n",
+  "pr_number": 20344,
+  "head_sha": "c8d45ad42aebf937a8347aa32a84ca63416bfdd4",
+  "base_sha": "9627409d223cbff5d8b8a90e796c39b6124a736d",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/nextcloud/server/pull/52846": {
+  "owner": "nextcloud",
+  "repo": "server",
+  "pr_number": 52846,
+  "head_sha": "51b5ea92ccb5f4683b0f52840a01031e1ed0baa3",
+  "base_sha": "c3ddd1da46c9f75071f61d3cf7381570297a74d6",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/nodejs/node/pull/57691": {
+  "owner": "nodejs",
+  "repo": "node",
+  "pr_number": 57691,
+  "head_sha": "e8b6c183d46c41b2992c4f5cafceb7f9c6f8710d",
+  "base_sha": "e57841f87e4cc3f4393a1c14cd8ca71dde11b99e",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/ollama/ollama/pull/10135": {
+  "owner": "ollama",
+  "repo": "ollama",
+  "pr_number": 10135,
+  "head_sha": "0b52f186fb4af8fa7d4f6a71967f922eb6b69cdc",
+  "base_sha": "16fca86c4a6c43e2752062e7f82d20f00d9fd292",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/ollama/ollama/pull/12185": {
+  "owner": "ollama",
+  "repo": "ollama",
+  "pr_number": 12185,
+  "head_sha": "b6002f6b6c69370f8c18a9e6c1cafa8463273a6b",
+  "base_sha": "17a023f34b9ec81afd39aca36f3dcd488c4d48ea",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/ollama/ollama/pull/8938": {
+  "owner": "ollama",
+  "repo": "ollama",
+  "pr_number": 8938,
+  "head_sha": "c2d08dd67a9bcf15e52a2f15b1fad888afffcd32",
+  "base_sha": "ed443a03930a10bec6182c55091f0880baa1e620",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/ollama/ollama/pull/9379": {
+  "owner": "ollama",
+  "repo": "ollama",
+  "pr_number": 9379,
+  "head_sha": "af112d6365207a5a3f65136c7057d6bb98203c35",
+  "base_sha": "2db96c18e72289928e45704a77f96f7bdfaee30f",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/ollama/ollama/pull/9654": {
+  "owner": "ollama",
+  "repo": "ollama",
+  "pr_number": 9654,
+  "head_sha": "498792c9be023ebfdaa1e0dbc6ac85c0ff8c75b1",
+  "base_sha": "aee28501b592e2fe98863212913ffa8fb22e1ca0",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/ollama/ollama/pull/9746": {
+  "owner": "ollama",
+  "repo": "ollama",
+  "pr_number": 9746,
+  "head_sha": "2ed14f2a28867c017426b41a9ff6bfc52c981a43",
+  "base_sha": "543240fb5f0eb1a5443fd2b45f857e7dd4dcbfed",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/openai/codex/pull/3212": {
+  "owner": "openai",
+  "repo": "codex",
+  "pr_number": 3212,
+  "head_sha": "8c952af20fe791cc0c5d0a59089d3329968b4373",
+  "base_sha": "3f40fbc0a886ef54f494a1ff5963971bc42c036a",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/opencv/opencv/pull/26815": {
+  "owner": "opencv",
+  "repo": "opencv",
+  "pr_number": 26815,
+  "head_sha": "e3e45c86baa3c51def49961f5d77201ee97e4385",
+  "base_sha": "fe9405e8c0341f67da8d804494d642cf296899c8",
+  "base_ref": "4.x",
+  "checkout": "commit"
+ },
+ "https://github.com/opencv/opencv/pull/27284": {
+  "owner": "opencv",
+  "repo": "opencv",
+  "pr_number": 27284,
+  "head_sha": "79afad939ecfaa332af0541db473fa94f8f425b6",
+  "base_sha": "4ad4bd5dc09b343b2be6c8137b563f143d68584d",
+  "base_ref": "4.x",
+  "checkout": "commit"
+ },
+ "https://github.com/opencv/opencv/pull/27297": {
+  "owner": "opencv",
+  "repo": "opencv",
+  "pr_number": 27297,
+  "head_sha": "e546382fc1cbb61a7679c0511303729844a70111",
+  "base_sha": "16a3d37dc159dbcaaf8ee74cf63669f0203f9655",
+  "base_ref": "4.x",
+  "checkout": "commit"
+ },
+ "https://github.com/ppy/osu/pull/31232": {
+  "owner": "ppy",
+  "repo": "osu",
+  "pr_number": 31232,
+  "head_sha": "87697a72e333d1468a35d4a3fec388319cc16e2a",
+  "base_sha": "78e9463f63873c6c2b2324f29f24a934242539de",
+  "base_ref": "master",
+  "checkout": "commit"
+ },
+ "https://github.com/ppy/osu/pull/33423": {
+  "owner": "ppy",
+  "repo": "osu",
+  "pr_number": 33423,
+  "head_sha": "748ab3d4863f6ea4bf6a3fffccb50e5cd616937b",
+  "base_sha": "366f2469efcddd825baef8c41e03099bab9e0acb",
+  "base_ref": "pp-dev",
+  "checkout": "commit"
+ },
+ "https://github.com/sveltejs/svelte/pull/15250": {
+  "owner": "sveltejs",
+  "repo": "svelte",
+  "pr_number": 15250,
+  "head_sha": "4bf1f915d3374721f8a1655b1a151c1c423b1a3c",
+  "base_sha": "c4d4349d0a89c9588e06c8ccc142ef2063582f55",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/sveltejs/svelte/pull/16232": {
+  "owner": "sveltejs",
+  "repo": "svelte",
+  "pr_number": 16232,
+  "head_sha": "44bec4c8b172a47ff300f754463555bbb694bb05",
+  "base_sha": "2af7ba21563f1b7f011ffa9f0c08e4acb473eef3",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/symfony/symfony/pull/60342": {
+  "owner": "symfony",
+  "repo": "symfony",
+  "pr_number": 60342,
+  "head_sha": "2b9721f04744fb213808f754ac98cd563384b3e5",
+  "base_sha": "47745f322e3a6c36b57f6ba686dfca9db6eae7e2",
+  "base_ref": "7.3",
+  "checkout": "commit"
+ },
+ "https://github.com/symfony/symfony/pull/60956": {
+  "owner": "symfony",
+  "repo": "symfony",
+  "pr_number": 60956,
+  "head_sha": "647870557cf275de666557e552e11e9a295b9d4a",
+  "base_sha": "e06b10c4f0088e2966c510d335531f7daed61915",
+  "base_ref": "7.3",
+  "checkout": "commit"
+ },
+ "https://github.com/symfony/symfony/pull/61601": {
+  "owner": "symfony",
+  "repo": "symfony",
+  "pr_number": 61601,
+  "head_sha": "942f8fa5384d34f2b5c9bd1b73a169d8fd049fd5",
+  "base_sha": "7d2e564ffdd807d31c5e60c174adc7930ee8ddcd",
+  "base_ref": "6.4",
+  "checkout": "commit"
+ },
+ "https://github.com/timescale/timescaledb/pull/7632": {
+  "owner": "timescale",
+  "repo": "timescaledb",
+  "pr_number": 7632,
+  "head_sha": "5ab9b1295e6bdce4834005e3738074b3a844eeb4",
+  "base_sha": "8479ba738aa1d4848c3efef06c4cfc8d7a95802c",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/timescale/timescaledb/pull/7915": {
+  "owner": "timescale",
+  "repo": "timescaledb",
+  "pr_number": 7915,
+  "head_sha": "7148e5c7d90c9da819a8ca77b79664fac300ca60",
+  "base_sha": "7173276f09a1bda9c9f50394a4d1a65a0346e1c3",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/timescale/timescaledb/pull/7935": {
+  "owner": "timescale",
+  "repo": "timescaledb",
+  "pr_number": 7935,
+  "head_sha": "2568b018719e25f262255626c474a461da38fc21",
+  "base_sha": "3ff93258224b64c22911c92e69167df590d10cbb",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/timescale/timescaledb/pull/8138": {
+  "owner": "timescale",
+  "repo": "timescaledb",
+  "pr_number": 8138,
+  "head_sha": "f84194cb231ad14a2f03b5ead75e99d64826972f",
+  "base_sha": "709131f3d5aafb41493ab142c4fc7d8b06715391",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/valkey-io/valkey/pull/1485": {
+  "owner": "valkey-io",
+  "repo": "valkey",
+  "pr_number": 1485,
+  "head_sha": "8b2137d6cd7c8b898352b8bcb035402958d92707",
+  "base_sha": "980a80115908d19c97b241bb9d62ec4f4fb18b2d",
+  "base_ref": "unstable",
+  "checkout": "commit"
+ },
+ "https://github.com/valkey-io/valkey/pull/1651": {
+  "owner": "valkey-io",
+  "repo": "valkey",
+  "pr_number": 1651,
+  "head_sha": "ecb3abd53e891861ce996506689336b6442ec8fb",
+  "base_sha": "12ec3d59327166e112cd8e4650cbdf978adbaaf2",
+  "base_ref": "unstable",
+  "checkout": "commit"
+ },
+ "https://github.com/valkey-io/valkey/pull/1889": {
+  "owner": "valkey-io",
+  "repo": "valkey",
+  "pr_number": 1889,
+  "head_sha": "36f37c0bafa72c091a9a3725b9a026a056130892",
+  "base_sha": "06990c2e6360c90e5e0b1b5aa4e7708b13955851",
+  "base_ref": "unstable",
+  "checkout": "commit"
+ },
+ "https://github.com/valkey-io/valkey/pull/2059": {
+  "owner": "valkey-io",
+  "repo": "valkey",
+  "pr_number": 2059,
+  "head_sha": "1379171021c18b009fa02c42088e82caf0e33203",
+  "base_sha": "b5c7743971df5476acbdbbbd3b378496e885e1e4",
+  "base_ref": "unstable",
+  "checkout": "commit"
+ },
+ "https://github.com/valkey-io/valkey/pull/2141": {
+  "owner": "valkey-io",
+  "repo": "valkey",
+  "pr_number": 2141,
+  "head_sha": "866fa4a4c9635bae6f0a6b59a78954083ff5ff1a",
+  "base_sha": "374718b2a365ca69f715d542709b7d71540b1387",
+  "base_ref": "unstable",
+  "checkout": "commit"
+ },
+ "https://github.com/vllm-project/vllm/pull/12608": {
+  "owner": "vllm-project",
+  "repo": "vllm",
+  "pr_number": 12608,
+  "head_sha": "075f1b5b8015e343f25b45d36ccff571cb39739b",
+  "base_sha": "dd66fd2b01e1195b7ccc8ffcd4b5d49ff1946a56",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/vllm-project/vllm/pull/15998": {
+  "owner": "vllm-project",
+  "repo": "vllm",
+  "pr_number": 15998,
+  "head_sha": "a800045d0e2473ce173865edb83967cd210dec4c",
+  "base_sha": "5e125e74d1b9739025ccb81106e28ce9b0dd4ea5",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/vllm-project/vllm/pull/17425": {
+  "owner": "vllm-project",
+  "repo": "vllm",
+  "pr_number": 17425,
+  "head_sha": "134705b1474ddcfac234a0a01313874f7c8b59bc",
+  "base_sha": "7489ec0bab2904dcc4001af59a942a16756fdbbc",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/vllm-project/vllm/pull/19756": {
+  "owner": "vllm-project",
+  "repo": "vllm",
+  "pr_number": 19756,
+  "head_sha": "3fe18934d7f33b98812d7402463fe171c24efc77",
+  "base_sha": "ca94d7fa007d113f2daf74e2f2278c03be676e93",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/vllm-project/vllm/pull/24425": {
+  "owner": "vllm-project",
+  "repo": "vllm",
+  "pr_number": 24425,
+  "head_sha": "6217b0c46176fa51196d862e02e1b3722eefa4de",
+  "base_sha": "f4962a6d55a340ebb569d377c842deff7611d8f7",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/wavetermdev/waveterm/pull/1755": {
+  "owner": "wavetermdev",
+  "repo": "waveterm",
+  "pr_number": 1755,
+  "head_sha": "61b0fb4baec87c6fa91bdeadc43fab75fd29eb61",
+  "base_sha": "07d07472db28fc6f4e3cd5cf71305cd9cffc0cef",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/wavetermdev/waveterm/pull/1793": {
+  "owner": "wavetermdev",
+  "repo": "waveterm",
+  "pr_number": 1793,
+  "head_sha": "90a57d552d15f1b2a4d92cdfc3a4308efcf5c57b",
+  "base_sha": "900f4a3ff7574246b188a716f55afe65694d5c40",
+  "base_ref": "main",
+  "checkout": "commit"
+ },
+ "https://github.com/wavetermdev/waveterm/pull/1998": {
+  "owner": "wavetermdev",
+  "repo": "waveterm",
+  "pr_number": 1998,
+  "head_sha": "4b7637fb17fb0f937d67f12a63f3f370a3343117",
+  "base_sha": "ce9775c00c36ba290c7a6f5134c0ff7759def6eb",
+  "base_ref": "main",
+  "checkout": "commit"
+ }
+}

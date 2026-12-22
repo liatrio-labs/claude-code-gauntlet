@@ -1,0 +1,459 @@
+[
+ {
+  "pr_title": "refactor(tool-calls): refactor alitranslate module and fix SQLiteChatMemory constructor bug",
+  "url": "https://github.com/alibaba/spring-ai-alibaba/pull/869",
+  "comments": [
+   {
+    "comment": "Omitting the optional sourceLanguage makes apply() return null instead of defaulting to zh\n\nThe new Request component sourceLanguage is declared optional (@JsonProperty(required = false)) and described to the model as 'default is zh' (AliTranslateService.java:141-142), but apply() now returns null whenever sourceLanguage is blank (AliTranslateService.java:84-87). Tool-call JSON is deserialised through the record's canonical 3-arg constructor, so an omitted field is null; the defaults exist only in the 1-arg convenience constructor (:147-149), which that path does not use. Before the PR the source language was hard-coded to 'zh', so a call with only text+targetLanguage worked; now a model that follows the schema and omits the optional parameter gets a null result and the tool silently stops translating.\n\nMust say an omitted optional sourceLanguage (or languages generally) is not defaulted and the request returns null, contradicting required=false / the documented default.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Adding the sourceLanguage record component removes the public two-argument Request(text, targetLanguage) constructor\n\nAliTranslateService.Request is a public record; before the PR its canonical constructor was Request(String text, String targetLanguage). Inserting sourceLanguage as the middle component (AliTranslateService.java:137-145) replaces it with a 3-arg canonical constructor, and the only other constructor takes just text (:147-149). Any external Java caller doing `new AliTranslateService.Request(text, \"fr\")` no longer compiles after upgrading the starter.\n\nMust point out that the previous public 2-arg Request constructor is gone, breaking source compatibility for callers.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "InterruptedException from response.get() is swallowed without restoring the interrupt flag\n\napply() now catches every Exception from response.get() and returns null after logging (AliTranslateService.java:99-107). When the calling thread is interrupted, InterruptedException is caught here and the interrupt status (cleared by the throw) is not restored, so cancellation/shutdown of the caller is silently lost; before the PR the exception propagated (wrapped in RuntimeException) and aborted the call.\n\nMust mention the lost interrupt status. Merely objecting that failures now return null instead of throwing is a design complaint and does not count.",
+    "severity": "Low",
+    "category": "concurrency"
+   }
+  ]
+ },
+ {
+  "pr_title": "Hotfix/browserusecase01",
+  "url": "https://github.com/alibaba/spring-ai-alibaba/pull/903",
+  "comments": [
+   {
+    "comment": "move_to_and_click scrolls the page, then clicks the unadjusted (x,y), so it hits the wrong element\n\nThe action now calls window.scrollTo(x - viewportWidth/2, y - viewportHeight/2) and then still clicks at the original (x, y). Playwright's mouse.click uses viewport coordinates, and callers get (x, y) from get_element_position, which is Locator.boundingBox() and so also viewport-relative. Whenever the scroll moves the page, the click lands on different content. That covers any target right of or below the viewport centre on a scrollable page. It also covers any page that was already scrolled, because scrollTo is absolute and snaps it back. The merge base clicked (x, y) without scrolling, which was correct for this flow.\n\nTo count, a comment must say that the new scroll moves the page before the click, but the click still uses the same (x,y), which are viewport coordinates from boundingBox/get_element_position. The click therefore lands on the wrong element (or the coordinates are not adjusted by the scroll offset). It is enough to note the mismatch between the scroll and the unadjusted click coordinates. Near-misses that do not count: a viewportSize() null-check comment (ref 5); comments only about the debug marker's position:absolute placement; generic 'scrolling may be unnecessary' remarks that never say the click target shifts.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "input_text falls back to a raw JS el.value assignment and reports success for fields that rejected input\n\nWhen both Playwright fill attempts fail, the action runs `el.value = value; el.dispatchEvent(new Event('input'))` and returns \"成功输入\" (success). Fill fails on disabled, readonly and hidden fields and on non-text types such as checkbox or radio. The JS fallback skips the editability and type checks, so it forces a value into a field the user could not edit, and the agent is told the input succeeded. The typing and change events some form handlers or controlled inputs need are also skipped. Both earlier exceptions are dropped without logging. At the merge base these cases threw and were reported as \"Browser action 'input_text' failed\". Now they wait through up to two 30s actionability timeouts and then report a false success.\n\nTo count, a comment must say that the JS `el.value` fallback bypasses Playwright's editability/actionability (or type) checks and still returns success. The result is a false success for disabled, readonly or hidden inputs, or input that is not accepted, or form handlers that never see the change. Near-misses that do not count: 'the second fill(\"\") is redundant' (ref 3, R9); unused-import comments; 'add tests' (R8); a remark that only says the exceptions should be logged, without the false-success consequence.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "navigate prepends https:// to every URL without a lowercase http(s) prefix, breaking other schemes\n\nThe new auto-prefix rewrites any URL that does not start with lowercase \"http://\" or \"https://\". about:blank becomes https://about:blank, file:///tmp/x.html becomes https://file:///tmp/x.html, and data:, ftp:// and chrome:// URLs are broken the same way. An uppercase HTTP://example.com becomes https://HTTP://example.com. At the merge base page.navigate received these unchanged and handled them. Now they fail to navigate or go somewhere unintended.\n\nTo count, a comment must say the prefix check only recognises (lowercase) http/https, so URLs that already have another scheme get mangled. Examples are about:, file:, data:, ftp:, or uppercase HTTP. The fix is to prefix only when no scheme is present. A comment that only mentions protocol-relative '//host' also counts, since it is the same mechanism. Near-misses that do not count: 'URL validation should be stricter' with no mangling example, and 'url could be null' (already checked at :38).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Agent-save fix uses a \" \" sentinel instead of fixing the inverted `||` guard, so the deprecated-prompt branch fires on every read and write\n\nThe NPE the PR works around comes from mergePrompts' guard `getSystemPrompt() != null || !getSystemPrompt().trim().isEmpty()`. That guard is true for every non-null value and dereferences null. Rather than fix it, the PR makes the field never null (a \" \" default, and \" \" written back as the 'cleared' value). The cleared state therefore still satisfies the guard. Every mapToAgentConfig and updateEntityFromConfig, for every agent including brand-new ones with no legacy prompt, re-enters the deprecation branch. Each time it logs a WARN claiming the SystemPrompt is non-empty and was merged, and prints the whole next-step prompt.\n\nTo count, a comment must identify the mergePrompts guard at :190 (`!= null || !...trim().isEmpty()`) as the real defect the \" \" sentinel papers over, so it should be a null-safe && / isBlank check. It may name either consequence: the misleading deprecation warning firing for every agent on every read or save, or the guard still NPE-ing on null now that the column is nullable. Near-misses that do not count: 'use \"\" instead of \" \"' alone (ref 0/ref 1, which changes nothing because \"\" is also non-null); 'add a comment explaining the space'; and claims that \" \" bypasses some validation. Credit rests on identifying the inverted || guard and its misleading WARN; a claimed NPE path does not count (nothing can make systemPrompt null after this PR).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Debug marker cleanup is not guaranteed, and its failure can turn a successful click into a reported failure\n\nIn debug mode (manus.browser.debug=true) the red marker is removed by a page.evaluate placed in the same try block right after mouse.click, not in a finally block. If the click's navigation has already destroyed the page's execution context, that evaluate throws. The catch then returns \"Failed to click at position\" for a click that happened and skips new-tab detection. If move or click throws, the removal is skipped and the dot stays in the DOM. Because of the `if (!dot)` guard, the next debug click reuses that stale dot rather than repositioning it.\n\nTo count, a comment must say either that the marker removal is not in a finally or guarded cleanup, so the dot leaks when the click path throws, or that the post-click removal evaluate can itself throw (for example after navigation) and make a successful click report failure. Near-misses that do not count: 'extract the marker JS into helper methods' (ref 7), and the Boolean-unboxing NPE on getBrowserDebug (ref 4).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "#36788 add HANA table partitions",
+  "url": "https://github.com/dbeaver/dbeaver/pull/36789",
+  "comments": [
+   {
+    "comment": "Re-annotating getName/getSchema/getDescription in HANATable drops the inherited editable/optional/label attributes for every HANA table\n\nplugins/org.jkiss.dbeaver.ext.hana/src/org/jkiss/dbeaver/ext/hana/model/HANATable.java:70-98 overrides getName, getTableType, getSchema and getDescription with fresh @Property annotations that only carry viewable/order/visibleIf. Method annotations are not inherited and DBeaver reads the most-derived annotated method, so for ALL HANA tables (not just partitions): the name loses `editable = true` (AbstractTable.java:81), so it can no longer be edited in the properties editor / new-table editor; getDescription loses editableExpr/updatableExpr and MULTILINE (GenericTableBase.java:304), so comments are no longer editable; getSchema loses `optional = true` and the SchemaNameTermProvider label (GenericTableBase.java:181); orders change too.\n\nMust say the overriding @Property annotations lose the original attributes (editable name, editable description, optional/labelProvider schema) and thus affect ordinary tables. Comments only about the visibleIf validator's name (R4, C4, C6) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Partitions are HANATable objects named by PART_ID under the schema, so inherited table operations target a non-existent table SCHEMA.\"<partId>\"\n\nplugins/org.jkiss.dbeaver.ext.hana/src/org/jkiss/dbeaver/ext/hana/model/HANAPartition.java:44,65 makes each partition a HANATable via `super(table.getContainer(), String.valueOf(partId), ...)`: container = schema, name = partition number. The object inherits all table behaviour (data container, DDL, columns, row count, getTableSize via the schema statistics) whose SQL/lookup uses the table name, so opening a partition from the new Partitions folder (plugin.xml:42-45) shows Data/DDL/column tabs and statistics that query or look up SCHEMA.\"1\" and fail or show nothing.\n\nMust say the partition object is exposed as a table named by its PART_ID so inherited table operations (data/DDL/row count/attributes) run against the wrong/non-existent name. A bare 'should not extend HANATable' remark without the consequence is a near-miss.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "HANATable exposes getPartitions but does not implement DBSPartitionContainer, so generic path lookup cannot resolve HANA partitions\n\nplugins/org.jkiss.dbeaver.ext.hana/src/org/jkiss/dbeaver/ext/hana/model/HANATable.java:44,137-140 adds getPartitions without implementing DBSPartitionContainer, unlike the other drivers' partitioned tables (MySQLTable, DB2Table, OracleTablePhysical). DBUtils.findObjectByPath (DBUtils.java:610-617) only searches partitions when the entity implements DBSPartitionContainer, so a partition shown in the navigator cannot be resolved by object path (returns null) — e.g. when a saved navigator/editor reference to a partition is restored.\n\nMust say HANATable should implement DBSPartitionContainer / generic partition lookup cannot find these partitions.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Multi-level range partitions show only the first populated level's bounds\n\nplugins/org.jkiss.dbeaver.ext.hana/src/org/jkiss/dbeaver/ext/hana/model/HANAPartition.java:70-79 takes LEVEL_1 range min/max and only falls back to level 2/3 when level 1 is empty. For a RANGE-RANGE (multi-level range) table every second-level partition shares the same level-1 bounds, so distinct partitions display identical Range Start/End and the level-2 bounds that distinguish them are never shown.\n\nMust say that populated lower-level bounds are ignored when level 1 is non-empty (multi-level partitions display incomplete/identical ranges). R7 (claims level 3 overwrites level 2) and R8 (rangeEnd not checked) do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "dbeaver/pro#4263 Fix Copy/Paste files in TE",
+  "url": "https://github.com/dbeaver/dbeaver/pull/37564",
+  "comments": [
+   {
+    "comment": "InputStream obtained for a pasted remote file is never closed\n\ndropNodes gets a newly opened stream from node.getAdapter(InputStream.class), which calls IFile.getContents(), and passes it to copyInputStream. That helper calls Files.copy(InputStream, Path, ...), which does not close its source. Nothing else closes the stream either: there is no try-with-resources. Every pasted remote file therefore leaks one open content stream (a file handle or a remote connection), and the stream also leaks when resolve or Files.copy throws.\n\nTo count, a comment must say that the InputStream from getAdapter(InputStream.class) / IFile.getContents() in the new dropNodes branch or in copyInputStream is never closed, for example because Files.copy does not close it or because there is no try-with-resources. Mentioning the failure path is optional. Near-misses that do not count: comments only about the redundant REPLACE_EXISTING check, the parameter name, or reusing DBNStreamData that never mention the stream staying open.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "New InputStream adapter duplicates the existing DBNStreamData.openInputStream contract\n\nDBNResource already implements DBNStreamData. Its supportsStreamData() is true exactly for remote IFiles with no location, and openInputStream() opens the same IFile.getContents() stream and reports failure through checked IOException. The PR adds a second way to get that stream: getAdapter(InputStream.class). It has a side effect (every adapter lookup opens a caller-owned stream) and a different failure contract (it wraps CoreException in an unchecked RuntimeException). DBNPathBase lives in the same model bundle as DBNStreamData and could have used that interface. Two stream-opening paths for the same resource will drift apart, and a generic adapter probe now leaks or throws.\n\nTo count, a comment must point out that the new InputStream adapter duplicates DBNResource's existing DBNStreamData.openInputStream() / supportsStreamData() and that the paste path should use that contract, or must say that getAdapter opening a stream or throwing an unchecked exception is a bad adapter contract. A comment that only says 'close the stream' is D1, not this one. Generic remarks such as 'wrap in try/catch' or 'log the exception' do not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "DBNResource uses DBNNode's package-private `log` across OSGi bundles, so the error path throws IllegalAccessError\n\nDBNResource declares no `log` field of its own, so the new `log.error(...)` binds to DBNNode's package-private `static final Log log`. DBNNode is in the org.jkiss.dbeaver.model bundle, while DBNResource is in the separate org.jkiss.dbeaver.model.rcp bundle, which reuses the same package name. The two classes are defined by different bundle class loaders, so they are in different runtime packages. The code compiles, but when file.getContents() throws CoreException the catch block fails with IllegalAccessError. The intended log line and RuntimeException(cause) never happen, and the paste fails with an 'Internal error' naming IllegalAccessError instead of the real content-read failure.\n\nTo count, a comment must say that `log` in DBNResource is not declared there and resolves to DBNNode's package-private field across bundles / split package, and that this causes IllegalAccessError at runtime, or at least that it is an invalid cross-bundle access. A comment that only says the log message should include the exception or the file name is a nit and does not count. A comment claiming a compile error is wrong, because it compiles.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Target file name comes from the node's display name instead of the resource's file name\n\nThe new branch names the copied file after node.getNodeDisplayName(), which is a UI label, not the file name. The existing Path branch uses resource.getFileName(). For DBNResource subclasses that override the display name, the copy gets the wrong name: DBNBookmark returns the bookmark title, so a pasted remote bookmark file loses its .bm extension and is named after its title. The label is also not sanitised before folder.resolve, so a separator in the title redirects or breaks the copy.\n\nTo count, a comment must say that using getNodeDisplayName() as the target file name is wrong: it is a display label rather than the resource or file name (for example, a bookmark title without its extension), or it is unsanitised and can contain path separators. Comments that only rename the `str` parameter do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "dbeaver/dbeaver#38154 Added support for navigator object filter with args",
+  "url": "https://github.com/dbeaver/dbeaver/pull/38239",
+  "comments": [
+   {
+    "comment": "Signature-aware matching applied only in the navigator; SQL completion and Go-to-object still filter by bare name\n\nOnly DBNDatabaseNode (DBNDatabaseNode.java:726-736) passes the overloaded name to DBSObjectFilter.matches. The same per-type object filters are reused by SQLCompletionAnalyzer (SQLCompletionAnalyzer.java:694 `filter.matches(proposal.getObject().getName())`) and GotoObjectDialog (GotoObjectDialog.java:214 `filter.matches(ref.getName())`), which still pass only the bare name. Now that a signature filter such as 'show only foo(integer)' (the display name stored by the navigator action) actually shows the function in the tree, those other consumers reject the same function because 'foo' does not match 'foo(integer)', so the object is visible in the navigator but missing from completion and Go-to-object.\n\nMust say other consumers of the same object filter (SQL completion, Go-to-object) still match only the plain name, so signature filters behave inconsistently between the navigator and those paths. Generic 'add tests' or binary-compat remarks do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "dbeaver/pro#6391 Fix databricks default catalog name",
+  "url": "https://github.com/dbeaver/dbeaver/pull/38915",
+  "comments": [
+   {
+    "comment": "setDefaultCatalog swallows DBCException, so a failed catalog switch is reported as success\n\nDatabricksExecutionContext.setDefaultCatalog (DatabricksExecutionContext.java:59-71) wraps super.setDefaultCatalog in try/catch(DBCException) and only logs at debug level, though it still declares throws DBCException. GenericExecutionContext.setDefaultCatalog throws on SQLException or when the catalog cannot be changed. Callers — the active-catalog selector in the UI, initializeContextState for new contexts (DatabricksDataSource.java:93), and DatabricksMetaModel.prepareTableLoadStatement (which catches DBCException around its temporary switch before running SHOW VIEWS) — now see silent success: the user gets no error when a switch fails (permission, dropped catalog) and the metadata code proceeds as if the catalog were active.\n\nMust say the exception is swallowed / not rethrown so callers or users are not told the catalog change failed. A comment only asking for more logging detail or a different log level does not count.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Rename multi-dense vector to rank vectors",
+  "url": "https://github.com/elastic/elasticsearch/pull/118183",
+  "comments": [
+   {
+    "comment": "Changed error messages in MultiDenseVectorScriptDocValues break existing unit-test assertions\n\nThe PR rewrites MISSING_VECTOR_FIELD_MESSAGE (MultiDenseVectorScriptDocValues.java:20, now \"A document doesn't have a value for a vector field!\") and the get() UnsupportedOperationException text (MultiDenseVectorScriptDocValues.java:60, now \"accessing a vector field's value ...\"), but MultiDenseVectorScriptDocValuesTests still asserts the old 'multi-vector field' wording at lines 179, 182, 203, 206 (assertEquals on the missing-value message) and 229, 255 (containsString on the get() message). The tests only skip when the feature flag is off, and FeatureFlag is always enabled in snapshot builds (FeatureFlag.java:72-73), so testFloatMissingValues, testByteMissingValues, testFloatGetFunctionIsNotAccessible and testByteGetFunctionIsNotAccessible fail in CI.\n\nA comment counts if it says the renamed error text in MultiDenseVectorScriptDocValues no longer matches assertions in MultiDenseVectorScriptDocValuesTests (either the missing-value message or the get()/value message), so those tests will fail. Comments merely preferring different wording of the messages (without noting the test mismatch) do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Mandatory class name",
+  "url": "https://github.com/elastic/elasticsearch/pull/118626",
+  "comments": [
+   {
+    "comment": "Production checker check$java_lang_System$exit was not migrated to the new '$$' static spelling, so entitlement initialization throws (System.exit never instrumented)\n\nWith the new parser a name without '$$' is an instance check (InstrumentationServiceImpl.java:73-78) that must take (Class<?>, <object receiver>, ...) (119-133). The PR leaves the real bridge interface untouched: EntitlementChecker.java:16 still declares `check$java_lang_System$exit(Class<?> callerClass, int status)` (implemented in ElasticsearchEntitlementChecker.java:31 and the Java23 variant). EntitlementInitialization.initialize calls lookupMethodsToInstrument on that interface, the second argument is the primitive int, so parseCheckerMethodSignature throws IllegalArgumentException and entitlement bootstrap fails; even if it parsed, hasReceiver=true would never match the static System.exit key built by InstrumenterImpl (hasReceiver=false).\n\nMust say the existing production check method(s) (System.exit) still use the old single-'$' static spelling and are now parsed as instance methods, failing initialization or never matching. Parser edge-case comments (no '$', empty method name) do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Invalid-name error message still documents the old (now reversed) convention\n\nThe IllegalArgumentException text (InstrumentationServiceImpl.java:86-93) still says `check$$methodName (instance)` and `check$package_ClassName$methodName (static)`, which the new parser respectively rejects (missing class) and treats as an instance method - steering checker authors into the D1 mistake.\n\nCount a comment that the error message / format description is outdated or contradicts the new naming rules (including the nit inside C6).",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "testParseCheckerMethodSignatureStaticMethodIncorrectArgumentCount no longer exercises the static branch\n\nThe test (InstrumentationServiceImplTests.java:236) still uses `check$ClassName$staticMethod`, which under the new convention is an instance name; with no arguments it hits the instance validation error, which also contains the asserted substring 'It must have a first argument of Class<?> type', so it passes while the static argument-count check goes untested - the old-convention name was not migrated like the other static test (line 240 uses '$$').\n\nCounts: the static-arg-count test still uses a single-'$' name so it goes through the instance branch. C8 names the same cause but wrongly claims the test fails (it passes via the shared substring).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add ability to set \"max_analyzed_offset\" implicitly to \"index.highlight",
+  "url": "https://github.com/elastic/elasticsearch/pull/118895",
+  "comments": [
+   {
+    "comment": "testInvalidMaxAnalyzedOffset still draws from [-100, 0], which now includes the valid -1 and 0: random test failures\n\nValidation now rejects only values < -1 (AbstractHighlighterBuilder.java:568), but HighlightBuilderTests.testInvalidMaxAnalyzedOffset (HighlightBuilderTests.java:578-584) still builds its 'invalid' input from randomIntBetween(-100, 0). When -1 or 0 is drawn (2 in 101 runs) parsing succeeds, expectParseThrows fails and the suite goes red. The PR only updated the expected message.\n\nMust say the random range in testInvalidMaxAnalyzedOffset now includes valid values (-1 and/or 0) so the test fails intermittently. A comment only about the message text does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "No transport-version gate for the new -1 value: older nodes in a mixed cluster reject it when deserializing\n\nmaxAnalyzedOffset is still serialized as a plain optional int (AbstractHighlighterBuilder.java:212 writeOptionalInt) with no TransportVersion check, and readFrom runs it through the setter (line 168 maxAnalyzedOffset(in.readOptionalInt())). During a rolling upgrade, a -1 accepted by an upgraded coordinating node is sent to older data nodes whose setter still throws 'must be a positive integer', so shard requests fail instead of using the index limit. Nothing rejects or translates -1 for older nodes.\n\nMust identify the rolling-upgrade / mixed-cluster serialization problem with sending -1 to nodes that do not understand it. Generic 'add BWC tests' does not count.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "YAML REST test asserts the new error message but is gated only on 7.12.0, failing in mixed-version runs\n\n30_max_analyzed_offset.yml:118-133 now expects `[max_analyzed_offset] must be an integer >= -1`, but its requires block is still cluster_features gte_v7.12.0. When the YAML suite runs against a mixed or older cluster, a node without this change answers `must be a positive integer` and the match fails; a new cluster feature/version requirement is needed.\n\nMust say the changed error-message assertion needs a new version/feature gate (or tolerate the old message) for mixed-version/BWC test runs.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Relaxed validation newly accepts 0, and the javadoc/docs contradict the -1-only rule\n\nBefore, max_analyzed_offset <= 0 was rejected; the new check (AbstractHighlighterBuilder.java:568) also accepts 0, which QueryMaxAnalyzedOffset.create keeps as 0, giving LimitTokenOffsetAnalyzer(..., 0): silently no highlights where a 400 was returned before. The new javadoc (line 564) says 'a negative int' means use the index default although only -1 is accepted, and the highlighting reference still describes only non-negative values.\n\nMust note that 0 is now accepted, or that the javadoc says any negative value while only -1 is valid. One facet suffices. A pure request to document -1 in the reference docs, with no contradiction named, is not enough.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "[Inference API] Make message content optional in unified API",
+  "url": "https://github.com/elastic/elasticsearch/pull/118998",
+  "comments": [
+   {
+    "comment": "Message wire serialization still treats content as required, so a content-less message NPEs if the request is serialized over transport\n\nThe parser now accepts a Message with content == null (UnifiedCompletionRequest.java:125-130), but Message.writeTo still calls out.writeNamedWriteable(content) (line 161) and Message(StreamInput) calls in.readNamedWriteable(Content.class) (line 151). UnifiedCompletionAction.Request.writeTo serializes the whole UnifiedCompletionRequest, so writing a request holding a content-less message throws a NullPointerException. Optional content stops at the REST parser and the OpenAI entity. At head the action executes on the coordinating node and nothing forwards it between nodes, so this is latent rather than a failure on today's path; the wire format needs writeOptionalNamedWriteable/readOptionalNamedWriteable (with a TransportVersion gate).\n\nMust say Message.writeTo / the StreamInput constructor still require content and will NPE / need optional named writeables now that content can be null. Comments only about OpenAI JSON omitting `content` (R1, C3) or about the QA mock service calling content().toString() do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "An explicit `\"content\": null` still fails to parse — only omitting the field works\n\nThe PR makes Message.content optional (UnifiedCompletionRequest.java:125-130, commit 'Allow for null/empty content field'), but only an ABSENT field is accepted. The field is declared with ObjectParser.ValueType.VALUE_ARRAY, whose supported tokens include VALUE_NULL (ObjectParser.java:762), so a JSON null passes assertSupports and is handed to parseContent (UnifiedCompletionRequest.java:136-145), which handles only START_ARRAY and VALUE_STRING and throws XContentParseException(\"Expected an array start token or a value string token but found token [VALUE_NULL]\"). OpenAI-style clients routinely send assistant messages with tool_calls as `\"content\": null` (the shape OpenAI itself returns and SDKs echo back), so those requests are still rejected with a 400 — the stated goal is only half met.\n\nMust say an explicit null `content` value (as opposed to an omitted field) still fails parsing because parseContent does not handle VALUE_NULL. Comments about transport serialization NPE (D1), about role validation, or generic 'add tests' do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Test/add custom analyzer old versions",
+  "url": "https://github.com/elastic/elasticsearch/pull/119759",
+  "comments": [
+   {
+    "comment": "ES_VERSION_6 constants point at the v5 snapshots, so every 'version 6' test actually restores/mounts a v5 snapshot\n\nTestSnapshotCases defines ES_VERSION_6 = \"5\" (TestSnapshotCases.java:21) and ES_VERSION_6_STANDARD_TOKEN_FILTER = \"5_custom_analyzer\" (:24), a copy-paste of the v5 constants. copySnapshotFromResources loads \"snapshot_v\" + version + \".zip\", so RestoreFromVersion6IT and MountFromVersion6IT (which previously passed \"6\") now load snapshot_v5.zip and the new RestoreFromVersion6CustomAnalyzerIT / MountFromVersion6CustomAnalyzerIT load snapshot_v5_custom_analyzer.zip; the added snapshot_v6_custom_analyzer.zip is never used. Existing ES6 archive/searchable-snapshot coverage is silently lost and the new v6 custom-analyzer case never tests a v6 index, while all tests stay green.\n\nMust say ES_VERSION_6 and/or ES_VERSION_6_STANDARD_TOKEN_FILTER hold v5 values so v6 tests load v5 fixtures. Pointing at either constant or at any of the four v6 test constructors with that reason counts.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "README labels the new version-6 custom-analyzer recipes as 'Version 5'\n\nREADME.md adds two v6 custom-analyzer recipes but titles them '### Create Index Version 5 - Custom-Analyzer' (README.md:127, which uses the v6 'doc' type) and '### Add documents Version 5 - Custom-Analyzer' (README.md:186, POSTing via the v6 API), duplicating the v5 headers at :70 and :168. Anyone regenerating snapshot_v6_custom_analyzer.zip cannot tell which recipe is for v6.\n\nEither mislabelled header counts. A comment only about 'doc' vs '_doc' mapping-type naming without the Version 5/6 mislabel is a near-miss.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "PERMISSIVE warnings handler with a no-op consumer drops strict warning checks for the basic restore/mount tests\n\nrecover() in ArchiveIndexTestCase (:61) and SearchableSnapshotTestCase (:56) now sets RequestOptions with WarningsHandler.PERMISSIVE for every test, and the basic-case constructors pass a no-op consumer (`o -> {}`). ESRestTestCase builds its client with setStrictDeprecationMode(true), so before this PR any unexpected deprecation warning on a basic v5/v6 restore or mount failed the test; now such warnings are silently accepted, weakening the existing basic compatibility tests.\n\nMust say the basic (non-custom-analyzer) cases lose strict/unexpected-warning detection because of PERMISSIVE plus the no-op consumer. A generic request for more assertions does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Restrict apm agent entitlements to the system classloader unnamed module",
+  "url": "https://github.com/elastic/elasticsearch/pull/120546",
+  "comments": []
+ },
+ {
+  "pr_title": "[Entitlements] Add a check for filesystem mismatch",
+  "url": "https://github.com/elastic/elasticsearch/pull/123744",
+  "comments": [
+   {
+    "comment": "Skipping checks for non-default filesystems lets a component read/modify protected host files through a zip filesystem\n\ncheckFileRead/checkFileWrite now return immediately for any Path whose FileSystem class is not the default one (PolicyManager.java:311-325, 328-330, 357-359). A zip/jar FileSystem is backed by a host file, and opening it is not entitlement-checked on that archive: only the default provider's newFileSystem is instrumented (EntitlementInitialization.java:307-327, and it checks JVM-global-state, not file read), and the zipfs provider's own access to the archive comes from the jdk.zipfs system module, which isTriviallyAllowed (PolicyManager.java:610-621). Before this PR, operations on the resulting ZipPaths were checked (and denied) against the component's grants. Now a plugin without file entitlements can read, and write entries into, any zip/jar on disk (e.g. another plugin's jar) via FileSystems.newFileSystem(protectedArchive).\n\nMust say that non-default filesystems such as zipfs can be backed by protected host files, so exempting them lets a component reach (read/write) protected data. A comment only asking whether class vs instance comparison is intended (C4/C7), or claiming a plugin-defined delegating filesystem bypasses checks (C3, blocked by default-provider instrumentation), does not count.",
+    "severity": "Medium",
+    "category": "security"
+   }
+  ]
+ },
+ {
+  "pr_title": "Tighten up threading in snapshot finalization",
+  "url": "https://github.com/elastic/elasticsearch/pull/124403",
+  "comments": []
+ },
+ {
+  "pr_title": "Log stack traces on data nodes before they are cleared for transport",
+  "url": "https://github.com/elastic/elasticsearch/pull/125732",
+  "comments": [
+   {
+    "comment": "Async-search logging tests assert the logs immediately after a 0ms-timeout submit, so they race the shard execution (flaky seen tests, vacuous unseen test)\n\nIn the three new AsyncSearchErrorTraceIT logging tests, the polling loop waits for the FIRST submission to finish before MockLog capture starts; inside the capture a SECOND submission is sent with wait_for_completion_timeout=0ms (AsyncSearchErrorTraceIT.java:180, 214, 248) and mockLog.assertAllExpectationsMatched() runs right after (181, 215, 249). The 0ms submit can return before the shard query phases have failed and logged, and assertAllExpectationsMatched() does not wait (MockLog.SeenEventExpectation.assertMatched checks seenLatch.getCount()==0 without awaiting). The seen-log tests are therefore timing-dependent/flaky, and the error_trace=true unseen test can pass before any shard has run.\n\nMust say the captured (second) async submit uses wait_for_completion_timeout=0ms / is not waited on before asserting the logs, making the logging assertions racy/flaky or vacuous. Comments only about the polling loop being unbounded do not count.",
+    "severity": "Medium",
+    "category": "concurrency"
+   },
+   {
+    "comment": "Scroll (and legacy-context query-by-id) phases now decide stack-trace clearing from the stored original request's channel version, not the current channel\n\nPreviously the scroll and QuerySearchRequest handlers passed channel.getVersion() of the channel carrying THIS request. Now executeQueryPhase(InternalScrollSearchRequest) uses readerContext.getShardSearchRequest(null) (SearchService.java:865-866), which for LegacyReaderContext returns the ShardSearchRequest stored when the scroll was created; maybeWrapListenerForStackTrace reads its getChannelVersion() (SearchService.java:552). The same applies at line 909-910 for a legacy reader context. In a mixed-version (rolling upgrade) cluster a scroll created via a new coordinator (or locally, channelVersion=current) and continued via a coordinator older than ERROR_TRACE_IN_TRANSPORT_HEADER will have its stack traces stripped even though that coordinator never sends the error_trace header and expects traces; the reverse case keeps traces that should be cleared.\n\nMust say the scroll path now uses the version of the stored/original shard request (from LegacyReaderContext) instead of the current channel's version, affecting the error_trace compatibility decision in mixed-version clusters. Only matters in rolling upgrades and only affects diagnostics, hence low.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Tests set the SearchService logger to DEBUG globally and never restore it\n\nSearchErrorTraceIT.java:47-50 and AsyncSearchErrorTraceIT.java:48-51 call Configurator.setLevel(\"org.elasticsearch.search.SearchService\", Level.DEBUG) in @BeforeClass, and SearchServiceTests.java:186 does so inside a test, with no teardown. MockLog.close() only removes its appender and ESTestCase.restoreLoggingLevel only restores the ROOT level, so every later test class in the same JVM runs with SearchService at DEBUG (extra shard-failure logging with full stack traces), making results depend on execution order.\n\nMust say the SearchService log level change is not restored/leaks to later tests. Low: consequence is extra logging and order-dependence, not a failure.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Set `keyUsage` for generated HTTP certificates and self-signed CA",
+  "url": "https://github.com/elastic/elasticsearch/pull/126376",
+  "comments": [
+   {
+    "comment": "HttpCertificateCommandTests is flaky: an empty random CA key-usage subset makes the wizard use the default while the test expects no bits\n\nIn the 'change CA defaults' branch the test sets caKeyUsage = randomSubsetOf(KEY_USAGE_MAPPINGS.keySet()) (HttpCertificateCommandTests.java:383); randomSubsetOf picks a size in [0, 9], so the subset is empty ~1 in 10 times and the test types an empty line. HttpCertificateCommand.tryReadInput (HttpCertificateCommand.java:1178) returns the default [keyCertSign, cRLSign] on empty input, so the CA carries bits 5 and 6, and assertExpectedKeyUsage(caCertKey.v1(), caKeyUsage) (line 474) — which asserts every non-expected bit is false — fails. The test fails on roughly 5% of seeds.\n\nMust say the random subset can be empty and empty input yields the default key usage, so the assertion fails (flaky test). Suggesting randomNonEmptySubsetOf is the fix. Comments only about duplicates, trailing commas or separator-only input in readKeyUsage do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add projectsDelta method to ClusterChangedEvent",
+  "url": "https://github.com/elastic/elasticsearch/pull/127697",
+  "comments": []
+ },
+ {
+  "pr_title": "Add `TestEntitlementsRule` and node grants for testing",
+  "url": "https://github.com/elastic/elasticsearch/pull/132077",
+  "comments": [
+   {
+    "comment": "revokeNodeGrants() dereferences POLICY_MANAGER without the null guard newNodeGrant has\n\nPOLICY_MANAGER is null unless es.entitlement.enableForTests is true (TestEntitlementsRule.java:77-82). newNodeGrant guards on that (:148-150) but the public revokeNodeGrants (:164-167) unconditionally calls POLICY_MANAGER.clearModuleEntitlementsCache(). Its one caller, ESIntegTestCase.buildAndPutCluster (:550-552), invokes it whenever a TEST-scoped cluster is still in the `clusters` map when the next cluster is built. In the normal flow afterInternal's finally (:613-614) calls clearClusters() after every TEST-scoped test so that branch is not reached, but whenever it is (e.g. clearClusters threw while closing before clusters.clear() ran, or any future caller) and entitlements are disabled, the result is a NullPointerException in test setup instead of a no-op.\n\nA comment must identify the missing POLICY_MANAGER null check in revokeNodeGrants / NPE when entitlements are disabled. Graded low because the normal TEST-scope path clears the cluster map first (hunt graded it high on the assumption every second test reaches it). Thread-safety, typo or naming remarks do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "The new revokeNodeGrants() call on TEST-scoped cluster replacement is effectively never reached, so per-test grants are not revoked\n\nThe PR adds TEST_ENTITLEMENTS.revokeNodeGrants() inside `if (testCluster != null)` in buildAndPutCluster (ESIntegTestCase.java:550-553) as the 'where feasible' revocation between TEST-scoped clusters. But afterInternal (:608-615) closes the cluster and calls clearClusters() after every TEST-scoped test, emptying `clusters`, so clusters.remove(clazz) at :540 returns null and the revocation is skipped. Because NodeGrant.close() is a no-op (TestEntitlementsRule.java:199-205), grants for every previous test's node directories stay active until the suite ends, so the intended per-test isolation is not delivered and the added line is dead in the normal path.\n\nMust say the revocation in buildAndPutCluster is not reached for normal TEST scope because clusters were already cleared after the previous test, so grants accumulate across tests. Low because the PR body accepts grants living until suite end.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Skip iterating DISI when reading metric values",
+  "url": "https://github.com/elastic/elasticsearch/pull/133365",
+  "comments": [
+   {
+    "comment": "Fast path ignores `offset`: compares the value count from docs[offset..] with the full docs.count() and builds a block of docs.count() positions, so partial-page reads (offset>0) can return wrong values / a wrongly sized block\n\ntryReadDoubles starts at firstDoc = docs.get(offset) (ES819TSDBDocValuesProducer.java:1507) but checks `valueCount == docs.count()` (1534) and returns `factory.doubles(values, docs.count())` (1554). The documents to load are docs[offset..count), i.e. count-offset of them. With offset>0 (ValuesFromSingleReader.load re-reads the remainder of a single-segment non-decreasing page after a jumbo split by row-stride readers; ValuesFromSingleReader.java:57-58,115) the correct condition is valueCount == docs.count()-offset. As written: normally the check just fails and the optimisation is silently lost; but when the range [docs[offset], docs[count-1]] happens to contain exactly `offset` extra valued docs not in the page (common in TSDB where a filter leaves gaps between tsids), the check passes and the method returns docs.count() values that include values of docs not in the page, with docs.count() positions instead of count-offset. sanityCheckBlock (ValuesSourceReaderOperator.java:306-315) then throws IllegalStateException, failing the query (and without that check the values would be misaligned).\n\nMust say the fast path mishandles a non-zero offset (count/size compared or built against docs.count() instead of docs.count()-offset). Comments only about docs being unsorted/duplicated (R5) or empty docs (R3) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "[DiskBBQ] Make centroid oversampling depend on the visit ratio",
+  "url": "https://github.com/elastic/elasticsearch/pull/133945",
+  "comments": [
+   {
+    "comment": "visitRatio-scaled centroid buffer can shrink below one parent's children group, so the hierarchical iterator stops comparing children across parents (recall risk)\n\nbufferSize is now visitRatio*numCentroids*8. With the default dynamic visit ratio and small k it is only a few entries, fewer than one parent's ~16 children. The initial fill therefore expands only the top-scoring parent, and updateQueue() keeps refilling from that parent's remaining children before any other parent is opened. The search can spend its whole vector-visit budget on the top parent's children and never score a better child under another parent. Filtered and nested searches keep pulling centroids past the visitRatio budget, and those extra centroids are also taken in this coarse parent-greedy order. The old 20% buffer ranked children across dozens of parents first, so approximate-kNN recall can regress.\n\nA finding counts if it says the new visitRatio-proportional buffer can be too small, whether smaller than a parent's children group or smaller than the centroids actually visited in filtered/nested searches. It must connect that to lost cross-parent ranking (the queue refills from one parent's children, better children under other parents are never considered, the order degrades to greedy-by-parent) and so to a possible recall or quality loss compared with the old 20% buffer. Low-visit-ratio examples (R1/R2/R4) and the filtered/nested variant (hunt) both count.\n\nNear-misses that do NOT count:\n- \"bufferSize can be 0/NaN/negative, clamp visitRatio\" (unreachable, see refs 1-3).\n- \"the buffer is too large / scores all centroids at high ratios\" (R3).\n- A bare \"add a recall test\" with no mechanism (R5).\n- \"the oversampling constant should be derived from centroidsPerParentCluster\" is D2, unless it also explains that low ratios make the buffer smaller than a parent group and lose cross-parent candidates.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "CENTROID_OVERSAMPLING = 8 silently hard-codes DEFAULT_CENTROIDS_PER_PARENT_CLUSTER/2 instead of tracking the actual parent-cluster size\n\nThe oversampling factor is a fixed 8.0f. It only makes sense relative to the default 16 children per parent, but IVFVectorsFormat accepts centroidsPerParentCluster from 2 to 256, and the reader already reads the group size (maxChildrenSize) on the same path. With a non-default parent-cluster size the buffer is mis-sized relative to a parent's group: far below one group for large clusters, oversized for small ones. The magic number will drift if the default changes.\n\nA finding counts if it says the fixed 8.0 oversampling factor should be derived from the parent-cluster size (centroidsPerParentCluster/2, maxChildrenSize, or numCentroids/numParents), because it implicitly assumes the default of 16 children per parent. Near-misses that do NOT count: generic \"magic number, add a comment\"; complaints about the rounding or clamping of bufferSize; NaN/zero-guard suggestions.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat(tasks): introduce an Assert tasks",
+  "url": "https://github.com/kestra-io/kestra/pull/6844",
+  "comments": [
+   {
+    "comment": "Assert parses the raw Property expression as a JSON list, so `conditions` supplied as a template expression fails with a JSON parse error\n\nAssert.run reads `this.conditions.getExpression()` and parses it with Jackson as List<String> (Assert.java:88-89) instead of going through Property rendering. PropertyDeserializer (Property.java:365-376) stores a YAML list as JSON but a scalar as the raw string, so a flow that supplies conditions as an expression resolving to a list (e.g. `conditions: \"{{ inputs.assertions }}\"`), which Property<List<String>> is meant to support, throws a JsonParseException before any assertion runs. To do this the PR also widened Property.getExpression from package-private 'used only by the serializer' to public, coupling task code to the property's serialized representation.\n\nMust say that parsing getExpression() as JSON bypasses Property rendering so a templated/dynamic list breaks (or that it depends on the property's internal serialized form). Only disliking the public getter without the consequence is a near miss.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "OutputValues documentation example corrupted: `{{ outputs.output_values.values.taskrun_data }}` replaced with `{{ outputs.output_values.²}}`\n\nThe PR accidentally edits the full-flow example in OutputValues' @Plugin annotation (OutputValues.java:54), replacing a valid Pebble expression with `{{ outputs.output_values.²}}`. The published example now references a non-existent output and fails to render/log the advertised taskrun_data value when copied.\n\nAny comment flagging the stray `²` / broken expression in the OutputValues example counts.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Assert's own @Example is malformed: `- id: fail\\n\" +` leaks into the published YAML\n\nIn Assert's @Example code (Assert.java:53) the string is `\"  - id: fail\\\\n\\\" +\\n\"`, so the rendered example contains the literal text `  - id: fail\\n\" +`, producing an invalid task id / broken YAML in the published docs example.\n\nCounts if the reviewer notes the escaped/garbled `- id: fail` line in Assert's example.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Assertion-failure log passes the rendered value without a placeholder, so it is silently dropped\n\nAssert.java:95 logs `\"Assertion `{}` failed!\"` with two arguments (s, renderer). SLF4J fills only the one placeholder, so the rendered value that made the assertion fail never appears in the log, defeating the evident intent of passing it.\n\nMust note the extra `renderer` argument has no `{}` placeholder (value not logged).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat(core): add new pebble functions #6888",
+  "url": "https://github.com/kestra-io/kestra/pull/7191",
+  "comments": [
+   {
+    "comment": "fileEmpty reads the whole internal-storage file into memory (and decodes it to a String) just to decide emptiness\n\nFileEmptyFunction.readAndCheckEmptyFileFromInternalStorage (FileEmptyFunction.java:74-76) does `new String(inputStream.readAllBytes(), StandardCharsets.UTF_8).isBlank()`. Internal-storage URIs are typically task outputs (downloads, query results) that can be very large; readAllBytes allocates the entire file and the UTF-8 decode allocates it again in the JVM rendering the template, so a boolean check on a large output can exhaust the heap (and files > 2 GB cannot be read at all). Emptiness needs only the size or a scan until the first non-whitespace byte.\n\nMust say the whole file is materialized in memory (readAllBytes / String decode) for an emptiness check, with a memory/OOM or large-file performance consequence. A comment only about blank-vs-empty semantics does not count.",
+    "severity": "Medium",
+    "category": "perf"
+   },
+   {
+    "comment": "Copy-pasted missing-argument error messages name the wrong function ('read' in fileEmpty, 'fileSize' in fileExists)\n\nWhen fileEmpty/fileExists is called without a path argument, the PebbleException thrown (FileEmptyFunction.java:40, FileExistsFunction.java:38) uses an ERROR_MESSAGE copied from another function: FileEmptyFunction.java:22 says \"The 'read' function expects an argument 'path' that is a path to a namespace file or an internal storage URI\" (fileEmpty rejects namespace files), and FileExistsFunction.java:19 says \"The 'fileSize' function expects ...\". The flow author is pointed at the wrong expression.\n\nEither file's wrong function name in the error message counts.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "New docs examples use `output.download.uri` instead of `outputs.download.uri`\n\nThe three rows the PR adds to ui/src/assets/docs/basic.md:322-324 show `{{ fileSize(output.download.uri) }}`, `{{ fileExists(output.download.uri) }}` and `{{ fileEmpty(output.download.uri) }}`. Task outputs are exposed as `outputs.<taskId>...` (the same page documents `{{ outputs.taskId.outputAttribute }}` at basic.md:214), so a user copying the example gets an undefined-variable rendering error.\n\nMust point out the singular `output` vs `outputs` variable in the new doc examples.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "fix: enable rendering of commands properties inside CommandsWrapper",
+  "url": "https://github.com/kestra-io/kestra/pull/7381",
+  "comments": [
+   {
+    "comment": "Interpreter and beforeCommands are applied twice: CommandsWrapper.run folds them into commands, then Process/Docker prepend them again\n\nCommandsWrapper.run composes `this.commands = Property.of(scriptCommands(interpreter, before, commands))` (CommandsWrapper.java:169-179) but leaves the interpreter and beforeCommands fields set, then passes itself to realTaskRunner.run (line 185). Process.run (Process.java:140) and Docker (Docker.java:431, 783) call TaskRunner.renderCommands (TaskRunner.java:134-141), which concatenates getInterpreter() + getBeforeCommands() + getCommands() again. With interpreter [/bin/sh,-c] the argv becomes [/bin/sh,-c,/bin/sh,-c,<script>] (plus before-commands as stray args): sh executes '/bin/sh' as its script with the real script only as a positional parameter, so the user's script never runs (possibly exiting 0 with no output). The new test calls Docker.run directly and never exercises CommandsWrapper.run.\n\nMust say the interpreter/beforeCommands end up in the argv twice (composed in CommandsWrapper.run and re-prepended by TaskRunner.renderCommands), or that leaving those fields set after merging them into commands makes the runner re-add them. A pure 'redundant rendering / performance' remark (R7) is a near-miss and does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "CommandsWrapper.run joins a commands-only argv into one element when no interpreter is set\n\nCommandsWrapper.run always passes the rendered lists through ScriptService.scriptCommands (CommandsWrapper.java:173-178), which copies the interpreter and joins ALL beforeCommands+commands into ONE element with the line separator (ScriptService.java:161-172). With interpreter unset (the Property overload returns an empty list for null, ScriptService.java:103), a caller that sets only commands to a complete argv — the migration of the old idiom `withCommands(Property.of(List.of(\"/bin/sh\",\"-c\",script)))` as in LogConsumerTest — ends up with argv [\"/bin/sh\\n-c\\n<script>\"], which the runner tries to exec as a program name, failing the task.\n\nMust identify that with no interpreter, run() joins the whole command list into a single string/argv element, breaking callers that supply a full argv in commands. Distinct from D1 (duplication).",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "TaskRunner.renderCommands flat-concatenates interpreter, beforeCommands and commands instead of joining the script like scriptCommands\n\nTaskRunner.renderCommands (TaskRunner.java:134-141) builds argv as interpreter ++ beforeCommands ++ commands as separate elements, whereas the established composition (ScriptService.scriptCommands, used by CommandsWrapper.run) joins beforeCommands and commands into ONE script argument after the interpreter. For a TaskCommands passed directly to a runner with interpreter [/bin/sh,-c], beforeCommands [\"set -e\"] and commands [\"echo hi\"] the result is `sh -c 'set -e' 'echo hi'`: only the before-command runs and the real command becomes $0 (same for multi-line command lists). It also ignores targetOS.\n\nMust point out that renderCommands concatenates the lists as separate argv entries instead of composing them like ScriptService.scriptCommands (wrong argv for direct-runner inputs with beforeCommands/multiple commands). A comment only about duplication counts for D1.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Commands supplied as Property.of(...) are no longer rendered with additionalVars (workingDir, outputDir, ...)\n\nBase CommandsWrapper rendered each command string with `runContext.render(c, additionalVars)` (List overload, ScriptService.java:83-95). The new Property overload (ScriptService.java:97-107) only calls `runContext.render(commands).asList(String.class, additionalVars)`, and Property.asList returns the stored value untouched when the Property was built with Property.of (Property.java:67 'no rendering will be done'; asList renders only `if (property.value == null)`). Property.of is the public factory callers and this PR's own tests use, so `{{ workingDir }}`/`{{ outputDir }}` in such commands reach the process literally — the opposite of the PR's goal; the PR's new test needed TestsUtils.propertyFromList (an expression-only Property) to get rendering at all.\n\nMust say Property.of-built (pre-valued) commands skip rendering / the new overload does not render each command with additionalVars like the List overload did.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "Rendering the serialized JSON list breaks commands whose interpolated values contain quotes or newlines\n\nFor expression-backed command Properties (the form produced when a flow's YAML list is deserialized, and by propertyFromList), Property.asList renders the whole JSON text of the list and only then parses it (Property.java:154 `MAPPER.readValue(runContext.render(property.expression, variables), List.class)`). The old List overload parsed first and rendered each element. Now `[\"echo {{ inputs.text }}\"]` with inputs.text containing a double quote or a newline renders to invalid JSON, and the task fails with an IllegalVariableEvaluationException instead of running the command.\n\nMust say interpolated values are rendered inside the serialized list text, so quotes/newlines in a value produce invalid JSON / evaluation failure. Distinct from D4 (no rendering at all for Property.of).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "TaskCommands.getCommands() return type changed and abstract getters added: breaks external TaskRunner/TaskCommands plugins\n\nTaskCommands is the plugin SPI (TaskCommands.java:25-29). Changing getCommands() from List<String> to Property<List<String>> (a different JVM descriptor) and adding abstract getInterpreter()/getBeforeCommands() without defaults breaks source and binary compatibility of every plugin TaskRunner outside this repo that calls taskCommands.getCommands() as a List (Kubernetes, cloud batch runners, ...) and every TaskCommands implementation; CommandsWrapper.withCommands now takes a Property, so every external AbstractExecScript caller of withCommands(List) stops compiling. No deprecation path is provided.\n\nMust flag the breaking SPI/API (source or binary) change for external task runners/plugins. The unused lombok.With import (R3) does not count.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "Docker renders the commands twice, the second time unconditionally after the container has started\n\nDocker.configure renders the argv for withCmd (Docker.java:783), and run() calls renderCommands again after startContainerCmd (line 431) just to log it, even when debug logging is off. Each render re-runs internal-storage replacement, which downloads every `kestra://` file to a fresh temp file (ScriptService.saveOnLocalStorage), so files are fetched twice, the debug log names a different local path than the container got, and a failure of the second download throws after the container is running but before the kill hook is registered (line 447).\n\nMust say Docker calls renderCommands twice (configure + run) with a concrete cost: repeated internal-storage download / log differing from executed command / throw after container start. A bare 'Process re-renders already rendered commands' (R7) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Sorting the chapters of the HA guide",
+  "url": "https://github.com/keycloak/keycloak/pull/38723",
+  "comments": [
+   {
+    "comment": "Missing break: the `priority` case in GuideParser.setAttributes falls through into the new `tileVisible` case, so every guide with an explicit priority gets tileVisible=false\n\nThe PR appends `case \"tileVisible\"` right after `case \"priority\"` in GuideParser.setAttributes, and `priority` has no `break`. Parsing `priority=N` therefore also runs `guide.setTileVisible(Boolean.parseBoolean(group(\"valueString\")))`. For an integer match valueString is null, so every guide with an explicit priority is recorded as an invisible tile (tileVisible == FALSE), and a `tileVisible=\"true\"` written before `priority=` is overwritten. The only reader today (Context.java:47) also requires priority == MAX_VALUE, so the wrong value is hidden for now. Any other reader of Guide.getTileVisible(), for example a FreeMarker template reading ctx.guides[].tileVisible, would treat these visible guides as hidden.\n\nTo count, a comment must identify the switch fall-through in GuideParser.setAttributes: `case \"priority\"` has no `break` and falls into the new `case \"tileVisible\"`, so parsing priority also sets (or overwrites) tileVisible, to false because valueString is null. Saying the fix is a `break` after setPriority(...) counts. Saying 'missing break causes fall-through between priority and tileVisible' counts even without the null/false detail. Near-misses that should NOT count: (a) asking only for a trailing `break` after the last `tileVisible` case, without saying that `priority` falls through into it. That edit does nothing, and it is the weak half of dataset ref 9, which the hand label accepted only because it flags the missing break at this switch. (b) Comments about unquoted tileVisible values or Boolean vs boolean typing (refs 6/7/8, R5), which are different claims. Severity is low because the only current reader masks the wrong value. A comment claiming it breaks the build today or hides tiles today overstates it, but still counts if it names the fall-through.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add clustering tests to new test framework",
+  "url": "https://github.com/keycloak/keycloak/pull/40283",
+  "comments": [
+   {
+    "comment": "LoadBalancer.node() out-of-bounds message passes its format arguments in the wrong order\n\nLoadBalancer.java:18 formats \"Requested nodeIndex: %d, cluster size: %d\" with (server.clusterSize(), nodeIndex), so node(5) on a 2-node cluster reports 'Requested nodeIndex: 2, cluster size: 5', a misleading diagnostic.\n\nMust say the formatted() arguments are swapped/reversed. A comment only about rejecting negative indices does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "MixedVersionClusterTest is an assertion-free POC that sleeps a minute, and it now runs in the default tests/ build and CI\n\ntests/pom.xml:40 adds clustering to the default modules, and the 'Base IT (new)' CI job runs `./mvnw package -f tests/pom.xml` with no test filter (ci.yml:1101, 30-minute cap). With kc.test.server=cluster (tests/clustering keycloak-test.properties:1) the test builds a Docker image and starts two Keycloak containers, then only prints two URLs and Thread.sleep(1 minute) (MixedVersionClusterTest.java:37-40). It asserts nothing, so a broken or non-clustered pair of nodes passes, while it adds image builds and a fixed minute of dead time to CI.\n\nMust point at the sleep/println/absence of assertions (the test cannot detect a broken cluster) and/or that this debug test runs in the default build/CI. A generic 'add more tests' remark does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "POC leftovers in tests/base: unneeded clustering dependency and a dead mixed-cluster profile\n\ntests/base/pom.xml:91-95 adds keycloak-test-framework-clustering (hardcoded 999.0.0-SNAPSHOT) although no base test uses clustering, putting the clustering suppliers on the base suite's classpath for nothing. tests/base/pom.xml:139-150 adds a 'mixed-cluster' profile that only sets the Maven property kc.test.server=cluster; Maven project properties are not passed to the surefire JVM (surefire's systemPropertyVariables lists only logging properties) and the framework reads config from system properties/env/keycloak-test.properties (Config.initConfig), so the profile has no effect. Both are leftovers the tests/clustering module supersedes.\n\nMust identify the clustering dependency and/or the mixed-cluster profile in tests/base as unintended/unneeded and to be removed. A comment only asking to replace 999.0.0-SNAPSHOT with ${project.version} or omit the version is a near-miss and does not count; nor do comments that the profile lacks a shared database.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "The clustering module's default run gives each node its own dev-mem database, so the nodes are not a real shared cluster\n\ntests/clustering keycloak-test.properties:1-2 selects kc.test.server=cluster and kc.test.database.internal=true but no database. With no database alias, Extensions.loadSuppliers (Extensions.java:73-77) takes the first TestDatabase supplier, which is core's DevMemDatabaseSupplier (CoreTestFrameworkExtension lists it before the postgres extension), whose serverConfig is db=dev-mem (DevMemDatabaseSupplier.java:29). Each container therefore gets its own in-memory H2 database, so the two nodes share no persistent state and the default cluster run (including CI) does not exercise a cluster; database.internal=true only affects container databases and is inert here. A shared DB only happens with the README's undocumented-in-config KC_TEST_DATABASE=postgres override, even though the module already depends on db-postgres.\n\nMust say that without an explicit database selection the cluster nodes run on separate dev-mem/in-memory databases (no shared DB), for the clustering module or for cluster mode generally. Comments about the tests/base mixed-cluster profile's database do not count here.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "ClusteredKeycloakServer ignores failed node startup, reporting a started cluster that later NPEs\n\nDockerKeycloakDistribution.run() catches any startup exception, cleans up, sets keycloakContainer = null, logs a warning and returns a CLIResult with exit code -1. ClusteredKeycloakServer.startContainersWithMixedImage/SameImage (ClusteredKeycloakServer.java:93 and 109) discard that result, so start() returns normally with a dead node; the first getBaseUrl(i)/getManagementBaseUrl(i) then calls getMappedPort on a null container and throws NullPointerException, far from the real cause (e.g. an unpullable image in a mixed-version run).\n\nMust say the CLIResult / failure of run() is ignored so a node that failed to start is treated as started. Low: the failure still surfaces (as an NPE, with the cause in a WARN log).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Default DockerKeycloakDistribution constructor NPEs: getProjectDir(Paths.get(\"\")) returns the empty relative path whose getParent() is null\n\nDockerKeycloakDistribution.java:89 computes the default image from BuildToolHelper.getProjectDir(Paths.get(\"\")).getParent().getParent(). Paths.get(\"\") is an empty relative path; when the working directory holds a pom.xml (surefire runs in the module basedir, e.g. quarkus/tests/integration) getProjectDir returns that same empty path, and Path(\"\").getParent() is null, so the constructor throws NullPointerException. Every DOCKER-distribution quarkus integration test goes through the 4-arg constructor (DistributionType.createDockerDistribution) and hence image == null, so the docker dist test suite (ci.yml 'container' suite, -Dkc.quarkus.tests.dist=docker) cannot start. The rest of the code resolves the project dir from an absolute classpath URI (Maven.java:49-50, ClusteredKeycloakServer.java:49-51), which does not have this problem; the fix is Paths.get(\"\").toAbsolutePath() or the same classpath-based lookup.\n\nMust say the default-image path computation from Paths.get(\"\") (relative/empty path) yields a null getParent() and NPEs (or otherwise fails) for the default constructor / docker distribution tests. Relies on Quarkus BuildToolHelper.getProjectDir returning its (non-absolutised) input when pom.xml is found there, as its source does; the candidate and verifier agree but the library source is not in the repo. Comments about the classpath-based getResource(\".\") lookup in ClusteredKeycloakServer.defaultImage (R6) are a different site and do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ }
+]
