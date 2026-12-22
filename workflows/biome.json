@@ -55,7 +55,7 @@
   },
   "overrides": [
     {
-      "includes": ["test/**", "build.js"],
+      "includes": ["test/**", "build.js", "host/**"],
       "linter": {
         "rules": {
           "style": {
