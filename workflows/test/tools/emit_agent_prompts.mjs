@@ -54,7 +54,8 @@ export async function emitLeakPrompts() {
       if (!out.ok) throw new Error(`synthetic prompt capture failed: ${scenario}`);
       const calls = [...ctx.calls,...(adapter?.executions || []).map(e=>({...e.options,prompt:e.prompt}))];
       const labels = new Set(calls.map((call) => call.label));
-      for (const spec of agentSpecs()) {
+      // The default roster never dispatches an opt-in reviewer; its agent file is scanned as its own surface.
+      for (const spec of agentSpecs().filter((spec) => !spec.optIn)) {
         if ((spec.dispatch === 'parallel' || args.discoveryPlanRef) && !labels.has(spec.agentType)) throw new Error('incomplete discovery prompt coverage');
       }
       const counts = new Map();
