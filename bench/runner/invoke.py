@@ -23,6 +23,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -481,6 +482,15 @@ def supersede_attempt_artifacts(pr_dir):
     return moved
 
 
+_INSTRUCTION_FILES = (
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    "AGENTS.md",
+    ".claude/CLAUDE.md",
+    ".claude/rules/**",
+)
+
+
 def _seed_trust(config_dir, worktree):
     """Merge ``worktree`` into ``.claude.json`` projects as trust-accepted.
 
@@ -513,6 +523,35 @@ def _seed_trust(config_dir, worktree):
     data["projects"] = projects
 
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _isolate_instructions(config_dir, run_dir):
+    """Keep instruction files above the run directory out of the review.
+
+    Claude Code walks up from the reviewed worktree, so a workspace inside an operator's home
+    or another repository would load that home's or repository's instructions into every agent.
+    Files in the reviewed repository itself still load, as they do for a user.
+    """
+    path = Path(config_dir) / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        settings = {}
+    if not isinstance(settings, dict):
+        settings = {}
+    excludes = [
+        str(parent / name)
+        for parent in Path(run_dir).resolve().parents
+        for name in _INSTRUCTION_FILES
+    ]
+    if settings.get("claudeMdExcludes") == excludes:
+        return
+    settings["claudeMdExcludes"] = excludes
+    # Lanes share this config, so a child must never read a half-written file.
+    fd, tmp = tempfile.mkstemp(dir=config_dir, suffix=".settings")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(settings, handle, indent=2)
+    os.replace(tmp, path)
 
 
 def resolve_gh_token(base_env):
@@ -694,7 +733,10 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     env.update(_gh_auth_env(base_env))
 
+    # Memory is keyed by repository, so one review's notes would reach the next review of it.
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     _seed_trust(config_dir, _worktree_dir(run_dir, pr))
+    _isolate_instructions(config_dir, run_dir)
     return env
 
 

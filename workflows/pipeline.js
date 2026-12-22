@@ -798,6 +798,12 @@ function groupEvidence(members) {
   return { agent_count: new Set(members.map((f) => f.agent)).size,
     severity_raised: members.every((f) => groupSeverityRank(f) < top || severityRaised(f)) };
 }
+function earnsInline(members, bar) {
+  if (!bar) return true;
+  const { agent_count } = groupEvidence(members);
+  return bar.some((row) => agent_count >= (row.agents ?? 1)
+    && (!row.consequences || members.some((f) => row.consequences.includes(f.verdict?.consequence))));
+}
 function rankKey(finding) {
   const consequence = CONSEQUENCE_ORDER.indexOf(finding.verdict?.consequence);
   return [-groupSeverityRank(finding), Math.max(0, consequence), -(finding.agent_count ?? 1), (finding.severity_raised ?? severityRaised(finding)) ? 1 : 0, (finding.dimension ?? '').toLowerCase() === 'security' ? 0 : 1,

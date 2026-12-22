@@ -164,6 +164,25 @@ class PrDirNameTest(unittest.TestCase):
 # --------------------------------------------------------------------------- build_env
 
 
+def test_build_env_keeps_operator_instructions_and_memory_out_of_reviews(tmp_path):
+    run_dir = tmp_path / "home" / "repo" / "workspace" / "runs" / "r1"
+    config = run_dir.parents[1] / "claude-home" / "config"
+    config.mkdir(parents=True)
+    (config / "settings.json").write_text('{"theme": "dark"}', encoding="utf-8")
+
+    env = build_env(PR, run_dir, {})
+
+    settings = json.loads((config / "settings.json").read_text(encoding="utf-8"))
+    excluded = settings["claudeMdExcludes"]
+    home = (tmp_path / "home").resolve()
+    assert str(home / ".claude/CLAUDE.md") in excluded
+    assert str(home / "repo/AGENTS.md") in excluded
+    reviewed = invoke._worktree_dir(run_dir, PR).resolve()
+    assert not any(Path(p).is_relative_to(reviewed) for p in excluded)
+    assert settings["theme"] == "dark"
+    assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+
+
 def test_build_env_strips_model_mappings_in_both_auth_modes(tmp_path, monkeypatch):
     monkeypatch.setattr(invoke, "_load_dotenv_key", lambda path, key: None)
     aliases = ("SONNET", "OPUS", "HAIKU", "FABLE")
