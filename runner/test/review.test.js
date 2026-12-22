@@ -55,14 +55,14 @@ test('a stop during saving still leaves a whole review', async (t) => {
   assert.match(read(args, `code-gauntlet-report-${args.headShaShort}.md`), /pipeline_version=/);
 });
 
-test('a stopped review is not saved, even though the pipeline tolerates failed agents', async () => {
+test('a review stopped by a permanent failure is not saved', async () => {
   const { args, adapter } = setup();
   const run = async (call) => {
     if (call.label.startsWith('validate-batch-')) throw new AgentFailure('unknown model', { permanent: true });
     return adapter.run(call);
   };
   const result = await runReview({ args, adapter: { ...adapter, run } });
-  assert.deepEqual([result.envelope.ok, result.ok, result.error], [true, false, 'unknown model']);
+  assert.deepEqual([result.envelope.ok, result.ok, result.error], [false, false, 'unknown model']);
   assert.deepEqual(readdirSync(args.outputDir), ['runner-manifest.json']);
 });
 
