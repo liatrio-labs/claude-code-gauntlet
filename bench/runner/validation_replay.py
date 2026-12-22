@@ -342,7 +342,7 @@ def workflow_result(directory, script):
     return result
 
 
-def launch(command, source, dest, auth, timeout):
+def launch(command, source, dest, auth, timeout, *, tree, mirrors):
     pr = {
         "owner": source.identity["owner"],
         "repo": source.identity["repo"],
@@ -354,6 +354,7 @@ def launch(command, source, dest, auth, timeout):
     if auth == "subscription" and invoke.api_key_helper_files(home):
         raise ValueError("isolated Claude settings contain an apiKeyHelper")
     baseline = invoke.snapshot_workflow_records(home)
+    command = invoke.confine(command, env, plugin=tree, run_dir=dest, mirrors=mirrors)
     with (dest / "raw.json").open("w", encoding="utf-8") as output:
         process = subprocess.Popen(
             command,
@@ -370,7 +371,7 @@ def launch(command, source, dest, auth, timeout):
             process.wait()
             raise
         finally:
-            invoke.collect_workflow_records(home, dest, baseline)
+            invoke.collect_workflow_records(home, dest, baseline, dest / "worktree")
     if code:
         raise ValueError(f"replay child exited {code}; see {dest / 'raw.json'}")
 
@@ -541,7 +542,15 @@ def main(argv=None):
                             text=True,
                             encoding="utf-8",
                         )
-                launch(command, source, dest, args.child_auth, args.timeout_s)
+                launch(
+                    command,
+                    source,
+                    dest,
+                    args.child_auth,
+                    args.timeout_s,
+                    tree=tree,
+                    mirrors=args.mirrors_dir,
+                )
                 receipt = workflow_result(dest, script)
                 dispatches.extend(receipt["dispatches"])
                 write_json(dest / "dispatches.json", dispatches)

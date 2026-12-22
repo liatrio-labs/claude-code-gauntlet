@@ -15,6 +15,7 @@ reads the child's Workflow-record return envelope for pipeline failures, and loc
 dry-run payload. Stdlib-only.
 """
 
+import fcntl
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +52,7 @@ from bench.runner.contracts import (
     pr_dir_name,
 )
 from bench.runner.costs import parse_costs
+from bench.runner.isolation import ISOLATION_ENV, confine
 from bench.runner.judges import scoring_only_keys
 from bench.runner.ledger import API_AUTH_MODE, AUTH_MODES, SUBSCRIPTION_AUTH_MODE
 
@@ -281,6 +284,10 @@ def _link_keychain(claude_home):
         link.symlink_to(real)
 
 
+def _mirrors_dir(run_dir):
+    return Path(run_dir).resolve().parent.parent / "mirrors"
+
+
 def _claude_home(run_dir, base_env):
     # Shared isolated home for the workspace: run_dir is <workspace>/runs/<run_id>.
     return resolve_claude_home(Path(run_dir).resolve().parent.parent, base_env)
@@ -363,9 +370,19 @@ def snapshot_workflow_records(claude_home):
     return out
 
 
-def _iter_new_wf_paths(root, baseline):
-    """Yield ``wf_*.json`` Paths under *root* that are new/changed vs *baseline*."""
+def _project_slug(worktree):
+    """The folder name Claude Code files a working directory's sessions under."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(Path(worktree).resolve()))
+
+
+def _iter_new_wf_paths(root, baseline, worktree=None):
+    """Yield ``wf_*.json`` Paths under *root* that are new/changed vs *baseline*.
+
+    Reviews running side by side share *root*, so *worktree* keeps one review's own.
+    """
     baseline = baseline or {}
+    if worktree is not None:
+        root = root / "projects" / _project_slug(worktree)
     if not root.is_dir():
         return
     for path in sorted(root.rglob("wf_*.json")):
@@ -380,10 +397,10 @@ def _iter_new_wf_paths(root, baseline):
         yield path
 
 
-def _iter_new_wf_records(claude_home, baseline):
+def _iter_new_wf_records(claude_home, baseline, worktree=None):
     """Yield ``(path, data)`` for parseable new/changed Workflow records."""
     root = Path(claude_home) / "config"
-    for path in _iter_new_wf_paths(root, baseline):
+    for path in _iter_new_wf_paths(root, baseline, worktree):
         try:
             data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
         except (OSError, ValueError):
@@ -414,7 +431,7 @@ def _unique_target(dest_dir, name):
         n += 1
 
 
-def collect_workflow_records(claude_home, pr_dir, baseline=None):
+def collect_workflow_records(claude_home, pr_dir, baseline=None, worktree=None):
     """Copy new/changed ``wf_*.json`` records into ``{pr_dir}/workflows/``.
 
     ``baseline`` is the dict from :func:`snapshot_workflow_records` taken before the
@@ -424,7 +441,7 @@ def collect_workflow_records(claude_home, pr_dir, baseline=None):
     root = Path(claude_home) / "config"
     dest_dir = Path(pr_dir) / "workflows"
     copied = []
-    for path in _iter_new_wf_paths(root, baseline):
+    for path in _iter_new_wf_paths(root, baseline, worktree):
         dest_dir.mkdir(parents=True, exist_ok=True)
         target = _unique_target(dest_dir, path.name)
         try:
@@ -513,38 +530,52 @@ _INSTRUCTION_FILES = (
 )
 
 
-def _seed_trust(config_dir, worktree):
-    """Merge ``worktree`` into ``.claude.json`` projects as trust-accepted.
+# A second is far longer than any config write takes.
+_CONFIG_READS = 10
 
-    Preserves any existing file content (other projects, other top-level keys); a
-    corrupt/absent file is treated as empty rather than raising.
+
+def _update_config(path, change):
+    """Apply ``change`` to a JSON config file that side-by-side reviews and Claude share.
+
+    One lock serializes our own writers, and the file is replaced whole so no child reads
+    half of it. Claude does not take the lock, so a torn read is tried again before the
+    file counts as corrupt, which is treated as empty.
     """
-    config_dir = Path(config_dir)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    path = config_dir / ".claude.json"
-
-    data = {}
-    if path.exists():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (ValueError, OSError):
-            data = {}
-    if not isinstance(data, dict):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(".bench-config.lock"), "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         data = {}
+        for _ in range(_CONFIG_READS if path.exists() else 0):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                break
+            except (ValueError, OSError):
+                time.sleep(0.1)
+        if not isinstance(data, dict):
+            data = {}
+        if change(data) is False:
+            return
+        fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".bench-config")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2)
+        os.replace(tmp, path)
 
-    projects = data.get("projects")
-    if not isinstance(projects, dict):
-        projects = {}
 
+def _seed_trust(config_dir, worktree):
+    """Mark ``worktree`` as trusted in ``.claude.json``, keeping everything else in it."""
     key = str(Path(worktree).resolve())
-    entry = projects.get(key)
-    if not isinstance(entry, dict):
-        entry = {}
-    entry["hasTrustDialogAccepted"] = True
-    projects[key] = entry
-    data["projects"] = projects
 
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    def trust(data):
+        projects = data.get("projects")
+        if not isinstance(projects, dict):
+            projects = data["projects"] = {}
+        entry = projects.get(key)
+        if not isinstance(entry, dict):
+            entry = projects[key] = {}
+        entry["hasTrustDialogAccepted"] = True
+
+    _update_config(Path(config_dir) / ".claude.json", trust)
 
 
 def _isolate_instructions(config_dir, run_dir):
@@ -554,28 +585,20 @@ def _isolate_instructions(config_dir, run_dir):
     or another repository would load that home's or repository's instructions into every agent.
     Files in the reviewed repository itself still load, as they do for a user.
     """
-    path = Path(config_dir) / "settings.json"
-    try:
-        settings = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
-        settings = {}
-    if not isinstance(settings, dict):
-        settings = {}
     excludes = [
         str(parent / name)
         for parent in Path(run_dir).resolve().parents
         for name in _INSTRUCTION_FILES
     ]
-    # Overlapping runs from another workspace may share this config, so only ever add.
-    kept = settings.get("claudeMdExcludes") or []
-    if set(excludes) <= set(kept):
-        return
-    settings["claudeMdExcludes"] = [*kept, *(e for e in excludes if e not in kept)]
-    # Lanes share this config, so a child must never read a half-written file.
-    fd, tmp = tempfile.mkstemp(dir=config_dir, suffix=".settings")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(settings, handle, indent=2)
-    os.replace(tmp, path)
+
+    def exclude(settings):
+        # Overlapping runs from another workspace may share this config, so only ever add.
+        kept = settings.get("claudeMdExcludes") or []
+        if set(excludes) <= set(kept):
+            return False
+        settings["claudeMdExcludes"] = [*kept, *(e for e in excludes if e not in kept)]
+
+    _update_config(Path(config_dir) / "settings.json", exclude)
 
 
 def resolve_gh_token(base_env):
@@ -746,6 +769,7 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     for name in scoring_only_keys():
         env.pop(name, None)
     env.update(BENCH_ENV)
+    env.update(ISOLATION_ENV)
     env["DISABLE_AUTOUPDATER"] = "1"
     claude_home = _claude_home(run_dir, base_env)
     login = claude_login(claude_home)
@@ -959,8 +983,9 @@ def _transcript_bash_results(config_dir, worktree, envelope):
         r"[A-Za-z0-9_-]+", session_id
     ):
         return
-    project_slug = re.sub(r"[^A-Za-z0-9]", "-", str(Path(worktree).resolve()))
-    path = Path(config_dir) / "projects" / project_slug / f"{session_id}.jsonl"
+    path = (
+        Path(config_dir) / "projects" / _project_slug(worktree) / f"{session_id}.jsonl"
+    )
     bash_ids = set()
     for record_type, blocks in _transcript_records(path):
         if record_type == "assistant":
@@ -1582,6 +1607,9 @@ def invoke_review(
         cmd += ["--model", child_model]
     if child_effort is not None:
         cmd += ["--effort", child_effort]
+    cmd = confine(
+        cmd, env, plugin=REPO_ROOT, run_dir=run_dir, mirrors=_mirrors_dir(run_dir)
+    )
 
     with open(raw_path, "w", encoding="utf-8") as fh:
         proc = subprocess.Popen(
@@ -1682,7 +1710,7 @@ def invoke_review(
     # 2c) Pipeline return envelope: the Workflow record is the durable source of the
     #     pipeline's own result, including failures that produce no report or payload.
     #     Parsed once here and shared with the identity gate (4).
-    wf_records = list(_iter_new_wf_records(claude_home, wf_baseline))
+    wf_records = list(_iter_new_wf_records(claude_home, wf_baseline, worktree))
     pipeline_failure = _workflow_failure(
         claude_home,
         wf_baseline,
@@ -1708,7 +1736,7 @@ def invoke_review(
     # 3) Config receipt (accepted from stdout, the .result envelope, or a report .md).
     echo_ok = _echo_ok(raw_text, envelope, report_dirs)
     if not echo_ok and not any(
-        _iter_new_wf_paths(Path(env["CLAUDE_CONFIG_DIR"]), wf_baseline)
+        _iter_new_wf_paths(Path(env["CLAUDE_CONFIG_DIR"]), wf_baseline, worktree)
     ):
         for receipt_text in _transcript_bash_results(
             env["CLAUDE_CONFIG_DIR"], worktree, envelope
