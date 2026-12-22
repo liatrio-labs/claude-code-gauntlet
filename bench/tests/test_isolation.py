@@ -123,6 +123,12 @@ def test_a_review_uses_only_its_own_scratch_folder(machine):
     try:
         assert attempt("mkdir", "-p", str(mine / "tasks"))
         assert not attempt("touch", str(other / "note"))
+        assert not attempt("ls", str(other))
+        assert not attempt("mv", str(other), str(mine / "taken"))
+        assert not attempt("ln", "-s", "/", str(scratch / f"{mine.name}-link"))
+        loose = scratch / f"{mine.name}.json"
+        assert attempt("touch", str(loose))
+        loose.unlink()
         assert not attempt("ls", str(scratch))
     finally:
         shutil.rmtree(mine, ignore_errors=True)

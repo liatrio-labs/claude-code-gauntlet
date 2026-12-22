@@ -51,7 +51,8 @@ _PROFILE = """(version 1)
 (allow file-read-data {readable})
 (deny file-read-data {closed})
 (allow file-read-data (subpath (param "HARNESS")) {mirrors})
-(allow file-read-data file-write* {writable} (regex (param "TMP_FILES")))
+(allow file-read-data file-write* {writable}
+  (require-all (regex (param "TMP_FILES")) (vnode-type REGULAR-FILE)))
 (deny file-read-data file-write* {hidden})
 (deny file-write-unlink {roots} {kept} (literal (param "CONFIG_LINK")))
 (deny file-write* (literal (param "KEYCHAIN_LINK")))
@@ -146,14 +147,15 @@ def confine(cmd, env, *, plugin, worktree, work, mirrors, hidden=()):
         readable.append(Path(env["GH_CONFIG_DIR"]))
     scratch = Path(f"/private/tmp/claude-{os.getuid()}")
     roots = [Path(path) for path in (worktree, *work)]
-    for path in roots:
+    own_scratch = scratch / project_slug(worktree)
+    for path in (*roots, own_scratch):
         if path.is_symlink():
             raise IsolationError(
                 f"{path} is a link, so a review could aim it anywhere."
             )
     writable = [
         *roots,
-        scratch / project_slug(worktree),
+        own_scratch,
         Path(env["HOME"]),
         Path(env["CLAUDE_CONFIG_DIR"]),
     ]
