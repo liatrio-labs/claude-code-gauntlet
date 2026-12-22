@@ -59,7 +59,8 @@ const SCRIPT_MAX_BUFFER = 64 * 1024 * 1024;
 // `cwd` is the repository under review, which may hold a program named like the interpreter.
 // Windows looks there first, and so does a relative PATH entry, so only absolute entries count.
 function findProgram(name) {
-  if (basename(name) !== name) return name;
+  if (isAbsolute(name)) return name;
+  if (basename(name) !== name) throw new Error(`${name} is a relative path`);
   const extensions = process.platform === 'win32' && !extname(name)
     ? (process.env.PATHEXT || '.COM;.EXE').split(';').filter(Boolean) : [''];
   for (const folder of (process.env.PATH || '').split(delimiter).filter(isAbsolute)) {

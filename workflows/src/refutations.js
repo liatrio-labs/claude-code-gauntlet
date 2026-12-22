@@ -15,7 +15,7 @@ const callRefutations = defineScriptCall('refutations', () => ({
   required: ['request', 'checks'], additionalProperties: false,
 }), 'Run exactly once and return the complete JSON stdout unchanged:\n');
 
-// The executor runs the checker; a validator cannot self-certify its own source citation.
+// A script runs the checker; a validator cannot self-certify its own source citation.
 export async function checkRefutations(ctx, input, entries, label) {
   const citations = entries.filter((e) => e.claim === 'refuted' && VERDICT_PROPERTIES.refutation_kind.enum.includes(e.refutation_kind)).map((e) => ({ id: e.id, refutation: e.refutation }));
   for (const entry of entries) delete entry.refutation_check;

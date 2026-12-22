@@ -836,8 +836,8 @@ function methodologyRows(input, rawFindings) {
   }).join(', ');
   rows.push(['Per-stage models', models]);
 
-  if (input.directScripts > 0) {
-    rows.push(['Script execution', `the host ran ${inline(input.directScripts)} pipeline script(s) directly, with no agent copying their output`]);
+  if (input.directScripts) {
+    rows.push(['Script execution', 'the host ran the pipeline scripts directly, with no agent copying their output']);
   }
 
   const tier = input.deliveryTier ?? 'all';

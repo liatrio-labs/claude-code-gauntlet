@@ -40,6 +40,8 @@ COMPACT_RETURN_KEYS = (
     "failingPhase",
 )
 
+PERMANENT_FAILURE_PREFIX = "permanent-failure:"
+
 # Claude Code's own messages for a model or credential that no retry can repair, from
 # https://code.claude.com/docs/en/errors. Usage limits and network errors stay out.
 _PERMANENT_AGENT_ERROR = re.compile(
@@ -232,22 +234,42 @@ def _has_bare_ok(obj: object) -> bool:
 # pipeline's return, so the pipeline finishes with reduced coverage and cannot know why.
 def _permanent_failure(task: Mapping[str, object]) -> str | None:
     progress = task.get("workflowProgress")
-    for agent in progress if isinstance(progress, list) else []:
-        if not isinstance(agent, dict) or agent.get("state") != "error":
-            continue
+    agents = [
+        agent
+        for agent in (progress if isinstance(progress, list) else [])
+        if isinstance(agent, dict)
+    ]
+    for agent in agents:
         reason = agent.get("error")
-        if isinstance(reason, str) and _PERMANENT_AGENT_ERROR.search(reason):
-            return (
-                f"permanent-failure: {agent.get('label')}: {' '.join(reason.split())}"
-            )
+        if (
+            agent.get("state") == "error"
+            and isinstance(reason, str)
+            and _PERMANENT_AGENT_ERROR.search(reason)
+            and not any(_answered_after(other, agent) for other in agents)
+        ):
+            label = agent.get("label")
+            return f"{PERMANENT_FAILURE_PREFIX} {label}: {' '.join(reason.split())}"
     return None
 
 
-# Dropping persistReturn leaves nothing to materialize, so nothing can be posted.
-def _refuse_permanent_failure(
+# A later answer from the same model proves the refusal passed, as when a login refreshes.
+def _answered_after(other: Mapping[str, object], failed: Mapping[str, object]) -> bool:
+    started, refused = other.get("startedAt"), failed.get("startedAt")
+    return (
+        other.get("state") == "done"
+        and other.get("model") == failed.get("model")
+        and isinstance(started, int | float)
+        and isinstance(refused, int | float)
+        and started > refused
+    )
+
+
+# Dropping persistReturn leaves nothing to materialize, so nothing can be posted. A return
+# that already failed gets the reason too, because it decides whether to resume.
+def refuse_permanent_failure(
     task: Mapping[str, object], terminal: Mapping[str, object]
 ) -> Mapping[str, object]:
-    failure = _permanent_failure(task) if terminal["ok"] else None
+    failure = _permanent_failure(task)
     if failure is None:
         return terminal
     kept = {k: v for k, v in terminal.items() if k != "persistReturn"}
@@ -268,7 +290,7 @@ def terminal_from(value: object) -> tuple[Mapping[str, object] | None, bool]:
         result = value.get("result")
         if is_terminal_return(result):
             finished = cast(Mapping[str, object], result)
-            return _refuse_permanent_failure(value, finished), saw_bare_ok
+            return refuse_permanent_failure(value, finished), saw_bare_ok
         saw_bare_ok = saw_bare_ok or _has_bare_ok(result)
         if isinstance(result, str):
             try:
@@ -276,7 +298,7 @@ def terminal_from(value: object) -> tuple[Mapping[str, object] | None, bool]:
             except (ValueError, RecursionError):
                 parsed = None
             if is_terminal_return(parsed):
-                return _refuse_permanent_failure(
+                return refuse_permanent_failure(
                     value, cast(Mapping[str, object], parsed)
                 ), saw_bare_ok
             saw_bare_ok = saw_bare_ok or _has_bare_ok(parsed)

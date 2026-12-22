@@ -200,7 +200,7 @@ export async function deliverFromCheckpoint(c, A, state) {
     policy,
     deliveryTier: deliveryTier ?? 'all',
     deliveryCap: limits.deliveryCap ?? null,
-    directScripts: (c.agentRequests || []).filter((request) => request.direct).length,
+    directScripts: (c.agentRequests || []).some((request) => request.direct && !request.error),
     gapCount: gaps.length, gaps: [...gaps],
   };
   const { body: reviewBody, ...reviewSummary } = renderPublicSummary({ ...reportInput, delivered: postReview });

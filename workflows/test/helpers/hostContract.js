@@ -177,7 +177,9 @@ export function scriptContract(name, runScript) {
     process.env.PATH = `.${delimiter}${PATH}`;
     process.chdir(cwd);
     try {
-      await assert.rejects(runScript({ label: 'probe', argv: ['planted'], cwd, outputPath: null }));
+      for (const program of ['planted', './planted']) {
+        await assert.rejects(runScript({ label: 'probe', argv: [program], cwd, outputPath: null }), undefined, program);
+      }
     } finally {
       process.chdir(started);
       process.env.PATH = PATH;

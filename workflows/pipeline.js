@@ -5376,8 +5376,8 @@ function methodologyRows(input, rawFindings) {
     return `${agentType}=${inline(model)}`;
   }).join(', ');
   rows.push(['Per-stage models', models]);
-  if (input.directScripts > 0) {
-    rows.push(['Script execution', `the host ran ${inline(input.directScripts)} pipeline script(s) directly, with no agent copying their output`]);
+  if (input.directScripts) {
+    rows.push(['Script execution', 'the host ran the pipeline scripts directly, with no agent copying their output']);
   }
   const tier = input.deliveryTier ?? 'all';
   const cap = typeof input.deliveryCap === 'number' ? String(input.deliveryCap) : 'uncapped';
@@ -7985,7 +7985,7 @@ async function deliverFromCheckpoint(c, A, state) {
     policy,
     deliveryTier: deliveryTier ?? 'all',
     deliveryCap: limits.deliveryCap ?? null,
-    directScripts: (c.agentRequests || []).filter((request) => request.direct).length,
+    directScripts: (c.agentRequests || []).some((request) => request.direct && !request.error),
     gapCount: gaps.length, gaps: [...gaps],
   };
   const { body: reviewBody, ...reviewSummary } = renderPublicSummary({ ...reportInput, delivered: postReview });

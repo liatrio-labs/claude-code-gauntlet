@@ -65,9 +65,16 @@ test('a review comes out the same whichever way its scripts run', async () => {
   const [executor, direct] = [await review(false), await review(true)];
   const { report, ...same } = direct;
   assert.deepEqual(same, { labels: executor.labels, findings: executor.findings, stats: executor.stats, gaps: executor.gaps });
-  const line = /^.*the host ran \d+ pipeline script\(s\) directly.*\n/m;
+  const line = /^.*the host ran the pipeline scripts directly.*\n/m;
   assert.match(report, line);
   assert.equal(report.replace(line, ''), executor.report);
+});
+
+test('a report claims no direct script when none answered', async () => {
+  const args = validArgs({ persist: { returnPrimaries: true } });
+  const out = await runWith({ ...makeCtx(args), runScript: async () => { throw new Error('not started'); } }, args);
+  assert.equal(out.ok, true, out.error);
+  assert.doesNotMatch(out.persistReturn.entries.map(({ text }) => text).join(), /Script execution/);
 });
 
 test('verification accepts a script the host ran and refuses one that could not read the diff', async () => {

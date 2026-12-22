@@ -2046,6 +2046,18 @@ class WorkflowFailureTest(unittest.TestCase):
         )
         self.assertEqual(self._failure(), ("all_degraded", "all-degraded: nothing ran"))
 
+    def test_finished_review_with_a_refused_login_is_a_failure(self):
+        path = self._write("wf_login.json", {"ok": True})
+        record = json.loads(path.read_text(encoding="utf-8"))
+        agent = {"label": "a", "state": "error", "error": "Not logged in"}
+        path.write_text(
+            json.dumps({**record, "workflowProgress": [agent]}), encoding="utf-8"
+        )
+        self.assertEqual(
+            self._failure(),
+            ("pipeline_failed", "permanent-failure: a: Not logged in"),
+        )
+
     def test_success_before_failure_supersedes_in_sorted_order(self):
         self._write("wf_a_ok.json", {"ok": True})
         self._write("wf_z_fail.json", {"ok": False, "error": "pipeline failed"})
