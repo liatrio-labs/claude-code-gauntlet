@@ -1,4 +1,4 @@
-import { hostResult } from './hostBoundary.js';
+import { parallel as hostParallel, plainCopy } from '../../host/pipelineHost.js';
 // Shared host-contract assertions keep tests aligned with actual dispatch shapes.
 import { parseWriterPayload } from '../../src/persist.js';
 import { plannedArtifactPaths } from '../../src/outputPaths.js';
@@ -205,11 +205,9 @@ export function makeCtx(args, opts = {}) {
       violations.push('parallel() was not given an array');
       throw new Error('parallel() takes an array of thunks');
     }
-    return Promise.all(thunks.map(async (thunk) => {
-      if (typeof thunk !== 'function') { violations.push('parallel() member is not a zero-arg function'); return null; }
-      try { return await hostResult(thunk()); } catch { return null; } // null-isolate a failed member (Phase 0)
-    }));
+    if (thunks.some((thunk) => typeof thunk !== 'function')) violations.push('parallel() member is not a zero-arg function');
+    return hostParallel(thunks);
   };
 
-  return { calls, violations, agent: (...args) => hostResult(dispatchAgent(...args)), parallel };
+  return { calls, violations, agent: async (...args) => plainCopy(await dispatchAgent(...args)), parallel };
 }

@@ -1,4 +1,4 @@
 {
-  "includes": ["workflows/src/*.js", "workflows/build.js"],
+  "includes": ["workflows/src/*.js", "workflows/host/*.js", "workflows/build.js"],
   "exempt": ["workflows/src/pipeline_entry.js"]
 }

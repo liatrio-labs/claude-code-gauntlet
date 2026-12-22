@@ -136,6 +136,7 @@ jobs:
         run: |
           LCOV="$(mktemp -d)/js-coverage.lcov" && node --test --experimental-test-coverage \
             --test-coverage-include='workflows/src/*.js' \
+            --test-coverage-include='workflows/host/*.js' \
             --test-coverage-include='workflows/build.js' \
             --test-coverage-lines=98.6 \
             --test-coverage-branches=91.8 \
