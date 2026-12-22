@@ -1,6 +1,6 @@
 // shellWords.js — read a pinned executor command the way a POSIX shell would.
 //
-// The pinned commands (verifyCommand, assemblePrompt) are strings that Bash will split
+// The pinned commands (shellCommand of a script's argv) are strings that Bash will split
 // into argv. Asserting "the path survived" by regex-matching the string proves nothing:
 // `--diff-file /My Documents/d.patch` matches every substring test and still reaches the
 // script as two arguments. So the issue-#75 tests assert on the ARGV a shell would build.

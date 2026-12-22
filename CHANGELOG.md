@@ -2,6 +2,47 @@
 
 <!-- version list -->
 
+## v4.4.2 (2026-12-22)
+
+### Bug Fixes
+
+- Block posting after a permanent model or credential failure
+  ([#646](https://github.com/liatrio-labs/claude-code-gauntlet/pull/646),
+  [`9ccdc88`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/9ccdc8852d6ba41b01ec5e33f149f2185b45d1e3))
+
+- Keep a review whose login recovered, and never swap in another file
+  ([#646](https://github.com/liatrio-labs/claude-code-gauntlet/pull/646),
+  [`9ccdc88`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/9ccdc8852d6ba41b01ec5e33f149f2185b45d1e3))
+
+### Chores
+
+- **bench**: Add a web security bug set
+  ([#645](https://github.com/liatrio-labs/claude-code-gauntlet/pull/645),
+  [`4f61f5b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/4f61f5bb69caf3b42551806a727b97976105a9e5))
+
+- **bench**: Use the exact split and plain bug descriptions in the web set
+  ([#645](https://github.com/liatrio-labs/claude-code-gauntlet/pull/645),
+  [`4f61f5b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/4f61f5bb69caf3b42551806a727b97976105a9e5))
+
+- **runner**: Replay a record whose folder ends in a slash
+  ([#647](https://github.com/liatrio-labs/claude-code-gauntlet/pull/647),
+  [`ea37d2c`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ea37d2c49dd03b86491b9eb396e122f3bcf510ef))
+
+- **runner**: Run the pipeline's agents on Codex
+  ([#647](https://github.com/liatrio-labs/claude-code-gauntlet/pull/647),
+  [`ea37d2c`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ea37d2c49dd03b86491b9eb396e122f3bcf510ef))
+
+- **runner**: Take the shell from agents that need none, and stashes from all
+  ([#647](https://github.com/liatrio-labs/claude-code-gauntlet/pull/647),
+  [`ea37d2c`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ea37d2c49dd03b86491b9eb396e122f3bcf510ef))
+
+### Testing
+
+- Expect the pipeline to refuse a review after a permanent failure
+  ([#646](https://github.com/liatrio-labs/claude-code-gauntlet/pull/646),
+  [`9ccdc88`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/9ccdc8852d6ba41b01ec5e33f149f2185b45d1e3))
+
+
 ## v4.4.1 (2026-12-22)
 
 ### Bug Fixes

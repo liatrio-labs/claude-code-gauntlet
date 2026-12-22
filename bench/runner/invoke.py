@@ -37,6 +37,7 @@ from gauntlet.config import (
     resolve,
 )
 from gauntlet.registry import KNOB_REGISTRY, MODEL_ALIASES
+from gauntlet.tasks import refuse_permanent_failure
 
 from bench.runner import pinned_gh
 from bench.runner.contracts import (
@@ -1374,6 +1375,7 @@ def _workflow_failure(
         result = data.get("result")
         if not isinstance(result, dict):
             continue
+        result = refuse_permanent_failure(data, result)
         if result.get("ok") is True:
             success = True
             continue

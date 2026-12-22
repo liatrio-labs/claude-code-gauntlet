@@ -1,3 +1,6 @@
+import { schemaErrors } from './schema.js';
+import { shellCommand } from './wire.js';
+
 // Dispatch definitions are the inventory used by execution and schema audits.
 export const AGENT_CALLS = [];
 const ROOT_COMPOSITION = ['oneOf', 'allOf', 'anyOf'];
@@ -23,19 +26,55 @@ export function toolSchemaErrors(schema) {
 export function defineAgentCall(name, schemaFor, variants = () => [[]]) {
   if (AGENT_CALLS.some((call) => call.name === name)) throw new Error(`Duplicate agent call ${name}`);
   AGENT_CALLS.push({ name, schemaFor, variants });
-  return async (ctx, prompt, options, ...inputs) => {
-    const request = { label: options.label, stage: name === 'refutations' ? options.label.split('-')[0] : name.split(':')[0], error: null };
-    if (ctx.agentRequests) ctx.agentRequests.push(request);
-    try {
-      const schema = schemaFor(...inputs);
-      const errors = toolSchemaErrors(schema);
-      if (errors.length) throw new Error(`Invalid agent input_schema for ${name}: ${errors.join('; ')}`);
-      return await ctx.agent(prompt, { ...options, schema });
-    } catch (error) {
-      request.error = String(error?.message ?? error).replace(/\s+/g, ' ').trim();
-      throw error;
+  return (ctx, prompt, options, ...inputs) => tracked(ctx, name, options.label, () => {
+    const schema = schemaFor(...inputs);
+    const errors = toolSchemaErrors(schema);
+    if (errors.length) throw new Error(`Invalid agent input_schema for ${name}: ${errors.join('; ')}`);
+    return ctx.agent(prompt, { ...options, schema });
+  });
+}
+
+// parallel() turns a rejection into an empty answer, so what a stage must know is kept here.
+async function tracked(ctx, name, label, run, direct = false) {
+  const request = { label, stage: name === 'refutations' ? label.split('-')[0] : name.split(':')[0], error: null, direct };
+  if (ctx.agentRequests) ctx.agentRequests.push(request);
+  try {
+    return await run();
+  } catch (error) {
+    request.error = String(error?.message ?? error).replace(/\s+/g, ' ').trim();
+    if (error?.permanent === true) request.permanent = true;
+    throw error;
+  }
+}
+
+// A script whose JSON answer the pipeline reads. A host with a shell runs it. Any other host has
+// the executor agent run it, and the caller's receipt checks are the same for both.
+// `outputPath` names the file that holds the answer; without one, the answer is stdout.
+export function defineScriptCall(name, schemaFor, instruction = '') {
+  const viaExecutor = defineAgentCall(name, schemaFor);
+  return (ctx, { argv, outputPath = null }, { label, model }) => {
+    if (typeof ctx.runScript !== 'function') {
+      return viaExecutor(ctx, `${instruction}${shellCommand(argv)}`, { label, agentType: 'code-gauntlet:executor', model });
     }
+    return tracked(ctx, name, label, async () => {
+      const run = await ctx.runScript({ label, argv: argv.map((word) => String(word ?? '')), cwd: ctx.repoRoot, outputPath });
+      // A script that fails prints its receipt instead of writing the file.
+      const text = outputPath && run.exitCode === 0 ? run.output : run.stdout;
+      let answer;
+      try { answer = JSON.parse(text ?? ''); } catch {
+        throw new Error(`script exited ${run.exitCode} without a JSON answer: ${String(run.stderr || '').trim().slice(-300) || 'no stderr'}`);
+      }
+      const errors = schemaErrors(answer, schemaFor());
+      if (errors.length) throw new Error(`script answer does not match its schema: ${errors.join('; ')}`);
+      return answer;
+    }, true);
   };
+}
+
+// The first failure in a stage that no retry can repair, such as a rejected credential.
+export function permanentFailure(requests, stage) {
+  const request = requests.find((row) => row.stage === stage && row.permanent);
+  return request ? `permanent-failure: ${request.label}: ${request.error}` : null;
 }
 
 export function repeatedRequestGap(requests, stage) {
