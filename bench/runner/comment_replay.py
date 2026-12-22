@@ -52,9 +52,9 @@ function rerank(groups, filtered) {
       return current.verdict ? routeVerdict(current) : current;
     });
     if (!members.length || (filtered && !earnsInline(members, bar))) continue;
-    const lead = chooseGroupLead(members);
-    rows.push({ ...groupDelivery(lead, members.filter(f => f !== lead)), index,
-      approximate: !members.some(f => f.id === group.lead) });
+    const stored = members.find(f => f.id === group.lead);
+    const lead = stored ?? chooseGroupLead(members);
+    rows.push({ ...groupDelivery(lead, members.filter(f => f !== lead)), index, approximate: !stored });
   }
   const ranked = rankFindings(rows);
   return (filtered && top !== null ? ranked.slice(0, top) : ranked)

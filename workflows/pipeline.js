@@ -721,7 +721,8 @@ for (const [type, id] of Object.entries(resolvedDispatchModels({}))) {
 }
 function profileFor(policy, profiles = MODEL_PROFILES) {
   const id = modelFor('code-gauntlet:bug-detector', policy);
-  return { ...PROFILE_DEFAULTS, ...(Object.hasOwn(profiles, id) ? profiles[id] : profiles[MODEL_IDS.sonnet]) };
+  const row = [id, MODEL_IDS[id], MODEL_IDS.sonnet].find((key) => Object.hasOwn(profiles, key));
+  return { ...PROFILE_DEFAULTS, ...profiles[row] };
 }
 const REQUIRED = deepFreeze(['mode', 'repoRoot', 'outputDir', 'headShaShort', 'nonce', 'generatedAt', 'diffPath', 'changedFiles',
   'changedLines', 'riskTable', 'policy', 'limits', 'configEcho', 'pluginRoot', 'reviewScope']);

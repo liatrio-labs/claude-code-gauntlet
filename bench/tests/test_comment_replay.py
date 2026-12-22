@@ -187,6 +187,22 @@ def test_ranking_relabels_and_moves_a_dedup_sibling_into_the_cut(scored_run, cap
     }
 
 
+def test_ranking_keeps_the_stored_lead(scored_run, capsys):
+    findings = [
+        finding("lead", consequence="artifact_defect", members=["lead", "member"]),
+        finding("member", lead="lead", members=["lead", "member"]),
+        finding("solo"),
+    ]
+    r = review(
+        1,
+        findings,
+        candidates=[candidate("lead"), candidate("solo")],
+        matches={"bug": [("solo", "direct")]},
+    )
+    result = report(capsys, scored_run("run", [r]), "--top", "1")["pooled"]
+    assert result["replay"]["caught"] == 1
+
+
 def test_title_fallback_breaks_ties_by_path_and_leaves_ambiguous_and_reused_groups_untraced(
     scored_run, capsys
 ):

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DIMENSIONS, MODEL_PROFILES, modelProfile } from '../src/registry.js';
-import { WEB_ORIGIN_RE, resolvePolicy, modelFor } from '../src/registry.js';
+import { WEB_ORIGIN_RE, profileFor, resolvePolicy, modelFor } from '../src/registry.js';
 
 const POLICY_ROWS = [
   { name: 'third-party alias override', agent: 'code-gauntlet:bug-detector',
@@ -43,4 +43,13 @@ test('model profile rows are deep-frozen and reject invalid settings', () => {
     { challenge: 'sometimes' }, { inlineBar: [{ agents: 0 }] },
     { inlineBar: [{ consequences: ['unknown'] }] }, { reviewers: ['bug-detector'] }, { reviewers: [] }, { inlineBar: [] },
   ]) assert.throws(() => modelProfile({ ...row, ...overrides }), /Invalid model profile/);
+});
+
+test('pipeline settings follow the resolved model, including a bare alias on another provider', () => {
+  const profiles = { ...MODEL_PROFILES, 'claude-opus-5-5': { ...MODEL_PROFILES['claude-opus-5-5'], challenge: 'off' } };
+  const challengeFor = (policy) => profileFor(policy, profiles).challenge;
+  assert.equal(challengeFor({ subagentModel: 'opus' }), 'off');
+  assert.equal(challengeFor({ provider: 'bedrock', subagentModel: 'opus' }), 'off');
+  assert.equal(challengeFor({ provider: 'bedrock' }), 'finding');
+  assert.equal(challengeFor({ subagentModel: 'custom-deployment' }), 'finding');
 });

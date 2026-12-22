@@ -674,7 +674,9 @@ for (const [type, id] of Object.entries(resolvedDispatchModels({}))) {
 
 export function profileFor(policy, profiles = MODEL_PROFILES) {
   const id = modelFor('code-gauntlet:bug-detector', policy);
-  return { ...PROFILE_DEFAULTS, ...(Object.hasOwn(profiles, id) ? profiles[id] : profiles[MODEL_IDS.sonnet]) };
+  // Other providers keep the bare alias, which still names a model with a row here.
+  const row = [id, MODEL_IDS[id], MODEL_IDS.sonnet].find((key) => Object.hasOwn(profiles, key));
+  return { ...PROFILE_DEFAULTS, ...profiles[row] };
 }
 
 export const REQUIRED = deepFreeze(['mode', 'repoRoot', 'outputDir', 'headShaShort', 'nonce', 'generatedAt', 'diffPath', 'changedFiles',
