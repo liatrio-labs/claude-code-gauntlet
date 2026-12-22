@@ -130,6 +130,14 @@ def fetch_description(pr: dict) -> dict[str, str]:
     return _as_reviewed(found["pullRequest"], found["object"]["committedDate"])
 
 
+def description(pr: dict) -> dict[str, str]:
+    """The title and description. GitHub has none for a change a set's builder made."""
+    if pr["checkout"] == "built":
+        recorded: dict[str, str] = pr["description"]
+        return recorded
+    return fetch_description(pr)
+
+
 def _git_diff(pull: Pull, *options: str) -> str:
     return subprocess.run(
         ["git", "diff", *options, f"{pull['base_sha']}...{pull['head_sha']}"],
@@ -228,6 +236,12 @@ def answer(pull: Pull, args: list[str]) -> str:
         if call == (f"{base}/files", ".[].filename | @json"):
             names = _git_diff(pull, "--name-only", "-z").split("\0")
             return "".join(json.dumps(name) + "\n" for name in names if name)
+        if call == (base, None):
+            refs = {
+                "head": {"sha": pull["head_sha"]},
+                "base": {"sha": pull["base_sha"]},
+            }
+            return json.dumps(refs) + "\n"
         if call == (f"{base}/reviews", None):
             return "[]\n"
     raise Refused

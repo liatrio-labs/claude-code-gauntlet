@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run CI's pinned Biome lint gate.
 
-Run from workflows/: --config-path at the repo root triggers Biome's nested-root
+Run from each linted folder: --config-path at the repo root triggers Biome's nested-root
 configuration detection. On Windows, close Biome before replacing an in-use binary.
 """
 
@@ -24,6 +24,7 @@ from typing import cast
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS_DIR = REPO_ROOT / "workflows"
+LINTED_DIRS = (WORKFLOWS_DIR, REPO_ROOT / "runner")
 PIN_FILE = WORKFLOWS_DIR / "biome-pin.json"
 ASSET_NAMES = (
     "biome-darwin-arm64",
@@ -260,7 +261,9 @@ def main(
         extra = args.extra[1:] if args.extra[:1] == ["--"] else args.extra
         command = build_command(binary, extra)
         runner = _run_process if run is None else run
-        return runner(command, WORKFLOWS_DIR)
+        codes = [runner(command, folder) for folder in LINTED_DIRS]
+        # A process killed by a signal has a negative code.
+        return next((code for code in codes if code != 0), 0)
     except BiomeUsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

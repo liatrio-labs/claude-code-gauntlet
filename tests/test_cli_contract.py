@@ -976,7 +976,7 @@ def _gitlab_fake(raw_diff="", *, refs=None, submissions=None) -> FakeGitLab:
                 [
                     {
                         "base_commit_sha": "base",
-                        "head_commit_sha": "head",
+                        "head_commit_sha": posting_cases.SHA,
                         "start_commit_sha": "start",
                     }
                 ],
@@ -1608,4 +1608,8 @@ def test_posting_stdout_boundary(
         with pytest.raises(exception):
             post.CLI.invoke([str(path), "--dry-run"])
         assert not (tmp_path / "post-review-payload.json").exists()
-    assert [call.method for call in fake.calls] == ["diff", "ensure_available"]
+    assert [call.method for call in fake.calls] == [
+        "diff",
+        "ensure_available",
+        "pull_refs",
+    ]

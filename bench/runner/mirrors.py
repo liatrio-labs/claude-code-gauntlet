@@ -20,6 +20,7 @@ from bench.runner.contracts import is_pinned
 
 __all__ = [
     "DriftError",
+    "built_mirror",
     "checkout",
     "ensure_mirror",
     "ensure_pinned",
@@ -135,6 +136,11 @@ def ensure_pinned(clone_url, mirrors_dir, *commits):
     return mirror
 
 
+def built_mirror(clone_url, mirrors_dir):
+    """The bare repository a bug set's builder keeps its changes in."""
+    return Path(mirrors_dir) / f"built-{_mirror_dirname(str(clone_url))}"
+
+
 def make_worktree(mirror, head_sha, base_sha, base_ref, dest, pr_number):
     """Add a detached worktree at ``head_sha``, guarding against input drift.
 
@@ -186,7 +192,12 @@ def checkout(meta, mirrors_dir, dest, mirror=None):
     clone_url = "https://github.com/{owner}/{repo}.git".format(**meta)
     head, base = meta["head_sha"], meta["base_sha"]
     if is_pinned(meta):
-        mirror = ensure_pinned(clone_url, mirrors_dir, head, base)
+        if meta["checkout"] == "built":
+            mirror = built_mirror(clone_url, mirrors_dir)
+            if not mirror.is_dir():
+                raise FileNotFoundError(f"{mirror} is missing: build the bug set again")
+        else:
+            mirror = ensure_pinned(clone_url, mirrors_dir, head, base)
         make_worktree(mirror, head, base, base, dest, pr_number=None)
     else:
         mirror = mirror or ensure_mirror(clone_url, mirrors_dir)

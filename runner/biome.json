@@ -1,0 +1,36 @@
+{
+  "root": true,
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": false,
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUndeclaredVariables": "error"
+      },
+      "complexity": { "noUselessCatch": "error" },
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["**/workflows/**", "!**/workflows/host/**"],
+                "message": "Import the pipeline only through workflows/host, so review logic stays in one place."
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "files": { "includes": ["**/*.js"] },
+  "overrides": [
+    {
+      "includes": ["test/**"],
+      "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+    }
+  ]
+}

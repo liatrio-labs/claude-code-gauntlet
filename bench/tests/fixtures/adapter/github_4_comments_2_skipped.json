@@ -32,7 +32,8 @@
         "side": "RIGHT",
         "body": "**🟠 [HIGH] Missing pagination limit**\n\nlist_users() returns every row with no LIMIT clause; a large table makes this endpoint OOM the request worker.\n\n**Suggested fix:**\nAdd a LIMIT/OFFSET pair to the query and cap the page size server-side.\n\n⚔️ *Code Gauntlet*"
       }
-    ]
+    ],
+    "commit_id": "deadbeefcafe1234deadbeefcafe1234deadbeef"
   },
   "skipped": [
     "suggested-fix downgraded: src/api/routes.py:21 (missing_end_line)",

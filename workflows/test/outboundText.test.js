@@ -170,3 +170,14 @@ const INVARIANT_ROWS = [
     run: containmentInvariants, expected: true },
 ];
 for (const row of INVARIANT_ROWS) test(row.name, () => assert.equal(row.run(row.input), row.expected));
+
+test('outbound text redacts credentials from the shared table', () => {
+  const label = 'PRIVATE KEY-----';
+  const key = [`-----BEGIN ${label}`, 'Ab1'.repeat(20), 'Zz9=', `-----END ${label}`].join('\n');
+  for (const secret of [key, 'npm_' + 'Ab1'.repeat(12), 'xoxb-' + '1234567890-' + 'Ab1'.repeat(8)]) {
+    assert.equal(outbound.outboundBase(`before ${secret} after`), 'before [REDACTED] after');
+  }
+  for (const text of ['ab12'.repeat(16), `Found -----BEGIN ${label} in the loader.`]) {
+    assert.equal(outbound.outboundBase(text), text);
+  }
+});

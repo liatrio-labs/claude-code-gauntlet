@@ -21,6 +21,7 @@ from bench.grader import store  # noqa: E402
 from bench.release_scores import RUNS_ROOT  # noqa: E402
 from bench.runner.epochs import (  # noqa: E402
     GoldenEpoch,
+    included_bugs,
     load_epoch,
     read_json,
     recorded_epoch_id,
@@ -45,6 +46,7 @@ HEADER = (
     "Known bugs found",
     *(f"In its first {n} comments" for n in COMMENT_LIMITS),
     "Comments per PR",
+    "Comments per PR without a known bug",
     "Failed reviews",
     "Correct comments",
     "Incorrect comments",
@@ -74,9 +76,12 @@ def _cost(packet: ScorePacket, prs: int) -> str:
 
 def row(packet: ScorePacket, epoch: GoldenEpoch, grader: str) -> tuple[str, ...]:
     manifest = read_json(packet.root / "run-provenance.json")
-    prs = len(packet.manifest.requested_pr_urls)
+    urls = frozenset(packet.manifest.requested_pr_urls)
+    prs = len(urls)
     total = len(packet.candidates)
     profile = epoch.primary_profile
+    clean = urls - {bug.pr_url for bug in included_bugs(epoch, profile, urls)}
+    on_clean = sum(c.pr_url in clean for c in packet.candidates)
     grades = store.grade_counts(packet, grader)
     model = (manifest.get("requested_models") or {}).get("orchestrator")
     return (
@@ -95,6 +100,7 @@ def row(packet: ScorePacket, epoch: GoldenEpoch, grader: str) -> tuple[str, ...]
             for limit in COMMENT_LIMITS
         ),
         f"{total / prs:.1f}",
+        f"{on_clean / len(clean):.1f}" if clean else "none",
         str(len(failed_reviews(packet))),
         _share(grades["correct_valuable"] + grades["correct_minor"], total)
         if grades

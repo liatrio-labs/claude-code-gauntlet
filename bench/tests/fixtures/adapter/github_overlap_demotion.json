@@ -28,7 +28,8 @@
         "start_line": 3,
         "start_side": "RIGHT"
       }
-    ]
+    ],
+    "commit_id": "deadbeefcafe1234deadbeefcafe1234deadbeef"
   },
   "skipped": [
     "suggested-fix downgraded: foo.py:3 (overlaps_kept_fence)"

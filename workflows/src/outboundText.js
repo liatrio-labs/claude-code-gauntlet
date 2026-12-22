@@ -1,4 +1,4 @@
-import { REPORT_FOLD_LIMITS } from './registry.js';
+import { REPORT_FOLD_LIMITS, SECRET_PATTERNS } from './registry.js';
 import { longestBacktickRun, deepFreeze } from './wire.js';
 
 const OUTBOUND_NAMED_ENTITIES = deepFreeze({
@@ -269,11 +269,12 @@ export function normalizeOutboundText(value, entities = OUTBOUND_NAMED_ENTITIES)
   return output.map((entry) => entry.character).join('');
 }
 
+const SECRET = new RegExp(SECRET_PATTERNS.join('|'), 'g');
+
 export function outboundBase(value, entities = OUTBOUND_NAMED_ENTITIES) {
   const text = normalizeOutboundText(value, entities);
   if (text.trim() === '') return '';
-  return text.replace(/(?:ghp_|gho_|ghs_|ghr_|ghu_|github_pat_)[A-Za-z0-9_]{20,}/g, '[REDACTED]')
-    .replace(/(?:glpat-|glrt-)[A-Za-z0-9_-]{20,}/g, '[REDACTED]')
+  return text.replace(SECRET, '[REDACTED]')
     .replace(/[\r\n]+/g, ' ');
 }
 

@@ -1,4 +1,4 @@
-import { hostResult } from './hostBoundary.js';
+import { parallel as hostParallel, plainCopy } from '../../host/pipelineHost.js';
 // Shared host-contract assertions keep tests aligned with actual dispatch shapes.
 import { parseWriterPayload } from '../../src/persist.js';
 import { plannedArtifactPaths } from '../../src/outputPaths.js';
@@ -205,11 +205,20 @@ export function makeCtx(args, opts = {}) {
       violations.push('parallel() was not given an array');
       throw new Error('parallel() takes an array of thunks');
     }
-    return Promise.all(thunks.map(async (thunk) => {
-      if (typeof thunk !== 'function') { violations.push('parallel() member is not a zero-arg function'); return null; }
-      try { return await hostResult(thunk()); } catch { return null; } // null-isolate a failed member (Phase 0)
-    }));
+    if (thunks.some((thunk) => typeof thunk !== 'function')) violations.push('parallel() member is not a zero-arg function');
+    return hostParallel(thunks);
   };
 
-  return { calls, violations, agent: (...args) => hostResult(dispatchAgent(...args)), parallel };
+  return { calls, violations, agent: async (...args) => plainCopy(await dispatchAgent(...args)), parallel };
+}
+
+// makeCtx answers with stored shapes: findings with fields a reviewer may not send, and verdicts
+// without the comment a reader must write. A host that checks answers needs the dispatched shape.
+export function asDispatched(answer, schema) {
+  const allowed = schema.properties.findings?.items.properties;
+  if (allowed) answer.findings = answer.findings.map((finding) => Object.fromEntries(Object.entries(finding).filter(([key]) => key in allowed)));
+  for (const verdict of [...(answer.validations ?? []), ...(answer.verdict ? [answer.verdict] : [])]) {
+    verdict.comment = { title: 'Broken', body: 'It breaks.', fix: '' };
+  }
+  return answer;
 }

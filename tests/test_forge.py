@@ -1,6 +1,7 @@
 """Forge policy, transport and wired poster contracts."""
 
 import ast
+import json
 import os
 import re
 import subprocess
@@ -531,6 +532,68 @@ def test_versions_policy(stdout, stderr, status, expected, monkeypatch):
     ]
 
 
+def _replies(monkeypatch, *replies):
+    calls, queue = [], list(replies)
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        status, stdout = queue.pop(0)
+        return proc.CompletedProcess(command, status, stdout, "")
+
+    monkeypatch.setattr(proc, "run", run)
+    return calls
+
+
+def test_github_reviewed_commit_reads(monkeypatch):
+    calls = _replies(
+        monkeypatch,
+        (0, '{"head":{"sha":"h"},"base":{"sha":"b"}}'),
+        (0, "ahead\n"),
+        (0, "diverged\n"),
+        (0, "diff"),
+    )
+    github = forge.GitHub(host="ghe.example.com")
+    assert github.pull_refs(TARGET) == forge.PullRefs("h", "b")
+    assert github.is_ancestor(TARGET, "s", "h")
+    assert not github.is_ancestor(TARGET, "s", "h")
+    assert github.diff_at(TARGET, "b", "s") == ("diff", "", 0)
+    assert calls[0] == [
+        *("gh", "api", "--hostname", "ghe.example.com"),
+        "repos/group/sub/repo/pulls/9",
+    ]
+    assert calls[1][:5] == [
+        *("gh", "api", "--hostname", "ghe.example.com"),
+        "repos/group/sub/repo/compare/s...h",
+    ]
+    assert calls[3][-2:] == [
+        "Accept: application/vnd.github.diff",
+        "repos/group/sub/repo/compare/b...s",
+    ]
+
+
+@pytest.mark.parametrize("reply", [(1, ""), (0, "bad"), (0, "[]"), (0, "{}")])
+def test_github_unreadable_head(reply, monkeypatch):
+    _replies(monkeypatch, reply)
+    assert forge.GitHub().pull_refs(TARGET) is None
+
+
+def test_gitlab_version_diff_keeps_the_plain_shape(monkeypatch):
+    body = "@@ -1 +1 @@\n-a\n+b\n"
+    forged = "x\n+++ other.py"
+    files = [
+        {"old_path": "old.py", "new_path": "new.py", "diff": body.rstrip("\n")},
+        {"old_path": forged, "new_path": forged, "diff": body},
+        {"old_path": "z.py", "new_path": "z.py", "diff": body},
+    ]
+    calls = _replies(monkeypatch, (0, json.dumps({"diffs": files})), (0, "{}"), (3, ""))
+    gitlab = forge.GitLab()
+    shape = f"--- old.py\n+++ new.py\n{body}--- z.py\n+++ z.py\n{body}"
+    assert gitlab.diff_at(TARGET, 7) == (shape, "", 0)
+    assert gitlab.diff_at(TARGET, 7)[2] == 1
+    assert gitlab.diff_at(TARGET, 7)[2] == 3
+    assert calls[0][-1].endswith("/merge_requests/9/versions/7")
+
+
 @pytest.fixture
 def tracked_temp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Path]:
     paths: list[Path] = []
@@ -915,7 +978,7 @@ def test_pr_view_and_gitlab_listing_timeouts(platform, monkeypatch):
         monkeypatch.setenv("GH_REPO", "upstream/project")
         forge.GitHub().pull(7)
         assert calls == [
-            (["gh", "api", "repos/{owner}/{repo}/pulls/7"], {"timeout": 30}),
+            (["gh", "api", "repos/upstream/project/pulls/7"], {"timeout": 30}),
         ]
     else:
         adapter = forge.GitLab()
@@ -1068,7 +1131,7 @@ FORK = {
             "git.example.com/env/project",
             ["--hostname", "git.example.com", "repos/env/project/pulls/7"],
         ),
-        (FORK, {}, "env/project", ["repos/{owner}/{repo}/pulls/7"]),
+        (FORK, {}, "env/project", ["repos/env/project/pulls/7"]),
         ({}, {}, None, ["repos/{owner}/{repo}/pulls/7"]),
     ],
 )
@@ -1152,12 +1215,54 @@ def test_a_url_names_its_own_repository_on_a_host_the_checkout_knows(
 
 
 @pytest.mark.parametrize(
+    "remote, host, known",
+    [
+        ("ssh://git@[2001:db8::1]:2222/o/r.git", "[2001:db8::1]", True),
+        ("git@gitlab.com:o/r.git", "gitlab.com", False),
+        ("git@git.example.com:o/r.git", "git.example.com", True),
+    ],
+)
+def test_a_github_token_goes_only_to_a_remote_that_may_be_github(
+    remote, host, known, monkeypatch
+):
+    requests = []
+
+    def output(argv, **_):
+        if argv[0] == "git":
+            return f"origin\t{remote} (fetch)\n", "", 0
+        requests.append(argv)
+        return "{}", "", 0
+
+    monkeypatch.setattr(proc, "output", output)
+    monkeypatch.delenv("GH_HOST", raising=False)
+    ref = forge.parse_pull_ref("github", f"https://{host}/o/r/pull/7")
+    if known:
+        forge.make_forge("github").pull(ref)
+    else:
+        with pytest.raises(ValueError, match="not a host of this checkout"):
+            forge.make_forge("github").pull(ref)
+    assert len(requests) == known
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [("007", 7), ("0" * 20 + "7", 7), ("0", "positive"), ("9" * 5000, "too large")],
+)
+def test_a_pull_number_is_read_in_full_or_refused(value, expected):
+    if isinstance(expected, int):
+        assert forge.parse_pull_ref("github", value) == expected
+    else:
+        with pytest.raises(ValueError, match=expected):
+            forge.parse_pull_ref("github", value)
+
+
+@pytest.mark.parametrize(
     "remotes, argument",
     [
         (["git@gitlab.com:up/project.git"], "7"),
         (
             ["git@gitlab.com:me/project.git", "git@gitlab.com:up/project.git"],
-            "https://gitlab.com/up/project/-/merge_requests/7",
+            "http://gitlab.com:8443/up/project/-/merge_requests/7",
         ),
     ],
 )
@@ -1172,6 +1277,6 @@ def test_a_gitlab_diff_comes_from_the_named_project(remotes, argument, monkeypat
         return "", "", 0
 
     monkeypatch.setattr(proc, "output", output)
-    target = forge.ReviewTarget("up", "project", 7)
+    target = forge.ReviewTarget("up", "project", 7, "http://gitlab.com:8443")
     forge.make_forge("gitlab", "gitlab.com").diff(target)
     assert calls == [["glab", "mr", "diff", argument]]

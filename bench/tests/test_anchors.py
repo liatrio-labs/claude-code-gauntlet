@@ -5,7 +5,7 @@ import os
 import sys
 
 import pytest
-from gauntlet.forge import GitHub, PullView, ReviewTarget, parse_pr_url
+from gauntlet.forge import GitHub, PullRefs, PullView, ReviewTarget, parse_pr_url
 
 from bench import run
 from bench.runner import anchors, invoke, mirrors, pinned_gh
@@ -286,7 +286,9 @@ def installed(tmp_path, pinned, monkeypatch):
     return tmp_path / "gh"
 
 
-def test_the_pinned_gh_answers_every_call_the_plugin_makes(installed, pinned):
+def test_the_pinned_gh_answers_every_call_the_plugin_makes(
+    installed, pinned, monkeypatch
+):
     forge, target = GitHub(), ReviewTarget("octo", "widget", 7)
     url = "https://github.com/octo/widget/pull/7"
     assert forge.pull(parse_pr_url("github", url)) == PullView(
@@ -298,10 +300,15 @@ def test_the_pinned_gh_answers_every_call_the_plugin_makes(installed, pinned):
         body="why",
         changes_count=None,
     )
+    # A review names the pull request by its bare number, as invoke.py's GH_REPO allows.
+    monkeypatch.setenv("GH_REPO", "octo/widget")
+    assert forge.pull(7) == forge.pull(parse_pr_url("github", url))
     names, _, _ = forge.file_names(target)
     assert [json.loads(line) for line in names.splitlines()] == ["a.py", "né w.py"]
     assert "+two" in forge.diff(target)[0]
     assert forge.review_entries(target).error is None
+    refs = forge.pull_refs(target)
+    assert refs == PullRefs(pinned["head_sha"], pinned["base_sha"])
     assert not (installed / "refused.log").exists()
 
 

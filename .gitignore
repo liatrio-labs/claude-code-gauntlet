@@ -45,6 +45,11 @@ docs/improvement-backlog.md
 # pre-rename output dir, retained for local files
 /.deep-review/
 bench/workspace/
+# Built on each machine: the source grants no license to redistribute it.
+bench/sets/secprbench/golden_comments/
+bench/sets/secprbench/source/
+bench/sets/secprbench/reviewer_spread.json
+bench/sets/secprbench/shas.json
 bench/.env
 probes/
 

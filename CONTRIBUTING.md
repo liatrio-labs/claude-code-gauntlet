@@ -66,8 +66,9 @@ python -m pytest tests/ -q
 # Bench harness unit tests (stdlib; no API spend)
 python -m pytest bench/tests/ -q
 
-# JS workflow tests (Node 24)
+# JS workflow and runner tests (Node 24)
 node --test workflows/test/*.test.js
+node --test runner/test/*.test.js
 
 # Run the Biome JS lint gate locally (downloads the pinned binary once, verifies its checksum)
 python3 workflows/test/tools/biome_check.py
@@ -135,6 +136,7 @@ claude-code-gauntlet/
 |-- .claude-plugin/           # Plugin and marketplace manifests
 |-- agents/                  # Discovery and support agent contracts
 |-- workflows/               # JS sources, bundler, generated pipeline, Node tests
+|-- runner/                  # Runs the pipeline from a terminal, outside Claude Code
 |-- scripts/                 # Shipped standard-library Python scripts
 |-- tests/                   # Python tests and cross-runtime fixtures
 |-- bench/                   # Golden PRs, judge, ledger, reports
@@ -149,6 +151,10 @@ The review pipeline runs inside Claude Code's workflow runtime, so it carries co
 
 - **Source lives in `workflows/src/*.js`.** Those modules use ESM `import`/`export` for test time only; the shipped
   artifact has no module system at all.
+- **`workflows/host/pipelineHost.js` states what a host must do** and runs the built pipeline in plain Node. A program
+  that runs the pipeline elsewhere imports that file only, and proves its host with
+  `workflows/test/helpers/hostContract.js`. `workflows/test/tools/stored_review.mjs` replays a review Claude Code already
+  ran through any build, with no model calls.
 - **`workflows/pipeline.js` is generated — never hand-edit it.** `node workflows/build.js` strips the
   import/export lines, drops parser-proven inert full-line comments and blank lines, concatenates
   `workflows/src/*.js` into that single dependency-free bundle, and fails when it exceeds the
@@ -171,6 +177,21 @@ node workflows/build.js
 git diff --exit-code workflows/pipeline.js
 ```
 
+### The runner
+
+`runner/` runs the same `workflows/pipeline.js` from a terminal, for tools that have no workflow engine.
+Claude Code does not use it. It is plain Node with no dependencies, it needs macOS or Linux, and it imports
+the pipeline only through `workflows/host/`; the lint gate enforces that.
+
+`stored_review.mjs --out` writes a review Claude Code already ran as a record, and the runner replays the record
+through its own calls, limits and saving, without calling a model. It fails on any changed request, unused answer or different result. Pass `--pipeline`
+to replay through another build. A record holds reviewed code and local paths, so keep it out of the repository:
+
+```bash
+node workflows/test/tools/stored_review.mjs <session>/workflows/wf_<id>.json --out /tmp/record.json
+node runner/cli.js replay /tmp/record.json
+```
+
 ### JS lint
 
 CI and contributors run the same `python3 workflows/test/tools/biome_check.py`; the operational
@@ -180,8 +201,9 @@ To bump, list the new digests with
 and update every entry in `biome-pin.json` together. Never add a package manifest for auto-bumps.
 Formatter is **off**: default `lineWidth: 80` would wrap long `import … from` lines and break
 `build.js`'s single-line import `strip()` regex, failing `tests/test_bundle_fresh.py`.
-`noRestrictedGlobals` applies to `src/` only; `test/**` and `build.js` override it (they
-legitimately use `process` / `console`).
+The gate lints `workflows/` and `runner/`, each with its own `biome.json`.
+`noRestrictedGlobals` applies to `src/` only; `test/**`, `host/**` and `build.js` override it,
+because they run in Node.
 
 Deferred rules (measured 2026-07-30, HEAD `ebf399d`) — hit counts are why they
 stay off so a later re-evaluation need not re-derive them:
@@ -301,6 +323,7 @@ COVERAGE_FILE="$(mktemp -d)/.coverage" python -m pytest bench/tests/ -q \
 
 LCOV="$(mktemp -d)/js-coverage.lcov" && node --test --experimental-test-coverage \
   --test-coverage-include='workflows/src/*.js' \
+  --test-coverage-include='workflows/host/*.js' \
   --test-coverage-include='workflows/build.js' \
   --test-coverage-lines=98.6 \
   --test-coverage-branches=91.8 \
@@ -319,7 +342,7 @@ multi-point JS drop usually means a deleted fixture group or an unloaded
 module (presence check); a sudden multi-point Python drop means broken
 subprocess capture — fix capture, do not lower.
 `workflows/test/tools/record_parity.py` is test infrastructure, outside Python
-scopes. JS measures `workflows/build.js` + loaded `workflows/src/*.js` via the
+scopes. JS measures `workflows/build.js` + loaded `workflows/src/*.js` and `workflows/host/*.js` via the
 include allowlist; `pipeline_entry.js` is exempt from presence only.
 
 ## Testing
@@ -330,6 +353,7 @@ Before submitting a PR, run:
 python -m pytest tests/ -q
 python -m pytest bench/tests/ -q
 node --test workflows/test/*.test.js
+node --test runner/test/*.test.js
 python3 workflows/test/tools/biome_check.py
 node workflows/build.js && git diff --exit-code workflows/pipeline.js
 claude plugin validate .

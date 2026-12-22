@@ -7,7 +7,7 @@ import os
 import re
 import tempfile
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from ipaddress import IPv6Address
 from typing import ClassVar, Literal, Protocol
 from urllib.parse import urlsplit
@@ -24,6 +24,7 @@ class ReviewTarget:
     owner: str
     repo: str
     number: int | str
+    web_origin: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +51,8 @@ class ParsedPrUrl:
 @dataclass(frozen=True, slots=True)
 class PullView:
     """One PR/MR as either forge reports it. A field the response lacks, or holds in
-    the wrong type, is None, and the caller that needs it refuses."""
+    the wrong type, is None, and the caller that needs it refuses. Only GitLab counts
+    changes, and an explicitly empty description is an empty string."""
 
     state: PullState | None
     draft: bool | None
@@ -77,6 +79,12 @@ class JsonFetch:
 class Poster:
     login: str | None
     error: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PullRefs:
+    head: str
+    base: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,10 +300,13 @@ def parse_pr_url(platform: Platform, url: str) -> ParsedPrUrl:
 def parse_pull_ref(platform: Platform, value: str) -> int | ParsedPrUrl:
     """Read a PR/MR number or full URL. Only a URL names its own repository and host."""
     if re.fullmatch(r"[0-9]+", value, re.ASCII):
-        number = int(value) if len(value) <= len(str(JS_MAX_SAFE_INTEGER)) else 0
-        if not 1 <= number <= JS_MAX_SAFE_INTEGER:
+        digits = value.lstrip("0")
+        if not digits:
             raise ValueError("--pr must be positive")
-        return number
+        # Compare lengths first: int() refuses very long text with its own message.
+        if len(digits) > 16 or int(digits) > JS_MAX_SAFE_INTEGER:
+            raise ValueError("--pr is too large")
+        return int(digits)
     return parse_pr_url(platform, value)
 
 
@@ -425,7 +436,10 @@ def _fetch_object(command: Sequence[str]) -> dict[str, object]:
     stdout, stderr, status = proc.output(command, timeout=_FETCH_TIMEOUT_SECONDS)
     if status:
         raise ValueError(stderr.strip() or f"forge exited {status}")
-    payload: object = json.loads(stdout)
+    try:
+        payload: object = json.loads(stdout)
+    except RecursionError:
+        raise ValueError("view response is nested too deeply") from None
     if not isinstance(payload, dict):
         raise ValueError("view response must be an object")
     return payload
@@ -479,11 +493,6 @@ def _git_remotes() -> dict[str, Remote]:
     return remotes
 
 
-def _bare_host(remote: Remote) -> str:
-    """The host as the CLIs name it, which is without a port."""
-    return re.sub(r":[0-9]+$", "", remote.hostname or "")
-
-
 def _require_known_host(platform: Platform, web_origin: str) -> str:
     """Refuse a URL whose host this machine has no reason to send a token to.
 
@@ -501,7 +510,12 @@ def _require_known_host(platform: Platform, web_origin: str) -> str:
         value = os.environ.get(variable, "")
         known.add(urlsplit(value if "//" in value else f"//{value}").hostname or "")
     if host not in known:
-        known.update(_bare_host(remote) for remote in _git_remotes().values())
+        # A remote on the other forge's own site must not receive this forge's token.
+        known.update(
+            remote.hostname or ""
+            for remote in _git_remotes().values()
+            if detect_platform(remote).platform in (None, platform)
+        )
     if host not in known:
         raise ValueError(
             f"{host} is not a host of this checkout's git remotes; "
@@ -534,9 +548,9 @@ def _gh_repository() -> tuple[str, str | None]:
     """
     fallback = "{owner}/{repo}", None
     if os.environ.get("GH_REPO"):
-        # gh api reads OWNER/REPO itself but drops the host from HOST/OWNER/REPO.
         parts = os.environ["GH_REPO"].split("/")
-        return ("/".join(parts[1:]), parts[0]) if len(parts) == 3 else fallback
+        # gh api drops the host from HOST/OWNER/REPO.
+        return "/".join(parts[-2:]), parts[0] if len(parts) == 3 else None
     try:
         remotes = _git_remotes()
         config, _, _ = proc.output(
@@ -680,6 +694,47 @@ class GitHub(_ForgeAdapter):
             ]
         )
 
+    def pull_refs(self, target: ReviewTarget) -> PullRefs | None:
+        stdout, _, status = proc.output(
+            [
+                *self._api_prefix(),
+                f"repos/{target.owner}/{target.repo}/pulls/{target.number}",
+            ]
+        )
+        if status != 0:
+            return None
+        try:
+            pull = json.loads(stdout)
+            head, base = pull["head"]["sha"], pull["base"]["sha"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return None
+        if not (isinstance(head, str) and head and isinstance(base, str) and base):
+            return None
+        return PullRefs(head, base)
+
+    def is_ancestor(self, target: ReviewTarget, sha: str, head: str) -> bool:
+        stdout, _, status = proc.output(
+            [
+                *self._api_prefix(),
+                f"repos/{target.owner}/{target.repo}/compare/{sha}...{head}",
+                "--jq",
+                ".status",
+            ]
+        )
+        return status == 0 and stdout.strip() == "ahead"
+
+    def diff_at(
+        self, target: ReviewTarget, base: str, sha: str
+    ) -> tuple[str, str, int]:
+        return proc.output(
+            [
+                *self._api_prefix(),
+                self._header_flag,
+                "Accept: application/vnd.github.diff",
+                f"repos/{target.owner}/{target.repo}/compare/{base}...{sha}",
+            ]
+        )
+
     def review_entries(self, target: ReviewTarget) -> JsonFetch:
         return _review_entries(
             [
@@ -752,11 +807,12 @@ class GitLab(_ForgeAdapter):
         # unless the checkout has only that one.
         merge_request = str(target.number)
         if self.host and {
-            (_bare_host(remote), remote.path.strip("/"))
+            (remote.hostname, remote.path.strip("/"))
             for remote in _git_remotes().values()
         } != {(self.host, f"{target.owner}/{target.repo}")}:
             merge_request = (
-                f"https://{self.host}/{target.owner}/{target.repo}"
+                f"{target.web_origin or f'https://{self.host}'}"
+                f"/{target.owner}/{target.repo}"
                 f"/-/merge_requests/{target.number}"
             )
         return proc.output([self._tool, "mr", "diff", merge_request])
@@ -773,6 +829,37 @@ class GitLab(_ForgeAdapter):
             ],
             "gitlab notes",
         )
+
+    def diff_at(self, target: ReviewTarget, version: object) -> tuple[str, str, int]:
+        """One MR version's diff, in glab's plain shape."""
+        project = gitlab_project_id(target.owner, target.repo)
+        stdout, stderr, status = proc.output(
+            [
+                *self._api_prefix(),
+                f"projects/{project}/merge_requests/{target.number}/versions/{version}",
+            ]
+        )
+        if status != 0:
+            return "", stderr, status
+        try:
+            files = json.loads(stdout)["diffs"]
+            text = "".join(
+                f"--- {file['old_path']}\n+++ {file['new_path']}\n"
+                + file["diff"].removesuffix("\n")
+                + "\n"
+                for file in files
+                # A line break in a path would read as another file's header.
+                if len(f"{file['old_path']}{file['new_path']}".splitlines()) == 1
+            )
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            RecursionError,
+        ) as exc:
+            return "", f"unreadable MR version: {exc!r}", 1
+        return text, "", 0
 
     def diff_refs(self, target: ReviewTarget) -> JsonFetch:
         project = gitlab_project_id(target.owner, target.repo)
@@ -803,5 +890,5 @@ def make_forge(platform: Platform, host: str | None = None) -> GitHub | GitLab:
     return GitLab(
         host=host,
         name_host=host is not None
-        and {_bare_host(remote) for remote in _git_remotes().values()} != {host},
+        and {remote.hostname for remote in _git_remotes().values()} != {host},
     )

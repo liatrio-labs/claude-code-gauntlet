@@ -52,7 +52,9 @@ def list_pr_files(platform: Platform, view: PullView) -> FileListing:
     paths: list[str] = []
     try:
         parsed = parse_pr_url(platform, view.url or "")
-        target = ReviewTarget(parsed.owner, parsed.repo, parsed.number)
+        target = ReviewTarget(
+            parsed.owner, parsed.repo, parsed.number, parsed.web_origin
+        )
         stdout, stderr, status = make_forge(
             platform, gh_hostname(parsed.web_origin)
         ).file_names(target)
