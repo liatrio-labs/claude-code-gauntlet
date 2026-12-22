@@ -79,7 +79,7 @@ _LAUNCHERS = (
 
 # Claude Code reads these at startup, so one review's edit would steer the next.
 _STEERS_LOGIN = (
-    "(settings[^/]*[.]json|CLAUDE[^/]*[.]md"
+    "([^/]*settings[^/]*[.]json|CLAUDE[^/]*[.]md"
     "|(agents|commands|hooks|rules|output-styles|skills|plugins)(/|$))"
 )
 # All a review may write in the home that later reviews share: a tool may run anything else there.

@@ -26,6 +26,7 @@ import pytest
 from bench.runner import invoke
 from bench.runner.costs import parse_costs
 from bench.runner.invoke import InvokeResult, build_env, invoke_review
+from bench.runner.isolation import IsolationError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -226,6 +227,18 @@ def test_a_half_written_login_file_is_read_again(tmp_path):
     finish.join()
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert set(saved) == {"oauthAccount", "projects"}
+
+
+@pytest.mark.parametrize("name", [".claude.json", ".bench-config.lock"])
+def test_a_link_in_the_shared_login_is_refused(tmp_path, name):
+    private = tmp_path / "private.json"
+    private.write_text('{"mine": 1}', encoding="utf-8")
+    login = tmp_path / "login"
+    login.mkdir()
+    (login / name).symlink_to(private)
+    with pytest.raises(IsolationError):
+        invoke._seed_trust(login, tmp_path / "wt")
+    assert private.read_text(encoding="utf-8") == '{"mine": 1}'
 
 
 def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):

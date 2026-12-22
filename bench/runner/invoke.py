@@ -54,6 +54,7 @@ from bench.runner.costs import parse_costs
 from bench.runner.isolation import (
     AGENT_POINTERS,
     ISOLATION_ENV,
+    IsolationError,
     confine,
     own_objects,
     settle,
@@ -555,7 +556,12 @@ def _update_config(path, change):
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.with_name(".bench-config.lock"), "a", encoding="utf-8") as lock:
+    guard = path.with_name(".bench-config.lock")
+    for shared in (path, guard):
+        # A review writes this folder, and the harness would read or write past its limits.
+        if shared.is_symlink():
+            raise IsolationError(f"{shared} is a link, so its target is unknown.")
+    with open(guard, "a", encoding="utf-8") as lock:
         if fcntl:
             fcntl.flock(lock, fcntl.LOCK_EX)
         data = {}

@@ -116,7 +116,15 @@ def test_a_review_cannot_hand_work_to_a_process_outside(machine, launcher):
 
 @macos
 @pytest.mark.parametrize(
-    "name", ["settings.json", "CLAUDE.md", "skills/a.md", "agents", "Agents"]
+    "name",
+    [
+        "settings.json",
+        "remote-settings.json",
+        "CLAUDE.md",
+        "skills/a.md",
+        "agents",
+        "Agents",
+    ],
 )
 def test_a_review_leaves_nothing_that_steers_the_next(machine, name):
     files, attempt = machine
