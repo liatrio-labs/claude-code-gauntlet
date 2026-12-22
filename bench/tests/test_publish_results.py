@@ -94,7 +94,7 @@ def test_only_a_pooled_release_whose_runs_are_in_its_epoch_publishes():
     with pytest.raises(ValueError, match="only a pooled release"):
         publish_results.render({"label": "v3.1", "legs": ()}, run_ids)
     other_epoch = publish_results.epoch_run_ids(ROWS, "no-such-epoch")
-    with pytest.raises(ValueError, match="missing from epoch e616e84-v1"):
+    with pytest.raises(ValueError, match="missing from epoch 268e69c-v1"):
         publish_results.render(current, other_epoch)
 
 

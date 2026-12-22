@@ -393,20 +393,20 @@ The [committed ledger](experiments.jsonl) records every run below.
 
 <!-- bench:release:begin -->
 The v4.0 result covers the Full test set: 15 PRs with 66 bugs, reviewed three times.
-Session: Sonnet at low effort; judge: `claude-opus-4-5-20251101`; Claude Code 2.1.323.
+Session: Sonnet at low effort; judge: `gpt-6.2-sol`; second judge: `claude-opus-5-5`; Claude Code 2.1.323.
 Each lane pools the four PRs from its custom run at 3911db9e with the other eleven PRs from its subset run at 3bab948e.
 
 - Lane 1: `subset-20261115-230910-3bab948e` + `custom-20261116-034129-3911db9e`
 - Lane 2: `subset-20261115-231648-3bab948e` + `custom-20261116-034135-3911db9e`
 - Lane 3: `subset-20261115-231656-3bab948e` + `custom-20261116-034141-3911db9e`
 
-| Measure | Lane 1 | Lane 2 | Lane 3 | Pooled |
-| --- | --- | --- | --- | --- |
-| Known bugs caught, all 15 PRs (66 bugs) | 80.3% | 78.8% | 77.3% | 78.8% (156/198) |
-| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 80.0% | 80.0% | 80.0% | 80.0% (120/150) |
-| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 71.4% | 76.2% | 71.4% | 73.0% (46/63) |
-| Comments that match a known bug (strict precision), all 15 PRs | 40.2% | 40.0% | 36.7% | 38.9% |
-| Inline comments per PR | 9.3 | 9.1 | 9.5 | 9.3 |
+| Measure | Lane 1 | Lane 2 | Lane 3 | Pooled | Second judge |
+| --- | --- | --- | --- | --- | --- |
+| Known bugs caught, all 15 PRs (66 bugs) | 77.3% | 74.2% | 75.8% | 75.8% (150/198) | 79.3% |
+| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 78.0% | 78.0% | 80.0% | 78.7% (118/150) | 80.7% |
+| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 71.4% | 71.4% | 71.4% | 71.4% (45/63) | 73.0% |
+| Comments that match a known bug (strict precision), all 15 PRs | 39.5% | 37.1% | 36.5% | 37.7% | 39.5% |
+| Inline comments per PR | 9.3 | 9.1 | 9.5 | 9.3 | 9.3 |
 
 Time and cost cover the 45 pooled reviews.
 Wall time, from each attempt's recorded start and end, had a median of 11.8 minutes and ranged from 3.5 to 22.4.
@@ -415,6 +415,10 @@ Cost is Claude Code's own `total_cost_usd` for each review: median $4.97, 10th p
 The other 12 are `auth_mode=api` spend.
 
 Pooled noise is not reported.
+The two judges disagree on 7 of the 198 known-bug checks, and in each one only `claude-opus-5-5` counted a match.
+A check of those 7 against the code supported the match in 2, both on one migration's unquoted SQL.
+It rejected 4, where the comment names a different defect in the same code, and left 1 open to either reading.
+The table keeps each judge's own verdicts.
 Three fixes separate 3bab948e from 3911db9e.
 A review whose returned payload passed about 1,000,000 characters now keeps its artifacts.
 The default 40-finding challenge cap is gone.
