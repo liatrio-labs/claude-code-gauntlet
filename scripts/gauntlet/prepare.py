@@ -462,8 +462,12 @@ def _refuse_links(repo_root: str, chosen: str, output_dir: str | None = None) ->
         linked = linked or os.path.islink(path)
         parent = os.path.dirname(path)
         if parent == path:
-            # The directory is outside the checkout, so its links are the user's own.
-            return
+            # The path is outside the checkout, so its links are the user's own, but
+            # one may lead back in, where a commit can plant links.
+            if output_dir is None or not confined(output_dir, repo_root):
+                return
+            linked = False
+            break
         path = parent
     if not linked and output_dir is not None:
         linked = (

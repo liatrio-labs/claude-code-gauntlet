@@ -497,6 +497,27 @@ def test_a_commit_cannot_redirect_the_output(
     assert (outside / "victim").read_text(encoding="utf-8") == "kept"
 
 
+def test_a_users_link_back_into_the_checkout_does_not_hide_a_planted_one(
+    pull, prepare, tmp_path, monkeypatch, symlink_or_skip
+):
+    git(pull.tree, "config", "core.symlinks", "true")
+    (pull.tree / "review-output").mkdir()
+    victim = tmp_path / "victim"
+    victim.write_text("kept", encoding="utf-8")
+    planted = pull.tree / "review-output" / "code-gauntlet-diff-any.patch"
+    planted.symlink_to(victim)
+    git(pull.tree, "add", "-f", "review-output")
+    git(pull.tree, "commit", "-qm", "planted")
+    git(pull.tree, "switch", "-q", "main")
+    (tmp_path / "alias").symlink_to(pull.tree, target_is_directory=True)
+    monkeypatch.setenv(
+        "CODE_GAUNTLET_OUTPUT_DIR", str(tmp_path / "alias" / "review-output")
+    )
+    receipt = prepare("collect", "--target", "branch", stdin=b"topic\nmain\n", code=1)
+    assert "symbolic link" in receipt["error"]
+    assert victim.read_text(encoding="utf-8") == "kept"
+
+
 def test_a_planted_link_is_refused_before_its_target_is_created(
     pull, prepare, tmp_path, symlink_or_skip
 ):
