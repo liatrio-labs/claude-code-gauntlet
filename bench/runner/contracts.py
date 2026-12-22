@@ -179,8 +179,12 @@ def _slug(part):
 
 
 def is_pinned(pr):
-    """Whether ``pr`` is reviewed at a commit its author has since pushed past."""
-    return pr.get("checkout") == "commit"
+    """Whether ``pr`` is reviewed at a fixed commit and not at its head on GitHub.
+
+    ``commit`` is one GitHub serves. ``built`` is one a bug set's builder put in its own
+    mirror, which can be a change GitHub never had.
+    """
+    return pr.get("checkout") in ("commit", "built")
 
 
 def pr_dir_name(pr):

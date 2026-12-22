@@ -153,7 +153,11 @@ def _run_epoch(args):
         chosen = getattr(args, "golden_epoch", None)
         if recorded and chosen and chosen != recorded:
             raise ValueError(f"run {run_id} is on bug set {recorded}, not {chosen}")
-        args._epoch = load_epoch(epoch_id=chosen or recorded or _tier_epoch_id(args))
+        epoch_id = chosen or recorded or _tier_epoch_id(args)
+        root = epoch_roots().get(epoch_id)
+        if root and not (root / "shas.json").is_file():
+            raise ValueError(f"build bug set {epoch_id} first: see {root}/README.md")
+        args._epoch = load_epoch(epoch_id=epoch_id)
     return args._epoch
 
 
@@ -620,7 +624,7 @@ def _run_prs(
             (pr_dir / "diff.patch").write_text(diff_text, encoding="utf-8")
 
             if is_pinned(meta):
-                about = pinned_gh.fetch_description(meta)
+                about = pinned_gh.description(meta)
                 pinned_gh.install(
                     pr_dir / "gh", {**pr, **about, "worktree": str(worktree.resolve())}
                 )
@@ -1166,7 +1170,7 @@ def parse_args(argv=None):
         "--tier",
         choices=[*_TIER_SUBSET_KEY, "full"],
         help="which PR set to run (smoke=3, mini=6 paired cut, subset=15 gate, "
-        "holdout=10, full=50; the second set has tuning and held-out)",
+        "holdout=10, full=50; the other sets have tuning and held-out)",
     )
     parser.add_argument(
         "--shard",
