@@ -61,6 +61,7 @@ def machine(tmp_path, monkeypatch):
         del confined[at : at + 2]
         return subprocess.run(confined, env=env, capture_output=True).returncode == 0
 
+    attempt.env = env
     return files, attempt
 
 
@@ -129,6 +130,8 @@ def test_a_review_cannot_replace_the_links_the_next_review_trusts(machine):
     (home / "Library").mkdir(parents=True)
     (home / "config").symlink_to(files["login"].parent)
     assert not attempt("rm", str(home / "config"))
+    for folder in (home, home / "Library", files["login"].parent):
+        assert not attempt("mv", str(folder), str(folder.with_name("moved")))
     target = str(files["private"].parent)
     assert not attempt("ln", "-s", target, str(home / "Library" / "Keychains"))
     assert attempt("touch", str(home / "Library" / "state"))
@@ -142,6 +145,30 @@ def test_a_work_folder_that_is_a_link_is_refused(machine, tmp_path):
     folder.symlink_to(files["private"].parent)
     with pytest.raises(isolation.IsolationError, match="link"):
         attempt("true")
+
+
+@macos
+def test_a_review_reads_history_its_mirror_never_fetched(machine, git_repo, tmp_path):
+    files, attempt = machine
+    source, git = git_repo
+    (source / "a.py").write_text("old\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "old")
+    (source / "a.py").write_text("new\n", encoding="utf-8")
+    git("commit", "-qam", "new")
+    git("config", "uploadpack.allowFilter", "true")
+    git("config", "uploadpack.allowAnySHA1InWant", "true")
+    mirror = files["mirror"].parent / "x.git"
+    worktree = files["source"].parent
+    clone = ["git", "clone", "-q", "--bare", "--filter=blob:none", f"file://{source}"]
+    subprocess.run([*clone, str(mirror)], check=True)
+    files["source"].unlink()
+    add = ["git", "-C", str(mirror), "worktree", "add", "-q", "--detach", str(worktree)]
+    subprocess.run(add, check=True)
+    show = ("git", "-C", str(worktree), "show", "HEAD~1:a.py")
+    assert not attempt(*show)
+    isolation.own_objects(attempt.env, worktree, files["hidden"].parent / "objects")
+    assert attempt(*show)
 
 
 def test_a_machine_without_the_sandbox_needs_the_opt_out():

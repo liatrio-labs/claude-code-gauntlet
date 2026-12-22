@@ -51,7 +51,7 @@ from bench.runner.contracts import (
     pr_dir_name,
 )
 from bench.runner.costs import parse_costs
-from bench.runner.isolation import ISOLATION_ENV, confine
+from bench.runner.isolation import ISOLATION_ENV, confine, own_objects
 from bench.runner.judges import scoring_only_keys
 from bench.runner.ledger import API_AUTH_MODE, AUTH_MODES, SUBSCRIPTION_AUTH_MODE
 
@@ -1615,6 +1615,7 @@ def invoke_review(
         cmd += ["--model", child_model]
     if child_effort is not None:
         cmd += ["--effort", child_effort]
+    own_objects(env, worktree, pr_dir / "objects")
     cmd = confine(
         cmd,
         env,

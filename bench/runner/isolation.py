@@ -9,6 +9,7 @@ hostile build script. It is not a boundary for code written to attack this harne
 
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ __all__ = [
     "IsolationError",
     "confine",
     "isolation_mode",
+    "own_objects",
 ]
 
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -49,7 +51,7 @@ _PROFILE = """(version 1)
 (allow file-read-data (subpath (param "HARNESS")) {mirrors})
 (allow file-read-data file-write* {writable})
 (deny file-read-data file-write* {hidden})
-(deny file-write-unlink {roots} (literal (param "CONFIG_LINK")))
+(deny file-write-unlink {roots} {kept} (literal (param "CONFIG_LINK")))
 (deny file-write* (literal (param "KEYCHAIN_LINK")))
 (deny network-outbound (subpath (param "OPERATOR")) {sockets})
 (deny appleevent-send)
@@ -90,6 +92,26 @@ def _deny_mcp(cmd):
     return [cmd[0], "--disallowedTools", _MCP_TOOLS, *cmd[1:]]
 
 
+def own_objects(env, worktree, folder):
+    """Point the review's git at an object folder of its own.
+
+    The mirrors leave file contents out until git asks for them, and a read-only mirror cannot
+    keep what an old revision needs. New objects go to ``folder`` and the mirror stays a source.
+    """
+    found = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-path", "objects"],
+        cwd=worktree,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if found.returncode:
+        return
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    env["GIT_OBJECT_DIRECTORY"] = str(Path(folder).resolve())
+    env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = found.stdout.strip()
+
+
 def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     """The command that runs ``cmd`` with no MCP tool and no file outside this review.
 
@@ -103,6 +125,7 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     if isolation_mode(os.environ) == "open":
         return cmd
     operator = Path.home().resolve()
+    home = Path(env["HOME"]).resolve()
     plugin = Path(plugin).resolve()
     binary = Path(shutil.which(cmd[0], path=env.get("PATH")) or cmd[0])
     readable = [binary.parent, binary.resolve().parent, plugin]
@@ -128,8 +151,8 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
         # Other sessions keep scratch files here; the review gets its own through the env.
         "TMP": Path(f"/private/tmp/claude-{os.getuid()}"),
         # The next review's grants follow these two links, so no review may replace them.
-        "CONFIG_LINK": Path(env["HOME"]).resolve() / "config",
-        "KEYCHAIN_LINK": Path(env["HOME"]).resolve() / "Library" / "Keychains",
+        "CONFIG_LINK": home / "config",
+        "KEYCHAIN_LINK": home / "Library" / "Keychains",
     }
 
     def rules(prefix, paths):
@@ -145,6 +168,9 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
         hidden=rules("H", [*hidden, plugin / ".env"]),
         # A renamed folder would leave these path rules behind.
         roots=rules("D", roots).replace("(subpath", "(literal"),
+        kept=rules("K", [home, home / "Library", env["CLAUDE_CONFIG_DIR"]]).replace(
+            "(subpath", "(literal"
+        ),
         sockets=_SOCKETS,
         launchers=" ".join(f'(literal "{path}")' for path in _LAUNCHERS),
     )
