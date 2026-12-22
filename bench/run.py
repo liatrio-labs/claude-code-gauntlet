@@ -596,7 +596,7 @@ def _run_prs(
             (pr_dir / "diff.patch").write_text(diff_text, encoding="utf-8")
 
             if is_pinned(meta):
-                about = pinned_gh.fetch_description(meta)
+                about = pinned_gh.description(meta)
                 pinned_gh.install(
                     pr_dir / "gh", {**pr, **about, "worktree": str(worktree.resolve())}
                 )
@@ -1130,7 +1130,7 @@ def parse_args(argv=None):
         "--tier",
         choices=[*_TIER_SUBSET_KEY, "full"],
         help="which PR set to run (smoke=3, mini=6 paired cut, subset=15 gate, "
-        "holdout=10, full=50; the second set has tuning and held-out)",
+        "holdout=10, full=50; the other sets have tuning and held-out)",
     )
     parser.add_argument(
         "--limit",

@@ -45,6 +45,7 @@ HEADER = (
     "Known bugs found",
     *(f"In its first {n} comments" for n in COMMENT_LIMITS),
     "Comments per PR",
+    "Comments per PR without a known bug",
     "Failed reviews",
     "Correct comments",
     "Incorrect comments",
@@ -75,6 +76,8 @@ def _cost(packet: ScorePacket, prs: int) -> str:
 def row(packet: ScorePacket, epoch: GoldenEpoch, grader: str) -> tuple[str, ...]:
     manifest = read_json(packet.root / "run-provenance.json")
     prs = len(packet.manifest.requested_pr_urls)
+    clean = set(packet.manifest.requested_pr_urls) - {b.pr_url for b in epoch.bugs}
+    on_clean = sum(c.pr_url in clean for c in packet.candidates)
     total = len(packet.candidates)
     profile = epoch.primary_profile
     grades = store.grade_counts(packet, grader)
@@ -95,6 +98,7 @@ def row(packet: ScorePacket, epoch: GoldenEpoch, grader: str) -> tuple[str, ...]
             for limit in COMMENT_LIMITS
         ),
         f"{total / prs:.1f}",
+        f"{on_clean / len(clean):.1f}" if clean else "none",
         str(len(failed_reviews(packet))),
         _share(grades["correct_valuable"] + grades["correct_minor"], total)
         if grades

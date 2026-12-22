@@ -48,7 +48,7 @@ from bench.grader.grade import (  # noqa: E402
     grader_id,
 )
 from bench.runner import mirrors  # noqa: E402
-from bench.runner.contracts import _load_dotenv_key  # noqa: E402
+from bench.runner.contracts import _load_dotenv_key, is_pinned  # noqa: E402
 from bench.runner.epochs import from_context, load_epoch, read_json  # noqa: E402
 from bench.runner.judges import JUDGES, Route, key_names, route_for  # noqa: E402
 from bench.runner.observations import ScorePacket  # noqa: E402
@@ -185,7 +185,8 @@ def _git_output(cwd: Path, *args: str) -> str:
 def _reviewed(meta: dict) -> Callable[[Path], tuple[Path, Change]]:
     # The review is done, so it is graded at its own commit even when the pull request has
     # moved since.
-    meta = {**meta, "checkout": "commit"}
+    if not is_pinned(meta):
+        meta = {**meta, "checkout": "commit"}
 
     def checkout(tree: Path) -> tuple[Path, Change]:
         mirror = mirrors.checkout(meta, WORKSPACE / "mirrors", tree)

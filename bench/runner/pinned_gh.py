@@ -130,6 +130,12 @@ def fetch_description(pr: dict) -> dict[str, str]:
     return _as_reviewed(found["pullRequest"], found["object"]["committedDate"])
 
 
+def description(pr: dict) -> dict[str, str]:
+    """The recorded title and description, or GitHub's when the set records none."""
+    recorded: dict[str, str] | None = pr.get("description")
+    return recorded or fetch_description(pr)
+
+
 def _git_diff(pull: Pull, *options: str) -> str:
     return subprocess.run(
         ["git", "diff", *options, f"{pull['base_sha']}...{pull['head_sha']}"],
