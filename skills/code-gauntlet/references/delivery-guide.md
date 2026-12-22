@@ -133,11 +133,11 @@ wrapper arguments above, but unstamped findings post no comments.
 **Fields:**
 
 The poster prepares text and applies host-specific containment in code. Pass the original fields
-unchanged. See [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.3.0/docs/delivery-rendering.md#outbound-text-preparation)
+unchanged. See [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.3.1/docs/delivery-rendering.md#outbound-text-preparation)
 when maintaining escaping or host rendering.
 
 - `review_summary` carries prepared counts, ordered `{lead_id, bullet}` records, and remainder data. The poster checks containment, then filters by id. Unsafe or invalid summaries omit the index with a recorded gap; inline comments still post.
-- `review_body`: the public PR summary text: counts, selected findings index, and any remainder. The change summary stays in Change Context. Code applies UTF-8 body budgets and preserves the footer; see [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.3.0/docs/delivery-rendering.md#posted-body-budgets).
+- `review_body`: the public PR summary text: counts, selected findings index, and any remainder. The change summary stays in Change Context. Code applies UTF-8 body budgets and preserves the footer; see [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.3.1/docs/delivery-rendering.md#posted-body-budgets).
 - `findings` — selected findings
   - `file` — relative path in repository
   - `line` — line number in diff (new version)
@@ -155,7 +155,7 @@ when maintaining escaping or host rendering.
 - `pr_number` — GitHub PR number or GitLab MR IID
 - `platform` — optional; "github" or "gitlab". If omitted, the poster recognizes validated `github.com`/`gitlab.com` hosts and their dot subdomains from git remote. Other hosts must set `platform` explicitly.
 - `web_origin` — optional; the PR forge's http(s) origin (scheme, host and optional port, no path). On GitHub it selects the `gh` host; when omitted, `gh` uses its default host.
-- `sha` — optional; the full commit the review actually ran against. `post_review.py` stamps this into the prior-review marker, falling back to `git rev-parse HEAD` when absent. Always set it (the workflow's `prIdentity` wrapper already carries it) — if HEAD moved between the review and the post, the fallback records a commit no review examined, and the next run's incremental diff is scoped against it.
+- `sha` — optional; the full commit the review actually ran against. `post_review.py` stamps this into the prior-review marker and attaches inline comments to this commit, even when the PR/MR head has moved since. If the commit cannot be matched to the PR/MR, because a force push removed it or the head could not be read, every finding goes in the review body. The marker falls back to `git rev-parse HEAD` when `sha` is absent, and comments are then not tied to a commit. Always set it (the workflow's `prIdentity` wrapper already carries it) — if HEAD moved between the review and the post, the fallback records a commit no review examined, and the next run's incremental diff is scoped against it.
 
 A wrong type on the fields below is refused before any forge access; other fields are not type-checked.
 `owner`/`repo`: strings; `pr_number`: non-bool integer or string; `platform`: string or null; `web_origin`: string when present.

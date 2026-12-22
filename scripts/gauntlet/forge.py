@@ -65,6 +65,12 @@ class Poster:
 
 
 @dataclass(frozen=True, slots=True)
+class PullRefs:
+    head: str
+    base: str
+
+
+@dataclass(frozen=True, slots=True)
 class PostRequest:
     platform: Platform
     endpoint: str
@@ -528,6 +534,47 @@ class GitHub(_ForgeAdapter):
             ]
         )
 
+    def pull_refs(self, target: ReviewTarget) -> PullRefs | None:
+        stdout, _, status = proc.output(
+            [
+                *self._api_prefix(),
+                f"repos/{target.owner}/{target.repo}/pulls/{target.number}",
+            ]
+        )
+        if status != 0:
+            return None
+        try:
+            pull = json.loads(stdout)
+            head, base = pull["head"]["sha"], pull["base"]["sha"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return None
+        if not (isinstance(head, str) and head and isinstance(base, str) and base):
+            return None
+        return PullRefs(head, base)
+
+    def is_ancestor(self, target: ReviewTarget, sha: str, head: str) -> bool:
+        stdout, _, status = proc.output(
+            [
+                *self._api_prefix(),
+                f"repos/{target.owner}/{target.repo}/compare/{sha}...{head}",
+                "--jq",
+                ".status",
+            ]
+        )
+        return status == 0 and stdout.strip() == "ahead"
+
+    def diff_at(
+        self, target: ReviewTarget, base: str, sha: str
+    ) -> tuple[str, str, int]:
+        return proc.output(
+            [
+                *self._api_prefix(),
+                self._header_flag,
+                "Accept: application/vnd.github.diff",
+                f"repos/{target.owner}/{target.repo}/compare/{base}...{sha}",
+            ]
+        )
+
     def review_entries(self, target: ReviewTarget) -> JsonFetch:
         return _review_entries(
             [
@@ -583,6 +630,38 @@ class GitLab(_ForgeAdapter):
             ],
             "gitlab notes",
         )
+
+    def diff_at(self, target: ReviewTarget, version: object) -> tuple[str, str, int]:
+        """One MR version's diff, in glab's plain shape."""
+        project = gitlab_project_id(target.owner, target.repo)
+        stdout, stderr, status = proc.output(
+            [
+                self._tool,
+                "api",
+                f"projects/{project}/merge_requests/{target.number}/versions/{version}",
+            ]
+        )
+        if status != 0:
+            return "", stderr, status
+        try:
+            files = json.loads(stdout)["diffs"]
+            text = "".join(
+                f"--- {file['old_path']}\n+++ {file['new_path']}\n"
+                + file["diff"].removesuffix("\n")
+                + "\n"
+                for file in files
+                # A line break in a path would read as another file's header.
+                if len(f"{file['old_path']}{file['new_path']}".splitlines()) == 1
+            )
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            RecursionError,
+        ) as exc:
+            return "", f"unreadable MR version: {exc!r}", 1
+        return text, "", 0
 
     def diff_refs(self, target: ReviewTarget) -> JsonFetch:
         project = gitlab_project_id(target.owner, target.repo)

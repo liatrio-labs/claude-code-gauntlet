@@ -19,7 +19,7 @@ from gauntlet.markdown import (
 )
 from gauntlet.marker import FINDING_MARKER_TOKEN, MARKER_TOKENS
 from gauntlet.registry import JS_TRIM_CHARS as JS_TRIM_CHARS
-from gauntlet.registry import REPORT_FOLD_LIMITS
+from gauntlet.registry import REPORT_FOLD_LIMITS, SECRET_PATTERNS
 
 
 def normalize_report_severity(raw: object, labels: Mapping[str, object]) -> str:
@@ -44,8 +44,7 @@ def _rendered_text(value: str) -> str | None:
 _RULE_TEXT_CAP = 500
 _TRUNCATION_MARKER = "…[truncated]"
 
-_GH_TOKEN_RE = re.compile(r"(?:ghp_|gho_|ghs_|ghr_|ghu_|github_pat_)[A-Za-z0-9_]{20,}")
-_GL_TOKEN_RE = re.compile(r"(?:glpat-|glrt-)[A-Za-z0-9_\-]{20,}")
+_SECRET_RE = re.compile("|".join(SECRET_PATTERNS))
 
 _BACKTICK_RUN_RE = re.compile(r"`{3,}")
 _EntityName = Literal[
@@ -770,10 +769,8 @@ def prepare_summary_title(text: object) -> str:
 
 
 def redact_secrets(text: str) -> str:
-    """Only prefixed credentials with at least 20 body characters are redacted."""
-    text = _GH_TOKEN_RE.sub("[REDACTED]", text)
-    text = _GL_TOKEN_RE.sub("[REDACTED]", text)
-    return text
+    """Only self-identifying credential shapes are redacted."""
+    return _SECRET_RE.sub("[REDACTED]", text)
 
 
 def _cap_rule_text(text: str, limit: int = _RULE_TEXT_CAP) -> str:
