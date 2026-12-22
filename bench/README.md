@@ -17,23 +17,25 @@ subagent transcripts + orchestrator session) into a stage/critical-path/cost pro
 
 ## Golden epochs and immutable scores
 
-The active epoch is `e616e84-v1`: 173 bugs over the fixed 50 PRs, with core
+The active epoch is `268e69c-v1`: 173 bugs over the fixed 50 PRs, with core
 primary (158 full / 66 gate). All (173 / 73) and strict (139 / 58) are also
-reported. `dfc6cb4-v1` survives in git history; its recorded scores retain
-their original epoch and are never compared with active scores.
+reported. `dfc6cb4-v1` and `e616e84-v1` survive in git history; their recorded scores
+retain their original epoch and are never compared with active scores.
 New baseline, variability and diagnostic noise measurements are pending.
 Recorded measurement status is in [MEASUREMENT.md](MEASUREMENT.md).
 
 ```bash
-python3 bench/run.py --score-only RUN_ID --golden-epoch e616e84-v1
+python3 bench/run.py --score-only RUN_ID --golden-epoch 268e69c-v1
+python3 bench/run.py --score-only RUN_ID --judge claude-opus-5-5  # the cross-check
+python3 bench/release_scores.py                                  # pool a release
 ```
 
 Scoring writes a fresh UUID packet at `scores/<epoch-id>/<score-id>/`, retaining
 raw candidates, dedup groups, evaluations, exact adjudication contexts, per-bug
 observations and provenance. Profile summaries and ledger projections are derived
 when read. A complete marker protects the evaluated artifact bytes. Failed transactions remain under `.pending-*` and cannot be read as scores.
-Existing packets and legacy `scores.json` are preserved. New scores use packet paths. `latest-score.json` is a convenience pointer, never an official
-comparison selector. Explicit `(run_id, epoch_id, score_id)` identities survive
+Existing packets and legacy `scores.json` are preserved. New scores use packet paths. `latest-score.json` is a convenience pointer to the latest
+headline-judge score, never an official comparison selector. Explicit `(run_id, epoch_id, score_id)` identities survive
 rescoring. `bench.runner.ledger.replay_packet` recovers a completed packet after
 a failed ledger append without judging again.
 
@@ -50,6 +52,7 @@ git clone https://github.com/liatrio-labs/claude-code-gauntlet.git
 cd claude-code-gauntlet
 cp bench/.env.example bench/.env
 # edit bench/.env and set ANTHROPIC_API_KEY=sk-ant-...
+# scoring also needs AI_GATEWAY_API_KEY=..., or OPENAI_API_KEY=sk-... for the headline judge
 python3 bench/run.py --tier smoke
 ```
 
@@ -118,7 +121,7 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full [--runs N] [--fidelit
                       [--check RUN_ID] [--prs URL[,URL...]|mini|dev-slice|dev-pool]
                       [--contamination PATH] [--rule PATH] [--unseal-holdout RECEIPT]
                       [--child-auth api|subscription]
-                      [--golden-epoch EPOCH_ID] [--attribution] [--surface-views]
+                      [--golden-epoch EPOCH_ID] [--judge MODEL] [--attribution] [--surface-views]
                       [--tool deep-review-v2|deep-review-v3] [--child-model MODEL_ID] [--child-effort LEVEL]
                       [--measurement-window PATH --arm ARM --run-index N]
                       [--reset-confirmed-at ISO_TIMESTAMP]
@@ -147,7 +150,8 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full [--runs N] [--fidelit
 | `--timeout-mins` | int | `45` | Per-PR watchdog: a PR whose invocation exceeds this is killed (whole process group) and marked `timeout`. Attempt validity separately records whether it is retryable or a confirmed operational failure. No auto-retry — use `--retry-failed`. Default calibrated from the smoke shakedown, where full-skill per-PR reviews ran 16–22 minutes. |
 | `--anchor` | `naive` | — | Instead of the code-gauntlet skill, run a bare single-pass same-model review (no plugin, pinned turn budget) through the same adapter, for comparison. The naive prompt requires the model to end its reply with a fenced ```` ```json ```` block containing a `comments` list; a reply where that block can't be parsed is marked `failed` with reason `naive_output_unparseable` (retryable via `--retry-failed`). |
 | `--child-auth` | `api` \| `subscription` | `api` | Which credential the **review children** spend: the metered `bench/.env` key or subscription capacity via `CLAUDE_CODE_OAUTH_TOKEN`. Recorded in `run.json` and as the ledger row's `auth_mode`. A `--resume`/`--retry-failed` run keeps the mode it started with; passing a flag that contradicts it is refused (exit 2) rather than mixing credentials within one run. Scoring is unaffected and stays API-keyed. See [Child auth modes](#child-auth-modes). |
-| `--score-only` | `RUN_ID` | - | Score captured payloads on the active epoch without invoking review children. Each execution writes a fresh immutable packet and appends its ledger projection. |
+| `--score-only` | `RUN_ID` | - | Score captured payloads on the active epoch without invoking review children. Each execution writes a fresh immutable packet and appends its ledger projection. A review the latest score recorded as failed stays failed. |
+| `--judge` | `MODEL` | headline judge | With `--score-only`, the epoch judge that scores. The other one is the cross-check. |
 | `--golden-epoch` | `EPOCH_ID` | active epoch | Select the epoch for `--score-only`. Only the active epoch is runnable. |
 | `--attribution` | flag | off | With `--score-only`, also judge eliminated discovery claims and record stage losses. Missing traces leave attribution unavailable. |
 | `--surface-views` | flag | off | With `--score-only`, opt into a full paid re-score of inline and body issue candidates, including dedup, judging and adjudication. |
@@ -186,7 +190,7 @@ lands in exactly one of three buckets:
 
 `precision_strict = tp / (tp + fp)` and `golden_recall = tp / (tp + fn)`,
 both from the judge's aggregate counts (not a per-review average). The
-judge and adjudicator are the same pinned, dated snapshot at temperature 0
+judge and adjudicator are the same pinned model
 (see [Keys and the judge](#keys-and-the-judge)), applied identically to
 every run, including the naive anchor — scoring is blind to which tool
 produced a candidate.
@@ -224,7 +228,7 @@ how the candidates were produced and how the row is labeled.
 
 - `bench/workspace/runs/{run_id}/scores/{epoch-id}/{score-id}/` - immutable
   evidence packet with `scores.json`, raw scorer outputs, adjudications and contexts.
-- `bench/workspace/runs/{run_id}/latest-score.json` - pointer to the latest completed score.
+- `bench/workspace/runs/{run_id}/latest-score.json` - pointer to the latest completed score by the headline judge.
 - `bench/experiments.jsonl` - the append-only ledger; one row per score execution
   (`golden_recall`, `valid_extra_rate`, `noise_rate`, `precision_strict`,
   `f1_strict`, `cost_usd`, `tokens_total`, `judge_pin`, `scorer_sha`, …).
@@ -234,22 +238,24 @@ how the candidates were produced and how the row is labeled.
 - `bench/.env` needs `ANTHROPIC_API_KEY` at minimum — the runner refuses to
   start without it (unless `--child-auth subscription` is in play; see
   [Child auth modes](#child-auth-modes)).
-- `BENCH_JUDGE_API_KEY` is optional: scoring (judge + adjudicator) uses it
-  if set, otherwise falls back to `ANTHROPIC_API_KEY`. One key is enough to
-  run everything end to end.
-- The judge/adjudicator model is pinned in `bench/golden/epoch.json` as
-  `judge_pin`/`adjudicator_pin`: currently **`claude-opus-4-5-20251101`**
-  (a dated snapshot, temperature 0). The spec originally targeted a dated
-  Opus 4.8 snapshot, but that combination turned out to be unobtainable: no
-  dated Opus 4.8 model id exists, and the Opus 4.7/4.8/Sonnet-5/Fable-5
-  family rejects the `temperature` parameter outright, while the vendored
-  scorer and the frozen adjudicator both hardcode `temperature=0`.
-  `claude-opus-4-5-20251101` is dated, accepts `temperature=0`, is the same
-  model the upstream benchmark's published results were judged with, and
-  was validated end to end via a spot-check reproduction. Scoring requires
-  valid epoch pins and refuses a `MARTIAN_MODEL` env var that disagrees
-  with the judge pin — it never silently drifts to a different model.
-- The vendored scorer talks to Anthropic's OpenAI-compatible endpoint and
+- Scoring needs a key that reaches the judge. `AI_GATEWAY_API_KEY`, a Vercel AI Gateway
+  key, reaches both judges and is used first. Otherwise `gpt-6.2-sol` uses
+  `OPENAI_API_KEY`, and `claude-opus-5-5` uses `BENCH_JUDGE_API_KEY` or `ANTHROPIC_API_KEY`.
+- Through the gateway, only the model's own maker may answer, and each request names the
+  reasoning effort `medium`, the default in both makers' documentation. The gateway's own
+  cost for a test call to each judge matched the prices in `bench/runner/judges.py`.
+- `bench/golden/epoch.json` pins both judges. `judge_pin` is the headline judge,
+  **`gpt-6.2-sol`**, whose scores are the published ones. `cross_check_pin` is
+  **`claude-opus-5-5`**, which scores the same reviews when `--judge` names it.
+  The bugs only one of them matched are listed by
+  `python3 bench/release_scores.py --disagreements`.
+- Every score records its judge, and a comparison refuses scores from different judges.
+  Scoring also refuses a `MARTIAN_MODEL` env var that disagrees with the selected judge.
+- Both pins are undated model names, so a pin does not freeze the model.
+  Each score's usage receipts record the model id the provider answered with.
+- `bench/runner/judges.py` holds each judge's endpoints, key names and prices. A pin
+  without an entry there is refused before anything is sent.
+- The vendored scorer talks to the judge's OpenAI-compatible endpoint and
   runs under `uv run` from `bench/vendor/code-review-benchmark/`; it is
   never imported by the stdlib runner.
 
@@ -309,15 +315,15 @@ is touched.
 ### Scoring stays API-keyed
 
 Subscription capacity covers only the child review sessions. The judge and
-adjudicator run through the vendored scorer against Anthropic's API and still
-need `BENCH_JUDGE_API_KEY` or `ANTHROPIC_API_KEY`. Subscription mode drops the
+adjudicator run through the vendored scorer against the judge's API and need
+[that judge's key](#keys-and-the-judge). Subscription mode drops the
 `ANTHROPIC_API_KEY` **prereq** (the run genuinely does not need it), so a
 key-less machine can run a review pass and the mechanical
 [`--check`](#cli-reference) gate, which never invokes the judge; `--score-only`
 on such a run fails loud at score time with a missing-judge-key error. Because
 that failure lands hours after the spend, the runner prints a one-line `NOTE:` at
-startup when a subscription run can see no judge key at all — a warning, not a
-prerequisite.
+startup when a run in either mode can see no key for the headline judge, a warning
+and not a prerequisite.
 
 ### Cost honesty
 
@@ -388,20 +394,20 @@ The [committed ledger](experiments.jsonl) records every run below.
 
 <!-- bench:release:begin -->
 The v4.0 result covers the Full test set: 15 PRs with 66 bugs, reviewed three times.
-Session: Sonnet at low effort; judge: `claude-opus-4-5-20251101`; Claude Code 2.1.323.
+Session: Sonnet at low effort; judge: `gpt-6.2-sol`; second judge: `claude-opus-5-5`; Claude Code 2.1.323.
 Each lane pools the four PRs from its custom run at 3911db9e with the other eleven PRs from its subset run at 3bab948e.
 
 - Lane 1: `subset-20261115-230910-3bab948e` + `custom-20261116-034129-3911db9e`
 - Lane 2: `subset-20261115-231648-3bab948e` + `custom-20261116-034135-3911db9e`
 - Lane 3: `subset-20261115-231656-3bab948e` + `custom-20261116-034141-3911db9e`
 
-| Measure | Lane 1 | Lane 2 | Lane 3 | Pooled |
-| --- | --- | --- | --- | --- |
-| Known bugs caught, all 15 PRs (66 bugs) | 80.3% | 78.8% | 77.3% | 78.8% (156/198) |
-| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 80.0% | 80.0% | 80.0% | 80.0% (120/150) |
-| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 71.4% | 76.2% | 71.4% | 73.0% (46/63) |
-| Comments that match a known bug (strict precision), all 15 PRs | 40.2% | 40.0% | 36.7% | 38.9% |
-| Inline comments per PR | 9.3 | 9.1 | 9.5 | 9.3 |
+| Measure | Lane 1 | Lane 2 | Lane 3 | Pooled | Second judge |
+| --- | --- | --- | --- | --- | --- |
+| Known bugs caught, all 15 PRs (66 bugs) | 77.3% | 74.2% | 75.8% | 75.8% (150/198) | 79.3% |
+| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 78.0% | 78.0% | 80.0% | 78.7% (118/150) | 80.7% |
+| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 71.4% | 71.4% | 71.4% | 71.4% (45/63) | 73.0% |
+| Comments that match a known bug (strict precision), all 15 PRs | 39.5% | 37.1% | 36.5% | 37.7% | 39.5% |
+| Inline comments per PR | 9.3 | 9.1 | 9.5 | 9.3 | 9.3 |
 
 Time and cost cover the 45 pooled reviews.
 Wall time, from each attempt's recorded start and end, had a median of 11.8 minutes and ranged from 3.5 to 22.4.
@@ -410,6 +416,10 @@ Cost is Claude Code's own `total_cost_usd` for each review: median $4.97, 10th p
 The other 12 are `auth_mode=api` spend.
 
 Pooled noise is not reported.
+The two judges disagree on 7 of the 198 known-bug checks, and in each one only `claude-opus-5-5` counted a match.
+A check of those 7 against the code supported the match in 2, both on one migration's unquoted SQL.
+It rejected 4, where the comment names a different defect in the same code, and left 1 open to either reading.
+The table keeps each judge's own verdicts.
 Three fixes separate 3bab948e from 3911db9e.
 A review whose returned payload passed about 1,000,000 characters now keeps its artifacts.
 The default 40-finding challenge cap is gone.
@@ -467,7 +477,8 @@ python bench/replay_comments.py RUN --reviewers bug-detector,security-reviewer \
 ```
 
 - `--bar JSON` uses the checkout's `earnsInline` function. Each row is an alternative,
-  with an optional minimum agent count and list of allowed consequences.
+  with an optional minimum agent count and list of allowed consequences. A bar the
+  pipeline would refuse is refused here.
 - `--reviewers a,b,c` restricts issue members to these agents, including their agreement.
   A reviewer with no finding in the runs is refused.
   A kept comment whose original lead was removed counts as approximate because its
@@ -478,9 +489,7 @@ python bench/replay_comments.py RUN --reviewers bug-detector,security-reviewer \
   are reported as unjudged restorations for the selected reviewers. They have no
   scored comment or established issue grouping, so they are excluded from recall,
   inline counts, and the bar and rank cut.
-- `--judge PIN` selects a stored judge score when a run has multiple judge pins.
-  Runs scored by different judges are never pooled.
-  If only one pin is present, the latest-score pointer is used when available.
+- `--judge PIN` picks whose scores to read, by default the main judge's.
 - `--json` emits the per-lane and pooled reports as JSON.
 
 The replay uses stored trace links where available and otherwise matches the
@@ -521,7 +530,7 @@ Committed:
 Stage attribution is opt-in and evaluates only discovery versions eliminated before delivery:
 
 ```bash
-python3 bench/run.py --score-only RUN_ID --golden-epoch e616e84-v1 --attribution
+python3 bench/run.py --score-only RUN_ID --golden-epoch 268e69c-v1 --attribution
 ```
 
 Workflow traces are separate artifacts with attempt-bound byte hashes.

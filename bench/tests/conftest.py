@@ -71,11 +71,13 @@ def score_case(tmp_path):
             )
             return score.score_run(
                 self.run,
-                env=kwargs.pop("env", {"BENCH_JUDGE_API_KEY": "synthetic"}),
+                env=kwargs.pop("env", {"OPENAI_API_KEY": "synthetic"}),
                 ledger_path=self.ledger,
                 run_scorer=self.scorer,
                 adjudicator=adjudicator,
-                attempt_selection=scoring_selection(self.run),
+                attempt_selection=kwargs.pop(
+                    "attempt_selection", scoring_selection(self.run)
+                ),
                 **kwargs,
             )
 
@@ -98,17 +100,23 @@ def score_case(tmp_path):
                         if i in hits:
                             row["matched_candidate"] = entries[0]["text"]
                         (tp if i in hits else fn).append(row)
+                    grouped = len(entries) >= 2 and not self.hits
+                    cleared = {e["text"] for e in entries[: 1 + grouped]} if tp else ()
+                    extras = [
+                        {"candidate": text}
+                        for text in dict.fromkeys(e["text"] for e in entries)
+                        if text not in cleared
+                    ]
                     evaluations.setdefault(url, {})[tool] = dict(
                         true_positives=tp,
                         false_negatives=fn,
                         tp=len(tp),
                         fn=len(fn),
-                        fp=max(0, len(entries) - 2),
+                        fp=len(extras),
+                        false_positives=extras,
                         errors=[],
                     )
-                    groups.setdefault(url, {})[tool] = (
-                        [[0, 1]] if len(entries) >= 2 and not self.hits else []
-                    )
+                    groups.setdefault(url, {})[tool] = [[0, 1]] if grouped else []
             for name, value in (
                 ("evaluations.json", evaluations),
                 ("dedup_groups.json", groups),

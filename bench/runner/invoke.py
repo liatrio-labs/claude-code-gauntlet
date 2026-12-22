@@ -48,6 +48,7 @@ from bench.runner.contracts import (
     pr_dir_name,
 )
 from bench.runner.costs import parse_costs
+from bench.runner.judges import scoring_only_keys
 from bench.runner.ledger import API_AUTH_MODE, AUTH_MODES, SUBSCRIPTION_AUTH_MODE
 
 __all__ = [
@@ -544,9 +545,11 @@ def _isolate_instructions(config_dir, run_dir):
         for parent in Path(run_dir).resolve().parents
         for name in _INSTRUCTION_FILES
     ]
-    if settings.get("claudeMdExcludes") == excludes:
+    # Overlapping runs from another workspace may share this config, so only ever add.
+    kept = settings.get("claudeMdExcludes") or []
+    if set(excludes) <= set(kept):
         return
-    settings["claudeMdExcludes"] = excludes
+    settings["claudeMdExcludes"] = [*kept, *(e for e in excludes if e not in kept)]
     # Lanes share this config, so a child must never read a half-written file.
     fd, tmp = tempfile.mkstemp(dir=config_dir, suffix=".settings")
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -716,6 +719,9 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     # Ambient alias mappings would silently replace the benchmark's pinned models.
     for alias in (*MODEL_ALIASES, "fable"):
         env.pop(f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL", None)
+    # The review runs untrusted code with permissions skipped.
+    for name in scoring_only_keys():
+        env.pop(name, None)
     env.update(BENCH_ENV)
     env["DISABLE_AUTOUPDATER"] = "1"
     auth_updates, auth_removals = _claude_auth_env(base_env, child_auth)

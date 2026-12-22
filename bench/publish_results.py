@@ -80,6 +80,11 @@ def render(release, run_ids):
     def pct(key):
         return f"{_whole(metrics[key].pooled.rstrip('%'))}%"
 
+    second = ("Second judge",) if p.cross_check else ()
+
+    def check(metric):
+        return (metric.cross_check,) if p.cross_check else ()
+
     pitch = (
         "- **It catches real bugs.** On a [public benchmark](#benchmark-results) of "
         f"{p.prs} real PRs with {p.bugs} known bugs, it caught {pct('full')} of them "
@@ -97,10 +102,15 @@ def render(release, run_ids):
         [
             f"We reviewed the same {p.prs} PRs {times} on Claude Code "
             f"{p.claude_code}, from a session on {p.session}.\n"
-            f"A pinned judge, `{p.judge}`, scored every comment.",
+            f"A pinned judge, `{p.judge}`, scored every comment."
+            + (
+                f"\nA second judge, `{p.cross_check}`, scored the same comments as a check."
+                if p.cross_check
+                else ""
+            ),
             _table(
-                ("Measure", release["label"]),
-                [(m.title(p), m.pooled) for m in metrics.values()],
+                ("Measure", release["label"], *second),
+                [(m.title(p), m.pooled, *check(m)) for m in metrics.values()],
             ),
             "\n".join(p.readme_note),
         ]
@@ -109,19 +119,27 @@ def render(release, run_ids):
         [
             f"The {release['label']} result covers the Full test set: {p.prs} PRs "
             f"with {p.bugs} bugs, reviewed {times}.\n"
-            f"Session: {p.session}; judge: `{p.judge}`; Claude Code {p.claude_code}.\n"
+            f"Session: {p.session}; judge: `{p.judge}`; "
+            + (f"second judge: `{p.cross_check}`; " if p.cross_check else "")
+            + f"Claude Code {p.claude_code}.\n"
             + p.note,
             "\n".join(
                 f"- Lane {i}: " + " + ".join(f"`{run}`" for run in lane)
                 for i, lane in enumerate(p.lanes, 1)
             ),
             _table(
-                ("Measure", *(f"Lane {i}" for i in range(1, lanes + 1)), "Pooled"),
+                (
+                    "Measure",
+                    *(f"Lane {i}" for i in range(1, lanes + 1)),
+                    "Pooled",
+                    *second,
+                ),
                 [
                     (
                         m.title(p),
                         *m.lanes,
                         f"{m.pooled} ({m.count})" if m.count else m.pooled,
+                        *check(m),
                     )
                     for m in metrics.values()
                 ],

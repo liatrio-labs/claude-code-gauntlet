@@ -143,6 +143,7 @@ class PooledMetric:
 
     ``label`` may name the release's ``{prs}`` and ``{bugs}`` so those counts are
     typed once; ``count`` is the pooled numerator and denominator when there is one.
+    ``cross_check`` is the pooled value under the release's second judge.
     """
 
     key: str
@@ -150,6 +151,7 @@ class PooledMetric:
     lanes: tuple[str, ...]
     pooled: str
     count: str | None = None
+    cross_check: str | None = None
 
     def title(self, release):
         return self.label.format(prs=release.prs, bugs=release.bugs)
@@ -175,6 +177,8 @@ class PooledRelease:
     note: str
     readme_note: tuple[str, ...]
     history_note: tuple[str, ...]
+    # The model that scored the same comments again as a check on ``judge``.
+    cross_check: str | None = None
 
     def __post_init__(self):
         keys = [m.key for m in self.metrics]
@@ -186,6 +190,12 @@ class PooledRelease:
             "a pooled value disagrees with its count"
             if any(
                 m.count and m.pooled != f"{100 * _ratio(m.count):.1f}%"
+                for m in self.metrics
+            )
+            else "",
+            "a second judge needs a value for every metric, and only then"
+            if any(
+                (m.cross_check is None) != (self.cross_check is None)
                 for m in self.metrics
             )
             else "",
@@ -216,7 +226,7 @@ def _ratio(count):
 RELEASES = (
     {
         "label": "v4.0",
-        "epoch_id": "e616e84-v1",
+        "epoch_id": "268e69c-v1",
         "pooled": PooledRelease(
             lanes=(
                 (
@@ -236,37 +246,46 @@ RELEASES = (
             bugs=66,
             claude_code="2.1.323",
             session="Sonnet at low effort",
-            judge="claude-opus-4-5-20251101",
+            judge="gpt-6.2-sol",
+            cross_check="claude-opus-5-5",
             metrics=(
                 PooledMetric(
                     "full",
                     "Known bugs caught, all {prs} PRs ({bugs} bugs)",
-                    ("80.3%", "78.8%", "77.3%"),
-                    "78.8%",
-                    "156/198",
+                    ("77.3%", "74.2%", "75.8%"),
+                    "75.8%",
+                    "150/198",
+                    "79.3%",
                 ),
                 PooledMetric(
                     "fair",
                     "Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs)",
-                    ("80.0%", "80.0%", "80.0%"),
-                    "80.0%",
-                    "120/150",
+                    ("78.0%", "78.0%", "80.0%"),
+                    "78.7%",
+                    "118/150",
+                    "80.7%",
                 ),
                 PooledMetric(
                     "unseen",
                     "Known bugs caught, PRs outside our six-PR tuning set (21 bugs)",
-                    ("71.4%", "76.2%", "71.4%"),
+                    ("71.4%", "71.4%", "71.4%"),
+                    "71.4%",
+                    "45/63",
                     "73.0%",
-                    "46/63",
                 ),
                 PooledMetric(
                     "precision",
                     "Comments that match a known bug (strict precision), all {prs} PRs",
-                    ("40.2%", "40.0%", "36.7%"),
-                    "38.9%",
+                    ("39.5%", "37.1%", "36.5%"),
+                    "37.7%",
+                    cross_check="39.5%",
                 ),
                 PooledMetric(
-                    "comments", "Inline comments per PR", ("9.3", "9.1", "9.5"), "9.3"
+                    "comments",
+                    "Inline comments per PR",
+                    ("9.3", "9.1", "9.5"),
+                    "9.3",
+                    cross_check="9.3",
                 ),
             ),
             # Over every pooled review: wall minutes and Claude Code's total_cost_usd.
@@ -289,6 +308,13 @@ RELEASES = (
             # Release-specific notes the run history states under the lane table.
             history_note=(
                 "Pooled noise is not reported.",
+                "The two judges disagree on 7 of the 198 known-bug checks, and in each "
+                "one only `claude-opus-5-5` counted a match.",
+                "A check of those 7 against the code supported the match in 2, both on "
+                "one migration's unquoted SQL.",
+                "It rejected 4, where the comment names a different defect in the same "
+                "code, and left 1 open to either reading.",
+                "The table keeps each judge's own verdicts.",
                 "Three fixes separate 3bab948e from 3911db9e.",
                 "A review whose returned payload passed about 1,000,000 characters "
                 "now keeps its artifacts.",
@@ -1111,11 +1137,18 @@ def _pooled_release_html(rel, rows):
         f'<tr><th scope="row">{html.escape(name)}</th>'
         + "".join(
             f'<td class="num">{html.escape(v)}</td>'
-            for v in (*lanes, f"{total} ({count})" if count else total)
+            for v in (*lanes, f"{total} ({count})" if count else total, *check)
         )
         + "</tr>"
-        for name, lanes, total, count in (
-            (m.title(pooled), m.lanes, m.pooled, m.count) for m in pooled.metrics
+        for name, lanes, total, count, check in (
+            (
+                m.title(pooled),
+                m.lanes,
+                m.pooled,
+                m.count,
+                (m.cross_check,) if m.cross_check else (),
+            )
+            for m in pooled.metrics
         )
     )
     sources = "".join(
@@ -1128,9 +1161,17 @@ def _pooled_release_html(rel, rows):
         '<article class="release-card">'
         f'<h3 class="release-label">{html.escape(rel["label"])}</h3>'
         f"<p>Session: {html.escape(pooled.session)} · judge "
-        f'<span class="mono">{html.escape(pooled.judge)}</span></p>'
+        f'<span class="mono">{html.escape(pooled.judge)}</span>'
+        + (
+            f' · second judge <span class="mono">{html.escape(pooled.cross_check)}</span>'
+            if pooled.cross_check
+            else ""
+        )
+        + "</p>"
         '<div class="table-wrap"><table><thead><tr><th scope="col">Measure</th>'
-        f'{headers}<th scope="col">Pooled</th></tr></thead>'
+        f'{headers}<th scope="col">Pooled</th>'
+        + ('<th scope="col">Second judge</th>' if pooled.cross_check else "")
+        + "</tr></thead>"
         f"<tbody>{metrics}</tbody></table></div>"
         f'<p class="release-note">{html.escape(pooled.note)}</p>'
         f"{sources}</article>"
@@ -2280,11 +2321,10 @@ def _render_historical_html(rows, baselines, sha, generated, *, active_html=""):
     top_anchor, v2_base, ceiling = _thresholds(baselines)
     points = scored_run_points(rows, top_anchor, ceiling)
     groups = ledger_groups(rows)
-    judge = html.escape(str(baselines.get("judge_pin", "—")))
+    # No judge here: the current release and the history below were scored by different ones.
     subtitle = (
         f"Ledger through {html.escape(generated)} · commit "
-        f'<span class="mono">{html.escape(sha)}</span> · judge '
-        f'<span class="mono">{judge}</span>'
+        f'<span class="mono">{html.escape(sha)}</span>'
     )
     embedded = json.dumps(
         {"ledger": rows, "baselines": baselines}, ensure_ascii=False
@@ -2438,7 +2478,15 @@ def render_html(rows, baselines, sha, generated):
         '<section id="epoch-scores">',
         "<h2>Active epoch " + html.escape(epoch_id) + "</h2>",
     ]
-    releases_html = build_releases_html(epoch_rows, None, None, None, epoch_id=epoch_id)
+    # The newest release keeps its own epoch, so an unscored active epoch never hides it.
+    release_epoch = RELEASES[0].get("epoch_id") or epoch_id
+    releases_html = build_releases_html(
+        [r for r in rows if r.get("epoch_id") == release_epoch],
+        None,
+        None,
+        None,
+        epoch_id=release_epoch,
+    )
     if 'class="release-card"' in releases_html:
         parts += ["<h2>Current release</h2>", releases_html]
     parts += ["<h2>Run ledger</h2>"]
@@ -2470,6 +2518,8 @@ def render_html(rows, baselines, sha, generated):
             + html.escape(label)
             + "; recall "
             + fmt_pct(row.get("golden_recall"))
+            + "; judge "
+            + html.escape(str(row.get("judge_pin", "unknown")))
             + "; descriptive score.</article>"
         )
     historical = load_baselines(HISTORICAL_BASELINES)

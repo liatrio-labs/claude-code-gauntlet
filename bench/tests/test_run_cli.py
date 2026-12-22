@@ -1397,43 +1397,37 @@ class ChildAuthPrereqTest(RunTestBase):
 
 
 class ChildAuthJudgeKeyNoteTest(RunTestBase):
-    """Subscription mode warns -- never fails -- when no judge key is in sight.
+    """A run warns -- never fails -- when the headline judge's key is not in sight.
 
-    Dropping the ANTHROPIC_API_KEY requirement is the point of the mode, and --check needs
-    no judge at all. But scoring does, and it happens hours later, so silence lets an
-    operator finish a long leg and only then find it unscoreable. Making it fatal would
-    re-impose the very requirement the mode relaxes.
+    The review and --check need no judge at all. But scoring does, and it happens hours
+    later, so silence lets an operator finish a long leg and only then find it unscoreable.
     """
 
     def setUp(self):
         super().setUp()
         self.missing_env = self.tmp / "nope.env"
 
-    def _note(self, child_auth, env, env_path=None):
+    def _note(self, env, env_path=None):
         return run._judge_key_note(
-            self.missing_env if env_path is None else env_path, child_auth, env=env
+            self.missing_env if env_path is None else env_path, "gpt-6.2-sol", env=env
         )
 
-    def test_subscription_with_no_key_anywhere_gets_a_note(self):
-        note = self._note("subscription", {})
+    def test_a_key_for_another_provider_still_gets_a_note(self):
+        note = self._note({"ANTHROPIC_API_KEY": "k"})
         self.assertIsNotNone(note)
+        self.assertIn("OPENAI_API_KEY", note)
         self.assertIn("--score-only", note)
         self.assertIn("--check", note)
 
     def test_ambient_judge_key_silences_it(self):
-        self.assertIsNone(self._note("subscription", {"BENCH_JUDGE_API_KEY": "k"}))
-
-    def test_ambient_api_key_silences_it(self):
-        self.assertIsNone(self._note("subscription", {"ANTHROPIC_API_KEY": "k"}))
+        for name in ("OPENAI_API_KEY", "AI_GATEWAY_API_KEY"):
+            with self.subTest(name):
+                self.assertIsNone(self._note({name: "k"}))
 
     def test_dotenv_key_silences_it(self):
         env_file = self.tmp / "bench.env"
-        env_file.write_text("ANTHROPIC_API_KEY=sk-dotenv\n", encoding="utf-8")
-        self.assertIsNone(self._note("subscription", {}, env_path=env_file))
-
-    def test_api_mode_is_silent(self):
-        # api mode already hard-fails on a missing key; a note would be noise.
-        self.assertIsNone(self._note("api", {}))
+        env_file.write_text("OPENAI_API_KEY=sk-dotenv\n", encoding="utf-8")
+        self.assertIsNone(self._note({}, env_path=env_file))
 
     def test_main_prints_the_note_once_prereqs_pass(self):
         stderr = io.StringIO()
@@ -1446,7 +1440,7 @@ class ChildAuthJudgeKeyNoteTest(RunTestBase):
             self._patch_global("ENV_PATH", self.missing_env)
             rc = run.main(["--tier", "smoke", "--child-auth", "subscription"])
         self.assertEqual(rc, 0)
-        self.assertIn("judge", stderr.getvalue().lower())
+        self.assertIn("OPENAI_API_KEY", stderr.getvalue())
 
 
 class ChildAuthWiringTest(RunTestBase):
@@ -2387,3 +2381,7 @@ def test_score_only_forwards_explicit_epoch_and_prints_score_identity(
     }
     assert run.main(["--surface-views"]) == 2
     assert "--surface-views requires --score-only" in capsys.readouterr().err
+    assert run.main(["--score-only", "r", "--judge", "second"]) == 0
+    assert calls[-1][1]["judge"] == "second"
+    assert run.main(["--tier", "smoke", "--judge", "second"]) == 2
+    assert "--judge requires --score-only" in capsys.readouterr().err

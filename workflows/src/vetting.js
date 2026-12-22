@@ -21,7 +21,7 @@ export function incompleteVetting(finding) {
 
 export function unverifiedReasonFor(finding, check) {
   if (finding.challenge === 'off' && check === 'validation') {
-    return 'the validator did not establish this finding and challenge was disabled';
+    return 'the validator returned no verdict on this finding and challenge was disabled';
   }
   return UNVERIFIED_REASONS[check];
 }

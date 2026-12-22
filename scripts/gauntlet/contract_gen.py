@@ -356,12 +356,20 @@ def _fill_shared(
     return text
 
 
+def reporting_prompt(reporting: str) -> str:
+    if reporting not in REPORTING_PROMPTS:
+        raise CliError(
+            f"model profile reporting {reporting!r} is not one of {sorted(REPORTING_PROMPTS)}"
+        )
+    return REPORTING_PROMPTS[reporting]
+
+
 def fill_discovery_shared(text: str, *, reporting: str) -> str:
     """Inline shared guidance so each prompt remains a self-contained contract."""
     return _fill_shared(
         text,
         "discovery",
-        {**DISCOVERY_SHARED, "reporting": REPORTING_PROMPTS[reporting]},
+        {**DISCOVERY_SHARED, "reporting": reporting_prompt(reporting)},
         skip_absent=True,
     )
 
@@ -1649,7 +1657,7 @@ def rendered_targets(
                 + "\n\n"
                 + DISCOVERY_SHARED["context"]
                 + "\n\n"
-                + REPORTING_PROMPTS[profile["reporting"]]
+                + reporting_prompt(profile["reporting"])
                 + "\n\n"
                 + "<!-- Canonical source: references/complete-read-contract.md — keep all agent copies in sync -->\n"
                 + complete_read

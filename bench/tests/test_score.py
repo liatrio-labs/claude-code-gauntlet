@@ -8,7 +8,7 @@ import pytest
 
 from bench.runner import observations, score
 from bench.runner.contracts import pr_dir_name
-from bench.runner.epochs import read_json
+from bench.runner.epochs import load_epoch, read_json
 
 
 def prepare_surface_case(score_case, tmp_path):
@@ -109,7 +109,7 @@ def test_surface_source_copy_rejects_unsafe_paths(tmp_path, kind):
         (),
         score.TOOL,
         observations.Evaluator(
-            epoch.judge_pin, epoch.adjudicator_pin, epoch.scorer_tree, "fixed", 0.0
+            epoch.judge_pin, epoch.adjudicator_pin, epoch.scorer_tree, "fixed", None
         ),
     )
     with pytest.raises(ValueError, match=message):
@@ -208,7 +208,10 @@ def test_scoring_preserves_inline_and_all_surface_receipts(
             ]
             for tp in evaluations[self.url]["deep-review"]["true_positives"]:
                 tp["matched_candidate"] = body
-            evaluations[self.url]["deep-review"]["fp"] = 2
+            others = read_json(model / "candidates.json")[self.url]["deep-review"][:-1]
+            evaluations[self.url]["deep-review"].update(
+                fp=2, false_positives=[{"candidate": c["text"]} for c in others]
+            )
             score._write_json(model / "evaluations.json", evaluations)
 
     monkeypatch.setattr(type(score_case), "scorer", scorer)
@@ -259,7 +262,7 @@ def test_scoring_preserves_inline_and_all_surface_receipts(
     repeated = (*view.candidates, replace(view.candidates[0], surface="body"))
     assert observations.surface_candidates(iter(repeated)) == view.candidates
     assert len(view.contexts) == len(view.adjudications) == len(adjudicator_calls) == 1
-    assert view.costs["adjudicator"] == pytest.approx(0.00075)
+    assert view.costs["adjudicator"] == pytest.approx(0.0003)
     assert loaded.costs["adjudicator"] == 0
     assert view.costs.keys() == {"dedup", "judge", "adjudicator"}
     assert loaded.projection() == result
@@ -331,7 +334,7 @@ def test_surface_opt_in_preserves_canonical_packet_bytes(
     monkeypatch.setattr(score, "_git_head", lambda: "a" * 40)
     epoch = score.load_epoch()
     evaluator = observations.Evaluator(
-        epoch.judge_pin, epoch.adjudicator_pin, epoch.scorer_tree, "fixed", 0.0
+        epoch.judge_pin, epoch.adjudicator_pin, epoch.scorer_tree, "fixed", None
     )
     monkeypatch.setattr(score, "evaluator_for", lambda *args: evaluator)
     score_id = "b" * 32
@@ -381,12 +384,48 @@ def test_score_refuses_incomplete_or_inconsistent_inputs(score_case, monkeypatch
         )
     else:
         options["env"] = {
-            "BENCH_JUDGE_API_KEY": "synthetic",
+            "OPENAI_API_KEY": "synthetic",
             "MARTIAN_MODEL": "different",
         }
     with pytest.raises((ValueError, RuntimeError)):
         score_case.execute(**options)
     assert not score_case.calls
+
+
+def test_a_cross_check_score_names_its_judge_and_never_becomes_the_latest(
+    score_case, monkeypatch
+):
+    epoch = load_epoch()
+    keys = []
+    original = type(score_case).scorer
+    monkeypatch.setattr(
+        type(score_case),
+        "scorer",
+        lambda self, pin, key, model: (
+            keys.append((pin, key.base_url, key.api_key)),
+            original(self, pin, key, model),
+        ),
+    )
+    env = {"OPENAI_API_KEY": "openai", "ANTHROPIC_API_KEY": "anthropic"}
+    headline = score_case.execute(env=env)
+    check = score_case.execute(env=env, judge=epoch.cross_check_pin)
+    assert keys == [
+        (epoch.judge_pin, "https://api.openai.com/v1/", "openai"),
+        (epoch.cross_check_pin, "https://api.anthropic.com/v1/", "anthropic"),
+    ]
+    packets = [
+        observations.load_packet(Path(r["ledger_row"]["packet_path"]))
+        for r in (headline, check)
+    ]
+    assert [
+        (p.manifest.evaluator.judge_pin, p.manifest.evaluator.adjudicator_pin)
+        for p in packets
+    ] == [(pin, pin) for pin in (epoch.judge_pin, epoch.cross_check_pin)]
+    assert len({p.manifest.evaluator.evaluator_id for p in packets}) == 2
+    assert read_json(score_case.run / "latest-score.json") == headline["score_ref"]
+    with pytest.raises(ValueError, match="not one of the epoch's judges"):
+        score_case.execute(judge="claude-opus-4-5-20251101")
+    assert len(keys) == 2
 
 
 def test_a_run_copied_to_another_checkout_keeps_its_recorded_payload(tmp_path):

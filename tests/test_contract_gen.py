@@ -1386,3 +1386,8 @@ def test_reader_contracts_name_every_confirmed_consequence():
     for rel in gen.VERIFICATION_TARGETS:
         tokens = set(re.findall(r"\b\w+\b", (ROOT / rel).read_text(encoding="utf-8")))
         assert set(registry["confirmedVerdictRoutes"]) <= tokens
+
+
+def test_an_unknown_reporting_mode_names_the_choices():
+    with pytest.raises(CliError, match=r"'all' is not one of .*every_issue"):
+        gen.reporting_prompt("all")

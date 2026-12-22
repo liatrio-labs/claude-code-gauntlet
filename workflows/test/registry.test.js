@@ -39,8 +39,8 @@ test('model profile rows are deep-frozen and reject invalid settings', () => {
   const row = MODEL_PROFILES['claude-sonnet-5-5'];
   assert.ok(Object.isFrozen(MODEL_PROFILES) && Object.isFrozen(row) && Object.isFrozen(row.effort));
   for (const overrides of [
-    { extra: true }, { effort: { validator: 'extreme' } }, { reporting: 'all' },
+    { extra: true }, { effort: { validator: 'extreme' } },
     { challenge: 'sometimes' }, { inlineBar: [{ agents: 0 }] },
-    { inlineBar: [{ consequences: ['unknown'] }] }, { reviewers: ['bug-detector'] },
+    { inlineBar: [{ consequences: ['unknown'] }] }, { reviewers: ['bug-detector'] }, { reviewers: [] }, { inlineBar: [] },
   ]) assert.throws(() => modelProfile({ ...row, ...overrides }), /Invalid model profile/);
 });

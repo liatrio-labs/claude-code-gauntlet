@@ -1,10 +1,12 @@
 """Smoke tests at the stored-score and CLI boundaries."""
 
 import json
+import subprocess
 
 import pytest
 
 from bench.runner.comment_replay import main
+from bench.runner.epochs import load_epoch
 
 URL = "https://github.com/o/r/pull/"
 
@@ -85,8 +87,9 @@ def write(path, data):
 
 @pytest.fixture
 def scored_run(tmp_path):
-    def build(name, reviews, *, judge="judge-a", latest=True):
+    def build(name, reviews, *, judge=None):
         run = tmp_path / name
+        judge = judge or load_epoch().judge_pin
         packet = run / "scores" / "epoch" / judge
         candidates, observations, adjudications, bindings = [], [], [], {}
         for r in reviews:
@@ -140,7 +143,7 @@ def scored_run(tmp_path):
                     "trace_path": f"{number}-trace.json",
                 }
         score = {
-            "metadata": {"profile": "core"},
+            "metadata": {"ts": "2026-12-22", "profile": "core"},
             "manifest": {
                 "requested_pr_urls": [f"{URL}{r['number']}" for r in reviews],
                 "evaluator": {"judge_pin": judge, "temperature": None},
@@ -152,8 +155,6 @@ def scored_run(tmp_path):
         write(packet / "scores.json", score)
         write(packet / "stage_trace_bindings.json", bindings)
         write(packet / "complete.json", {})
-        if latest:
-            write(run / "latest-score.json", {"epoch_id": "epoch", "score_id": judge})
         return str(run)
 
     return build
@@ -311,41 +312,34 @@ def test_lane_replaces_missing_and_scored_reviews_and_pool_counts_lanes(
         main([first])
 
 
-def test_judge_choice_does_not_silently_follow_headline_pointer(scored_run, capsys):
+def test_each_judge_is_counted_apart(scored_run, capsys):
     run = scored_run(
         "run", [review(1, [finding("a")], matches={"bug": [("a", "direct")]})]
     )
     scored_run(
-        "run",
-        [review(1, [finding("a")], matches={"bug": []}, buckets={"a": "noise"})],
-        judge="judge-b",
-        latest=False,
+        "run", [review(1, [finding("a")], buckets={"a": "noise"})], judge="second"
     )
-    with pytest.raises(ValueError, match="specify --judge"):
-        main([run])
-    result = report(capsys, run, "--judge", "judge-b")["pooled"]["replay"]
-    assert (result["caught"], result["noise"]) == (0, 1)
+    assert report(capsys, run)["pooled"]["replay"]["caught"] == 1
+    second = report(capsys, run, "--judge", "second")["pooled"]["replay"]
+    assert (second["caught"], second["noise"]) == (0, 1)
+    with pytest.raises(ValueError, match="no third score"):
+        main([str(run), "--judge", "third"])
+
+
+def test_a_misspelled_reviewer_is_refused(scored_run, capsys):
+    run = scored_run("run", [review(1, [finding("a")])])
+    with pytest.raises(SystemExit):
+        main([str(run), "--reviewers", "bug-detector, bug-detecter"])
+    assert "['bug-detecter']" in capsys.readouterr().err
+
+
+def test_a_bar_the_pipeline_would_refuse_is_refused(scored_run, capfd):
+    run = scored_run("run", [review(1, [finding("a")])])
+    with pytest.raises(subprocess.CalledProcessError):
+        main([str(run), "--bar", '[{"consequences":["present_failures"]}]'])
+    assert "invalid --bar" in capfd.readouterr().err
 
 
 def test_a_run_with_no_score_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="expected one score"):
+    with pytest.raises(ValueError, match=r"no .* score"):
         main([str(tmp_path)])
-
-
-@pytest.mark.parametrize(
-    ("other_judge", "args", "message"),
-    [
-        ("judge-b", [], "different judges ['judge-a', 'judge-b']"),
-        ("judge-a", ["--reviewers", "bug-detector, bug-detecter"], "['bug-detecter']"),
-    ],
-)
-def test_inputs_that_would_read_as_one_clean_result_are_refused(
-    scored_run, capsys, other_judge, args, message
-):
-    runs = [
-        scored_run("first", [review(1, [finding("a")])]),
-        scored_run("second", [review(2, [finding("b")])], judge=other_judge),
-    ]
-    with pytest.raises(SystemExit):
-        main([*map(str, runs), *args])
-    assert message in capsys.readouterr().err

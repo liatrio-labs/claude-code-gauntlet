@@ -474,6 +474,16 @@ def test_scoring_selects_immutable_retry_and_retains_failed_consumption(
         assert result["metrics"]["tp"] == 0
         assert outcomes == {"operational_failure"}
         assert not packet.candidates
+        # Read as merely invalid, the same attempt stays the failure that score recorded.
+        invalid = replace(
+            selected, validity=replace(selected.validity, state="invalid")
+        )
+        selection = {score_case.url: invalid}
+        rescored = score_case.execute(attempt_selection=selection)
+        assert rescored["metrics"] == result["metrics"]
+        (directory / "latest-score.json").unlink()
+        with pytest.raises(ValueError, match="selected attempt is invalid"):
+            score_case.execute(attempt_selection=selection)
 
 
 @pytest.mark.parametrize("defect", ["invalid", "missing", "forged", "payload", "cost"])

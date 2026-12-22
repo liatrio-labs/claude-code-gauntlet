@@ -7,10 +7,11 @@ from threading import Thread
 import pytest
 
 from bench.adjudicator.adjudicate import adjudicate
+from bench.runner.judges import Route
 from bench.runner.scoring_costs import recording_proxy, total_cost
 
 REPLY = {
-    "model": "claude-opus-4-5-20251101",
+    "model": "gpt-6.2-sol",
     "choices": [{"message": {"content": "{}"}}],
     "usage": {"prompt_tokens": 1000, "completion_tokens": 100},
 }
@@ -64,7 +65,7 @@ def test_adjudication_keeps_verdict_with_unknown_cost_for_malformed_usage(usage)
         "hunk",
         "context",
         REPLY["model"],
-        "synthetic",
+        Route("https://judge/", "synthetic"),
         transport=lambda *args: reply,
     )
     assert result["bucket"] == "noise" and result["reason"] == "checked"
@@ -95,7 +96,9 @@ def test_proxy_relays_plain_json_and_records_only_usage(tmp_path):
     receipt = tmp_path / "judge-usage.json"
     try:
         with recording_proxy(
-            f"http://127.0.0.1:{server.server_port}/", REPLY["model"], receipt
+            Route(f"http://127.0.0.1:{server.server_port}/", ""),
+            REPLY["model"],
+            receipt,
         ) as base:
             request = urllib.request.Request(
                 base + "chat/completions",
@@ -111,4 +114,4 @@ def test_proxy_relays_plain_json_and_records_only_usage(tmp_path):
         server.shutdown()
     text = receipt.read_text(encoding="utf-8")
     assert "SECRET-KEY" not in text and "PROMPT-TEXT" not in text
-    assert total_cost(json.loads(text)) == (1000 * 5.0 + 100 * 25.0) / 1_000_000
+    assert total_cost(json.loads(text)) == (1000 * 2.0 + 100 * 10.0) / 1_000_000

@@ -1,11 +1,15 @@
 """The active epoch derives its measured population from raw upstream claims."""
 
+import json
+
 import pytest
 
 from bench.runner.epochs import (
     DEFAULT_ROOT,
     build_bug_index,
     digest,
+    epoch_context,
+    from_context,
     included_bugs,
     load_epoch,
     read_json,
@@ -27,6 +31,22 @@ def test_active_population_and_scorer_input():
         )
     with pytest.raises(ValueError, match="active"):
         load_epoch("dfc6cb4-v1")
+
+
+@pytest.mark.parametrize("pin", ["adjudicator_pin", "cross_check_pin"])
+def test_an_epoch_whose_pins_name_the_wrong_model_is_refused(tmp_path, pin):
+    spec = read_json(DEFAULT_ROOT / "epoch.json")
+    spec[pin] = "other" if pin == "adjudicator_pin" else spec["judge_pin"]
+    (tmp_path / "epoch.json").write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(ValueError, match="cross-check must be another model"):
+        load_epoch(root=tmp_path)
+
+
+def test_a_stored_context_without_a_cross_check_keeps_its_one_judge():
+    context = epoch_context(load_epoch())
+    del context["spec"]["cross_check_pin"]
+    context["spec"].update(judge_pin="retired", adjudicator_pin="retired")
+    assert from_context(context).evaluator_pins == {"retired": "retired"}
 
 
 def test_bug_ids_bind_claim_identity_but_ignore_category_and_order():

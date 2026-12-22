@@ -1,7 +1,7 @@
 """Adjudicator: classify a review comment the judge matched to no golden.
 
 Unmatched is not automatically noise: the golden set may simply not cover a real
-issue. The call goes to the same pinned, dated snapshot the judge uses and sees
+issue. The call goes to the same pinned model the judge uses and sees
 only the comment, its diff hunk and nearby lines of the changed file. Network I/O
 sits behind ``_transport`` so tests never touch the wire.
 """
@@ -16,8 +16,6 @@ from gauntlet.diff import RawHunk, raw_hunks
 from bench.runner.scoring_costs import total_cost, usage_record
 
 __all__ = ["FROZEN_PROMPT", "adjudicate", "file_context", "slice_hunk"]
-
-CHAT_COMPLETIONS_URL = "https://api.anthropic.com/v1/chat/completions"
 
 # The frozen classifier prompt lives beside this module and is copied verbatim
 # from the plan. It is the system message on every adjudication call.
@@ -200,22 +198,21 @@ def _parse_verdict(content):
     }
 
 
-def adjudicate(comment_text, diff_hunk, file_context, pin, api_key, transport=None):
+def adjudicate(comment_text, diff_hunk, file_context, pin, route, transport=None):
     """Classify one non-golden-matched comment as ``valid_extra`` or ``noise``.
 
-    Sends a single temperature-0 request to the pinned model and parses the
-    strict-JSON verdict. On a malformed reply the call is retried exactly once;
-    a second malformed reply raises ``ValueError`` (the caller surfaces the bug
-    rather than silently bucketing). ``transport`` is injectable for tests.
+    Sends a single request to the pinned model and parses the strict-JSON verdict.
+    On a malformed reply the call is retried exactly once; a second malformed reply
+    raises ``ValueError`` (the caller surfaces the bug rather than silently
+    bucketing). ``transport`` is injectable for tests.
     """
     post = transport or _transport
     headers = {
-        "Authorization": f"Bearer {api_key}",
+        "Authorization": f"Bearer {route.api_key}",
         "Content-Type": "application/json",
     }
     payload = {
         "model": pin,
-        "temperature": 0,
         "messages": [
             {"role": "system", "content": FROZEN_PROMPT},
             {
@@ -223,12 +220,13 @@ def adjudicate(comment_text, diff_hunk, file_context, pin, api_key, transport=No
                 "content": _build_user_message(comment_text, diff_hunk, file_context),
             },
         ],
+        **route.overrides,
     }
 
     last_error = None
     usage = []
     for _attempt in range(2):
-        reply = post(CHAT_COMPLETIONS_URL, headers, payload)
+        reply = post(route.completions_url, headers, payload)
         usage.append(usage_record(reply, pin))
         try:
             verdict = _parse_verdict(_extract_content(reply))

@@ -131,7 +131,7 @@ test('disabled challenge uses validator routes and retains complete, grouped ver
   assert.deepEqual(['A', 'B', 'C', 'D'].map((id) => byId[id].disposition), ['deliver', 'deliver', 'held_back', 'report_only']);
   assert.equal(byId.B.delivery_group.lead_id, 'A');
   assert.deepEqual(byId.C.disposition_reasons, ['validation_skipped', 'held_back']);
-  assert.match(payload.report, /the validator did not establish this finding and challenge was disabled/);
+  assert.match(payload.report, /the validator returned no verdict on this finding and challenge was disabled/);
   assert.doesNotMatch(payload.report, /sent to blind challenge|not challenge-verified/);
   const trace = decodeMeasurement(out.measurement);
   assert.equal(trace.snapshots.find((s) => s.stage === 'challenge').decisions.filter((d) => d.reason_code === 'challenge_off').length, 3);

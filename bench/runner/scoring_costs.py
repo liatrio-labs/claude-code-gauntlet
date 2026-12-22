@@ -1,4 +1,4 @@
-"""Response usage receipts for the pinned scoring model, in USD per million tokens."""
+"""Response usage receipts for the scoring models, priced in USD."""
 
 import json
 import urllib.error
@@ -10,9 +10,8 @@ from typing import TypedDict
 
 from bench.runner.contracts import exclusive_json
 from bench.runner.epochs import read_json
+from bench.runner.judges import prices_for
 
-# Dated model pricing keeps rescoring independent of a moving model alias.
-PRICES = {"claude-opus-4-5-20251101": (5.0, 25.0, 0.5, 6.25)}
 COUNTS = (
     "input_tokens",
     "output_tokens",
@@ -35,9 +34,13 @@ def usage_record(reply, pin) -> Usage:
             if isinstance(details, dict):
                 prompt = usage["prompt_tokens"]
                 cached = details.get("cached_tokens", 0)
+                written = details.get("cache_write_tokens", 0)
                 completion = usage.get("completion_tokens")
-                if all(type(n) is int and n >= 0 for n in (prompt, cached, completion)):
-                    counts = [prompt - cached, completion, cached, 0]
+                if all(
+                    type(n) is int and n >= 0
+                    for n in (prompt, cached, written, completion)
+                ):
+                    counts = [prompt - cached - written, completion, cached, written]
         elif "input_tokens" in usage:
             counts = [
                 usage.get(k, 0) if k.startswith("cache_") else usage.get(k)
@@ -54,16 +57,16 @@ def usage_record(reply, pin) -> Usage:
 def total_cost(records):
     total = 0.0
     for record in records:
-        prices, usage = PRICES.get(record["model"]), record["usage"]
+        prices, usage = prices_for(record["model"]), record["usage"]
         if prices is None or usage is None:
             return None
-        charge = sum(usage[k] * p for k, p in zip(COUNTS, prices, strict=True))
+        charge = sum(usage[k] * prices[k] for k in COUNTS)
         total += charge / 1_000_000
     return total
 
 
 @contextmanager
-def recording_proxy(base_url, pin, receipt):
+def recording_proxy(route, pin, receipt):
     """Forward only chat completions; persist model and token counts, never prompts or keys."""
     records, lock = [], Lock()
 
@@ -76,6 +79,8 @@ def recording_proxy(base_url, pin, receipt):
                 self.send_error(404)
                 return
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if route.overrides:
+                body = json.dumps({**json.loads(body), **route.overrides}).encode()
             headers = {
                 k: v
                 for k, v in self.headers.items()
@@ -84,7 +89,7 @@ def recording_proxy(base_url, pin, receipt):
                 not in ("host", "connection", "content-length", "accept-encoding")
             }
             request = urllib.request.Request(
-                base_url.rstrip("/") + self.path, data=body, headers=headers
+                route.completions_url, data=body, headers=headers
             )
             try:
                 try:

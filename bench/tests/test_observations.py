@@ -7,7 +7,7 @@ import pytest
 
 from bench.runner import ledger, observations, score
 from bench.runner.contracts import artifact_allowed
-from bench.runner.epochs import file_hash, read_json
+from bench.runner.epochs import file_hash, load_epoch, read_json
 
 
 @pytest.mark.parametrize(
@@ -47,6 +47,27 @@ def test_body_candidates_require_identity_at_construction(issue_id):
         ValueError, match="body candidate requires explicit issue identity"
     ):
         replace(candidate, surface="body", issue_id=issue_id)
+
+
+def test_a_comment_that_matched_a_bug_without_winning_it_is_not_an_extra(
+    score_case, monkeypatch
+):
+    original = type(score_case).scorer
+
+    def scorer(self, pin, key, model_dir):
+        original(self, pin, key, model_dir)
+        evaluations = read_json(model_dir / "evaluations.json")
+        evaluations[self.url]["deep-review"].update(fp=0, false_positives=[])
+        score._write_json(model_dir / "evaluations.json", evaluations)
+
+    monkeypatch.setattr(type(score_case), "scorer", scorer)
+    packet = score_case.execute(adjudicator=lambda *_: pytest.fail("was adjudicated"))
+    assert packet["metrics"]["per_bucket"] == {
+        "golden_matched": 3,
+        "valid_extra": 0,
+        "noise": 0,
+    }
+    assert observations.load_packet(packet_path(packet)).adjudications == ()
 
 
 def test_score_packet_buckets_costs_and_replay_are_derived_once(score_case):
@@ -247,5 +268,5 @@ def test_interrupted_score_is_pending_and_not_ledgered(
     assert not score_case.ledger.exists()
     assert all(
         p.name.startswith(".pending-")
-        for p in (score_case.run / "scores/e616e84-v1").iterdir()
+        for p in (score_case.run / "scores" / load_epoch().epoch_id).iterdir()
     )

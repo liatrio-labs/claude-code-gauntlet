@@ -676,10 +676,10 @@ function resolvedDispatchModels(policy) {
 const PROFILE_DEFAULTS = deepFreeze({
   reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
 });
-const profileList = (value, allowed) => Array.isArray(value)
+const profileList = (value, allowed) => Array.isArray(value) && value.length > 0
   && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
 function validInlineBar(bar) {
-  return bar === null || (Array.isArray(bar) && bar.every((row) => isPlainObject(row)
+  return bar === null || (Array.isArray(bar) && bar.length > 0 && bar.every((row) => isPlainObject(row)
     && Object.keys(row).every((key) => ['agents', 'consequences'].includes(key))
     && (!Object.hasOwn(row, 'agents') || (Number.isSafeInteger(row.agents) && row.agents > 0))
     && (!Object.hasOwn(row, 'consequences') || profileList(row.consequences, CONSEQUENCE_ORDER))));
@@ -692,8 +692,7 @@ function modelProfile(row) {
     throw new Error('Invalid model profile effort or row shape');
   }
   const profile = { ...PROFILE_DEFAULTS, ...row };
-  if (!['every_issue', 'stated_bar'].includes(profile.reporting)
-    || !['finding', 'issue', 'off'].includes(profile.challenge)
+  if (!['finding', 'issue', 'off'].includes(profile.challenge)
     || !validInlineBar(profile.inlineBar)
     || !(profile.reviewers === null || profileList(profile.reviewers, DISCOVERY_AGENT_TYPES))) {
     throw new Error('Invalid model profile pipeline settings');
@@ -3863,7 +3862,7 @@ function incompleteVetting(finding) {
 }
 function unverifiedReasonFor(finding, check) {
   if (finding.challenge === 'off' && check === 'validation') {
-    return 'the validator did not establish this finding and challenge was disabled';
+    return 'the validator returned no verdict on this finding and challenge was disabled';
   }
   return UNVERIFIED_REASONS[check];
 }

@@ -168,13 +168,17 @@ def test_build_env_keeps_operator_instructions_and_memory_out_of_reviews(tmp_pat
     run_dir = tmp_path / "home" / "repo" / "workspace" / "runs" / "r1"
     config = run_dir.parents[1] / "claude-home" / "config"
     config.mkdir(parents=True)
-    (config / "settings.json").write_text('{"theme": "dark"}', encoding="utf-8")
+    other = "/another/workspace/CLAUDE.md"
+    (config / "settings.json").write_text(
+        json.dumps({"theme": "dark", "claudeMdExcludes": [other]}), encoding="utf-8"
+    )
 
     env = build_env(PR, run_dir, {})
 
     settings = json.loads((config / "settings.json").read_text(encoding="utf-8"))
     excluded = settings["claudeMdExcludes"]
     home = (tmp_path / "home").resolve()
+    assert other in excluded
     assert str(home / ".claude/CLAUDE.md") in excluded
     assert str(home / "repo/AGENTS.md") in excluded
     reviewed = invoke._worktree_dir(run_dir, PR).resolve()
@@ -217,6 +221,19 @@ def test_build_env_strips_effort_overrides_on_every_run(
     assert key not in env
     assert env["KEEP"] == "preserved"
     assert ambient[key] == "override"
+
+
+@pytest.mark.parametrize("auth_mode", ["api", "subscription"])
+def test_a_review_never_receives_a_key_that_only_scoring_uses(
+    tmp_path, monkeypatch, auth_mode
+):
+    monkeypatch.setattr(invoke, "_load_dotenv_key", lambda path, key: None)
+    ambient = dict.fromkeys(
+        ("AI_GATEWAY_API_KEY", "OPENAI_API_KEY", "BENCH_JUDGE_API_KEY"), "secret"
+    )
+    ambient["CLAUDE_CODE_OAUTH_TOKEN"] = "example-token"
+    env = build_env(PR, tmp_path / "run", ambient, child_auth=auth_mode)
+    assert "secret" not in env.values()
 
 
 class BuildEnvTest(InvokeTestBase):

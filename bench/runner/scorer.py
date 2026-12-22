@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import subprocess
 from pathlib import Path
 
 from bench.runner.contracts import exclusive_json
+from bench.runner.judges import key_names
 from bench.runner.scorer_source import materialize_scorer
 from bench.runner.scoring_costs import recording_proxy
 
 VENDOR_ENV = Path(__file__).resolve().parents[1] / "vendor/code-review-benchmark"
-BASE_URL = "https://api.anthropic.com/v1/"
+# The vendored dedup step exits 0 after giving up on a review and leaving its duplicates in.
+_DEDUP_FALLBACKS = re.compile(r"^\s*Fallbacks\s*:\s*([1-9]\d*)", re.M)
 
 
 def stage_inputs(epoch, candidates, pin, work_dir):
@@ -40,24 +43,24 @@ def stage_inputs(epoch, candidates, pin, work_dir):
 def execute(
     epoch,
     pin,
-    api_key,
+    route,
     model_dir,
     *,
     tool=None,
     env=None,
-    base_url=BASE_URL,
     executor=subprocess.run,
 ):
-    if not api_key:
-        raise RuntimeError("no judge API key available to run the scorer")
+    if not route:
+        names = " or ".join(key_names(pin))
+        raise RuntimeError(f"no key to reach {pin}: set {names}")
     model_dir = Path(model_dir).resolve()
     work_dir = model_dir.parent.parent
     run_env = dict(os.environ if env is None else env)
     with materialize_scorer(epoch.scorer_tree) as source:
         run_env.update(
             MARTIAN_MODEL=pin,
-            MARTIAN_API_KEY=api_key,
-            MARTIAN_BASE_URL=base_url,
+            MARTIAN_API_KEY=route.api_key,
+            MARTIAN_BASE_URL=route.base_url,
             PYTHONPATH=str(source.resolve()),
         )
         logs = []
@@ -80,7 +83,7 @@ def execute(
             if tool:
                 command += ["--tool", tool]
             with recording_proxy(
-                base_url, pin, model_dir / (stage + "-usage.json")
+                route, pin, model_dir / (stage + "-usage.json")
             ) as url:
                 run_env["MARTIAN_BASE_URL"] = url
                 result = executor(
@@ -99,5 +102,11 @@ def execute(
                 tail = (result.stderr or result.stdout or "").strip()[-2000:]
                 raise RuntimeError(
                     f"scorer stage {stage!r} failed (exit {result.returncode}): {tail}"
+                )
+            if stage == "dedup" and (
+                fallbacks := _DEDUP_FALLBACKS.search(result.stdout or "")
+            ):
+                raise RuntimeError(
+                    f"scorer dedup gave up on {fallbacks[1]} review(s); see {log}"
                 )
         return tuple(logs)

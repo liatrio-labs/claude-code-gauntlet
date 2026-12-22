@@ -20,8 +20,11 @@ from bench.adjudicator.adjudicate import (
     file_context,
     slice_hunk,
 )
+from bench.runner.judges import Route
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+ROUTE = Route("https://judge/", "key-x")
+PIN = "gpt-6.2-sol"
 
 # The exact reply that sank --score-only smoke-20260721-172943-0b24d95: the adjudicator's
 # "reason" quotes the Ruby snippet `"." << website_host` with an UNescaped inner double-quote
@@ -259,9 +262,9 @@ class AdjudicateTests(unittest.TestCase):
         transport = FakeTransport(
             ['{"bucket":"noise","failed_check":3,"reason":"vague"}']
         )
-        verdict = adjudicate("c", "hunk", "ctx", "pin-x", "key-x", transport=transport)
+        verdict = adjudicate("c", "hunk", "ctx", PIN, ROUTE, transport=transport)
         self.assertIsNone(verdict.pop("cost_usd"))
-        self.assertEqual(verdict.pop("usage"), [{"model": "pin-x", "usage": None}])
+        self.assertEqual(verdict.pop("usage"), [{"model": PIN, "usage": None}])
         self.assertEqual(
             verdict, {"bucket": "noise", "failed_check": 3, "reason": "vague"}
         )
@@ -274,7 +277,7 @@ class AdjudicateTests(unittest.TestCase):
                 '{"bucket":"valid_extra","failed_check":null,"reason":"grounded"}',
             ]
         )
-        verdict = adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+        verdict = adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertEqual(verdict["bucket"], "valid_extra")
         self.assertIsNone(verdict["failed_check"])
         self.assertEqual(len(transport.calls), 2)
@@ -282,7 +285,7 @@ class AdjudicateTests(unittest.TestCase):
     def test_garbage_twice_raises(self):
         transport = FakeTransport(["garbage one", "garbage two"])
         with self.assertRaises(ValueError):
-            adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+            adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertEqual(len(transport.calls), 2)
 
     def test_parseable_non_object_retries_then_valid(self):
@@ -294,14 +297,14 @@ class AdjudicateTests(unittest.TestCase):
                 '{"bucket":"noise","failed_check":2,"reason":"ungrounded"}',
             ]
         )
-        verdict = adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+        verdict = adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertEqual(verdict["bucket"], "noise")
         self.assertEqual(len(transport.calls), 2)
 
     def test_parseable_non_object_twice_raises_cleanly(self):
         transport = FakeTransport(["null", "[1, 2]"])
         with self.assertRaises(ValueError) as ctx:
-            adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+            adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertIn("unparseable JSON twice", str(ctx.exception))
         self.assertEqual(len(transport.calls), 2)
 
@@ -312,7 +315,7 @@ class AdjudicateTests(unittest.TestCase):
                 '{"bucket":"noise","failed_check":1,"reason":"ok"}',
             ]
         )
-        verdict = adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+        verdict = adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertEqual(verdict["bucket"], "noise")
         self.assertEqual(len(transport.calls), 2)
 
@@ -322,22 +325,21 @@ class AdjudicateTests(unittest.TestCase):
                 '```json\n{"bucket":"valid_extra","failed_check":null,"reason":"ok"}\n```',
             ]
         )
-        verdict = adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+        verdict = adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertEqual(verdict["bucket"], "valid_extra")
 
-    def test_request_shape_pins_model_temp0_and_bearer_auth(self):
+    def test_request_shape_pins_model_and_bearer_auth(self):
         transport = FakeTransport(['{"bucket":"noise","failed_check":4,"reason":"r"}'])
         adjudicate(
             "the comment",
             "the hunk",
             "the ctx",
-            "opus-pin",
-            "secret",
+            PIN,
+            Route("https://judge/", "secret"),
             transport=transport,
         )
         call = transport.calls[0]
-        self.assertEqual(call["payload"]["model"], "opus-pin")
-        self.assertEqual(call["payload"]["temperature"], 0)
+        self.assertEqual(call["payload"]["model"], PIN)
         self.assertEqual(call["headers"]["Authorization"], "Bearer secret")
         messages = call["payload"]["messages"]
         self.assertEqual(messages[0]["role"], "system")
@@ -373,7 +375,7 @@ class VerdictRecoveryTests(unittest.TestCase):
         # Recovery succeeds on the first attempt, so no retry is spent (unlike the
         # old behavior, which retried once then raised on the second identical reply).
         transport = FakeTransport([FAILING_REPLY])
-        verdict = adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+        verdict = adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertEqual(verdict["bucket"], "valid_extra")
         self.assertEqual(len(transport.calls), 1)
 
@@ -388,7 +390,7 @@ class VerdictRecoveryTests(unittest.TestCase):
         # is preserved (two attempts, then ValueError), not silently bucketed.
         transport = FakeTransport(['{"reason":"broken', '{"reason":"still broken'])
         with self.assertRaises(ValueError) as ctx:
-            adjudicate("c", "h", "x", "pin-x", "key-x", transport=transport)
+            adjudicate("c", "h", "x", PIN, ROUTE, transport=transport)
         self.assertIn("unparseable JSON twice", str(ctx.exception))
         self.assertEqual(len(transport.calls), 2)
 

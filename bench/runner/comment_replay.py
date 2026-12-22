@@ -12,7 +12,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
-from bench.runner.epochs import in_profile, read_json
+from bench.runner.epochs import in_profile, load_epoch, read_json
+from bench.runner.observations import judge_score_dir
 from bench.runner.provenance import ROOT
 from bench.runner.score import _resolve_pr_dir, _severity_of
 
@@ -26,9 +27,11 @@ Bucket = Literal["noise", "valid_extra"]
 RANK = """
 import { readFileSync } from 'node:fs';
 import { chooseGroupLead, earnsInline, groupDelivery, rankFindings } from './workflows/src/groupRanking.js';
+import { validInlineBar } from './workflows/src/registry.js';
 import { routeVerdict, verdictRule } from './workflows/src/verdict.js';
 
 const { reviews, reviewers, bar, top, ignoreChallenge } = JSON.parse(readFileSync(0, 'utf8'));
+if (!validInlineBar(bar)) { console.error('invalid --bar'); process.exit(2); }
 function validatorOnly(f) {
   const { challenge_verdict, challenge_refutation_check, refutation_check, ...rest } = f;
   return { ...rest, verdict: f.validator_verdict, refutation_check: f.validator_refutation_check };
@@ -85,7 +88,6 @@ class Comment:
 @dataclass(frozen=True, slots=True)
 class Review:
     pr_url: str
-    judge: str
     known_bugs: int
     comments: tuple[Comment, ...]
     removed: tuple[Finding, ...] = ()
@@ -96,36 +98,6 @@ class RankRow(TypedDict):
     index: int
     severity: str
     approximate: bool
-
-
-def _score_packet(run: Path, judge: str | None) -> tuple[Path, dict[str, Any]]:
-    packets = [
-        (p.parent, read_json(p.parent / "scores.json"))
-        for p in sorted(run.glob("scores/*/*/complete.json"))
-    ]
-    pins = {s["manifest"].get("evaluator", {}).get("judge_pin") for _, s in packets}
-    if judge is None and len(pins) > 1:
-        raise ValueError(
-            f"{run.name}: multiple judge pins {sorted(map(str, pins))}; specify --judge"
-        )
-    if judge is not None:
-        packets = [
-            (p, s)
-            for p, s in packets
-            if s["manifest"].get("evaluator", {}).get("judge_pin") == judge
-        ]
-    latest = run / "latest-score.json"
-    if latest.is_file():
-        ref = read_json(latest)
-        target = run / "scores" / ref["epoch_id"] / ref["score_id"]
-        for packet, score in packets:
-            if packet == target:
-                return packet, score
-    if len(packets) != 1:
-        raise ValueError(
-            f"{run.name}: expected one score for judge {judge!r}, found {len(packets)}"
-        )
-    return packets[0]
 
 
 def _artifact(dirs: list[Path], pattern: str) -> Path | None:
@@ -241,15 +213,15 @@ def _attribute(candidates, groups, links) -> list[Group | None]:
 
 def load_reviews(
     run: Path,
-    judge: str | None = None,
+    judge: str,
     *,
     ignore_challenge: bool = False,
     skip: Collection[str] = (),
 ) -> dict[str, Review | None]:
-    packet, score = _score_packet(run, judge)
+    packet = judge_score_dir(run, judge)
+    score = read_json(packet / "scores.json")
     binding_path = packet / "stage_trace_bindings.json"
     bindings = read_json(binding_path) if binding_path.is_file() else {}
-    pin = str(score["manifest"].get("evaluator", {}).get("judge_pin"))
     profile = score["metadata"]["profile"]
     attempts = score["manifest"].get("selected_attempts", {})
     buckets = {a["candidate_id"]: a["bucket"] for a in score["adjudications"]}
@@ -314,11 +286,11 @@ def load_reviews(
                 for f in all_findings
                 if f.get("challenge_verdict") and f["id"] not in posted_ids
             )
-        reviews[url] = Review(url, pin, len(bugs), comments, removed)
+        reviews[url] = Review(url, len(bugs), comments, removed)
     return reviews
 
 
-def load_lane(lane: str, judge: str | None, *, ignore_challenge: bool) -> list[Review]:
+def load_lane(lane: str, judge: str, *, ignore_challenge: bool) -> list[Review]:
     merged: dict[str, Review] = {}
     for name in reversed(lane.split(",")):
         run = Path(name)
@@ -396,7 +368,6 @@ def summarize(reviews: list[Review]) -> dict[str, Any]:
     labels = Counter(c.severity for c in comments)
     matched = Counter(c.severity for c in comments if c.bugs)
     return {
-        "judge": reviews[0].judge if reviews else None,
         "reviews": len(reviews),
         "known_bugs": sum(r.known_bugs for r in reviews),
         "caught": caught(None),
@@ -423,7 +394,7 @@ def _report(posted, ranked, kept):
 
 
 def _print_report(name, report):
-    print(f"{name} (judge {report['as_posted']['judge']})")
+    print(name)
     for view, row in report.items():
         print(
             f"  {view}: {row['caught']}/{row['known_bugs']} known bugs, "
@@ -442,28 +413,6 @@ def _print_report(name, report):
             )
 
 
-def _parse_bar(value):
-    try:
-        bar = json.loads(value)
-    except json.JSONDecodeError as exc:
-        raise argparse.ArgumentTypeError(str(exc)) from exc
-    if not isinstance(bar, list) or any(
-        not isinstance(row, dict)
-        or set(row) - {"agents", "consequences"}
-        or ("agents" in row and (type(row["agents"]) is not int or row["agents"] < 1))
-        or (
-            "consequences" in row
-            and (
-                not isinstance(row["consequences"], list)
-                or any(not isinstance(c, str) for c in row["consequences"])
-            )
-        )
-        for row in bar
-    ):
-        raise argparse.ArgumentTypeError("expected an array of delivery bar rows")
-    return bar
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -473,10 +422,10 @@ def main(argv=None):
         help="later runs in a lane replace PRs reviewed again",
     )
     parser.add_argument(
-        "--judge", help="judge pin (required when a run has multiple judges)"
+        "--judge", help="whose scores to read; defaults to the epoch's main judge"
     )
     parser.add_argument(
-        "--bar", type=_parse_bar, help="JSON array of delivery bar rows"
+        "--bar", type=json.loads, help="JSON array of delivery bar rows"
     )
     parser.add_argument(
         "--reviewers",
@@ -493,15 +442,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.top is not None and args.top < 0:
         parser.error("--top must be nonnegative")
+    judge = args.judge or load_epoch().judge_pin
     lanes = [
-        load_lane(lane, args.judge, ignore_challenge=args.ignore_challenge)
+        load_lane(lane, judge, ignore_challenge=args.ignore_challenge)
         for lane in args.lanes
     ]
     posted = [review for lane in lanes for review in lane]
-    # Two judges count the same comments differently, so their totals never add up.
-    pins = sorted({review.judge for review in posted})
-    if len(pins) > 1:
-        parser.error(f"these runs were scored by different judges {pins}; pass --judge")
     # A misspelled reviewer would otherwise read as one that changes nothing.
     agents = {
         str(f.get("agent"))
@@ -533,8 +479,11 @@ def main(argv=None):
         )
         start = end
     if args.json:
-        print(json.dumps({"lanes": reports, "pooled": pooled}, indent=2))
+        print(
+            json.dumps({"judge": judge, "lanes": reports, "pooled": pooled}, indent=2)
+        )
     else:
+        print(f"judge: {judge}")
         for report in reports:
             _print_report(
                 report["lane"], {k: v for k, v in report.items() if k != "lane"}
