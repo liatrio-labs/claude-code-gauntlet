@@ -2321,11 +2321,10 @@ def _render_historical_html(rows, baselines, sha, generated, *, active_html=""):
     top_anchor, v2_base, ceiling = _thresholds(baselines)
     points = scored_run_points(rows, top_anchor, ceiling)
     groups = ledger_groups(rows)
-    judge = html.escape(str(baselines.get("judge_pin", "—")))
+    # No judge here: the current release and the history below were scored by different ones.
     subtitle = (
         f"Ledger through {html.escape(generated)} · commit "
-        f'<span class="mono">{html.escape(sha)}</span> · judge '
-        f'<span class="mono">{judge}</span>'
+        f'<span class="mono">{html.escape(sha)}</span>'
     )
     embedded = json.dumps(
         {"ledger": rows, "baselines": baselines}, ensure_ascii=False
