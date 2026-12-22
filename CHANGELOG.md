@@ -2,6 +2,99 @@
 
 <!-- version list -->
 
+## v4.2.0 (2026-12-22)
+
+### Bug Fixes
+
+- Rank a replayed issue by its stored lead and resolve bare model aliases
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Check the pipeline a review ran when it uses a linked login
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Close the ways out of the review sandbox
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Give reviews a private temp folder the wait script knows
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Keep a confined review's temp folder where the pipeline looks
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Keep a review from replacing the login links
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Keep a shared Claude config whole when reviews run side by side
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Let a confined review read history its mirror lacks
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Open only loose files in the shared temp folder
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **pipeline**: Keep the gap hunter out of a light review
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **pipeline**: Never let light scope empty a reviewer list
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+### Chores
+
+- **bench**: Add a second bug set, a built-in review baseline and comment grading
+  ([#628](https://github.com/liatrio-labs/claude-code-gauntlet/pull/628),
+  [`749545c`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/749545c98caa07f2e1c282f50c9fd983b0dcb144))
+
+- **bench**: Score with GPT-6.2 Sol and cross-check with Opus 5.5
+  ([#626](https://github.com/liatrio-labs/claude-code-gauntlet/pull/626),
+  [`df0341c`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/df0341c4866a25e0216e82510d702d9a45c4aacb))
+
+### Features
+
+- Hold the pipeline's per-model settings in one table
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Confine every review to its own files and tools
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Keep operator instructions and memory out of reviews
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Replay delivery rules against judged comments
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+- **bench**: Run reviews side by side, each on one named Claude login
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+### Refactoring
+
+- Hold per-model pipeline settings in one table
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+### Testing
+
+- **bench**: Give the stand-in review environment a home folder
+  ([#630](https://github.com/liatrio-labs/claude-code-gauntlet/pull/630),
+  [`ccc657b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/ccc657b7a4d637faeda8ecf5ae0d2649de2fc304))
+
+
 ## v4.1.5 (2026-12-22)
 
 ### Bug Fixes

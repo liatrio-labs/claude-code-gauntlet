@@ -353,7 +353,7 @@ class ArtifactCaptureTest(RunTestBase):
                 claude_home
                 / "config"
                 / "projects"
-                / "slug"
+                / run.invoke._project_slug(worktree)
                 / "session"
                 / "workflows"
                 / "wf_live-0001.json"
@@ -840,6 +840,7 @@ class MultiRunTest(RunTestBase):
                 "PATH": os.environ.get("PATH", ""),
                 "CODE_GAUNTLET_TASKS_DIR": "/junk/tasks",
                 "CODE_GAUNTLET_FUTURE_SENTINEL": "x",
+                run.isolation.OPT_OUT: "1",
             },
             clear=True,
         ):
