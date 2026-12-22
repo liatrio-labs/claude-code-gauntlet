@@ -354,7 +354,14 @@ def launch(command, source, dest, auth, timeout, *, tree, mirrors):
     if auth == "subscription" and invoke.api_key_helper_files(home):
         raise ValueError("isolated Claude settings contain an apiKeyHelper")
     baseline = invoke.snapshot_workflow_records(home)
-    command = invoke.confine(command, env, plugin=tree, run_dir=dest, mirrors=mirrors)
+    command = invoke.confine(
+        command,
+        env,
+        plugin=tree,
+        work=[dest],
+        mirrors=mirrors,
+        hidden=[dest / "source.json"],
+    )
     with (dest / "raw.json").open("w", encoding="utf-8") as output:
         process = subprocess.Popen(
             command,

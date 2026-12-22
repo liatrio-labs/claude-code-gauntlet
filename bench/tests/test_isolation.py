@@ -26,8 +26,11 @@ def machine(tmp_path, monkeypatch):
         "answers": bench / "golden" / "answers.json",
         "other_run": run.parent / "other" / "findings.json",
         "scores": run / "scores" / "golden-context.json",
+        "manifest": run / "run.json",
+        "history": home / "repo" / ".git" / "packed-refs",
+        "hidden": run / "pr-1" / "source.json",
         "keys": bench / ".env",
-        "source": run / "worktree" / "a.py",
+        "source": run / "pr-1" / "worktree" / "a.py",
         "plugin": home / "repo" / "workflows" / "pipeline.js",
         "mirror": bench / "workspace" / "mirrors" / "HEAD",
         "login": home / "login" / ".claude.json",
@@ -50,8 +53,9 @@ def machine(tmp_path, monkeypatch):
             list(cmd),
             env,
             plugin=home / "repo",
-            run_dir=run,
+            work=[run / "pr-1"],
             mirrors=bench / "workspace" / "mirrors",
+            hidden=[files["hidden"]],
         )
         at = confined.index("--disallowedTools")
         del confined[at : at + 2]
@@ -62,7 +66,17 @@ def machine(tmp_path, monkeypatch):
 
 @macos
 @pytest.mark.parametrize(
-    "name", ["private", "icloud", "answers", "other_run", "scores", "keys"]
+    "name",
+    [
+        "private",
+        "icloud",
+        "answers",
+        "history",
+        "other_run",
+        "scores",
+        "keys",
+        "hidden",
+    ],
 )
 def test_a_review_cannot_read_what_is_not_its_own(machine, name):
     files, attempt = machine
@@ -81,7 +95,18 @@ def test_a_review_writes_only_inside_its_run(machine):
     files, attempt = machine
     assert attempt("touch", str(files["source"].with_name("new.txt")))
     assert not attempt("touch", str(files["private"].with_name("new.txt")))
-    assert not attempt("touch", str(files["plugin"].with_name("new.txt")))
+    for name in ("plugin", "mirror", "manifest", "scores"):
+        assert not attempt("touch", str(files[name].with_name("new.txt")))
+    assert not attempt("touch", "/Users/Shared/bench-sandbox-test")
+
+
+@macos
+@pytest.mark.parametrize(
+    "launcher", [("launchctl", "version"), ("osascript", "-e", "1"), ("crontab", "-l")]
+)
+def test_a_review_cannot_hand_work_to_a_process_outside(machine, launcher):
+    _, attempt = machine
+    assert not attempt(*launcher)
 
 
 @macos
@@ -89,6 +114,22 @@ def test_the_pinned_gh_stand_in_runs_inside(machine):
     _, attempt = machine
     assert attempt(sys.executable, "-c", "import json")
     assert attempt("cat", str(Path(isolation.__file__).with_name("pinned_gh.py")))
+
+
+@macos
+def test_a_review_cannot_move_its_folder_out_from_under_the_rules(machine, tmp_path):
+    files, attempt = machine
+    assert not attempt("mv", str(files["hidden"].parent), str(tmp_path / "moved"))
+
+
+@macos
+def test_a_work_folder_that_is_a_link_is_refused(machine, tmp_path):
+    files, attempt = machine
+    folder = files["hidden"].parent
+    folder.rename(tmp_path / "elsewhere")
+    folder.symlink_to(files["private"].parent)
+    with pytest.raises(isolation.IsolationError, match="link"):
+        attempt("true")
 
 
 def test_a_machine_without_the_sandbox_needs_the_opt_out():
@@ -104,7 +145,7 @@ def test_every_review_starts_without_connectors_or_mcp_tools(tmp_path):
 
     def confined(*args):
         return isolation.confine(
-            ["claude", *args], env, plugin=tmp_path, run_dir=tmp_path, mirrors=tmp_path
+            ["claude", *args], env, plugin=tmp_path, work=[tmp_path], mirrors=tmp_path
         )
 
     assert confined("-p")[1:3] == ["--disallowedTools", "mcp__*"]

@@ -15,7 +15,6 @@ reads the child's Workflow-record return envelope for pipeline failures, and loc
 dry-run payload. Stdlib-only.
 """
 
-import fcntl
 import hashlib
 import json
 import os
@@ -85,6 +84,11 @@ __all__ = [
     "supersede_workflow_records",
     "workflow_record_fields",
 ]
+
+try:
+    import fcntl
+except ImportError:  # Windows, where only the tests run
+    fcntl = None  # type: ignore[assignment]
 
 # Repo root == the code-gauntlet plugin dir. bench/runner/invoke.py -> parents[2].
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -544,7 +548,8 @@ def _update_config(path, change):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(".bench-config.lock"), "a", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX)
         data = {}
         for _ in range(_CONFIG_READS if path.exists() else 0):
             try:
@@ -597,6 +602,7 @@ def _isolate_instructions(config_dir, run_dir):
         if set(excludes) <= set(kept):
             return False
         settings["claudeMdExcludes"] = [*kept, *(e for e in excludes if e not in kept)]
+        return True
 
     _update_config(Path(config_dir) / "settings.json", exclude)
 
@@ -778,6 +784,8 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
         env.pop(name, None)
     env.update(auth_updates)
     env["CODE_GAUNTLET_OUTPUT_DIR"] = str(run_dir / "output")
+    env["CLAUDE_CODE_TMPDIR"] = str(claude_home / "tmp")
+    (claude_home / "tmp").mkdir(parents=True, exist_ok=True)
     env["GH_REPO"] = f"{_owner(pr)}/{_repo(pr)}"
     # Let the watchdog own the time bound; the CLI ceiling can kill a detached Workflow.
     env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
@@ -1608,7 +1616,11 @@ def invoke_review(
     if child_effort is not None:
         cmd += ["--effort", child_effort]
     cmd = confine(
-        cmd, env, plugin=REPO_ROOT, run_dir=run_dir, mirrors=_mirrors_dir(run_dir)
+        cmd,
+        env,
+        plugin=REPO_ROOT,
+        work=[worktree, pr_dir, run_dir / "output"],
+        mirrors=_mirrors_dir(run_dir),
     )
 
     with open(raw_path, "w", encoding="utf-8") as fh:
