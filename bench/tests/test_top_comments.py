@@ -83,7 +83,7 @@ def scored_run(tmp_path):
                     "trace_path": f"{number}-trace.json",
                 }
         score = {
-            "metadata": {"profile": "core"},
+            "metadata": {"profile": "core", "ts": "2026-12-22"},
             "manifest": {
                 "requested_pr_urls": [f"{URL}{r[0]}" for r in reviews],
                 "evaluator": {"judge_pin": judge},
@@ -97,9 +97,6 @@ def scored_run(tmp_path):
             ("complete.json", {}),
         ):
             (packet / file).write_text(json.dumps(data), encoding="utf-8")
-        (run / "latest-score.json").write_text(
-            json.dumps({"epoch_id": "epoch", "score_id": judge}), encoding="utf-8"
-        )
         return str(run)
 
     return build
@@ -151,16 +148,16 @@ def test_a_ranking_failure_shows_what_node_reported(scored_run, capfd):
     assert "TypeError" in capfd.readouterr().err
 
 
-def test_each_judge_is_counted_apart_whichever_scored_last(scored_run, capsys):
+def test_each_judge_is_counted_apart(scored_run, capsys):
     row = [finding("a", "low", "latent")]
     scored_run("run", [(1, row, ["a"], True)])
     run = scored_run("run", [(1, row, [], True)], judge="second")
     assert report(capsys, run)["as_posted"]["known_bugs"] == 1
     assert report(capsys, run, "--judge", "second")["as_posted"]["known_bugs"] == 0
-    with pytest.raises(ValueError, match="one score by third"):
+    with pytest.raises(ValueError, match="no third score"):
         main([run, "--judge", "third"])
 
 
 def test_a_run_with_no_score_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="expected one score"):
+    with pytest.raises(ValueError, match=r"no .* score"):
         main([str(tmp_path)])

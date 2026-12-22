@@ -21,7 +21,7 @@ if str(REPO_ROOT) not in sys.path:
 from bench.report import RELEASES  # noqa: E402
 from bench.runner.compare import packet_precision  # noqa: E402
 from bench.runner.epochs import DEFAULT_ROOT, load_epoch, read_json  # noqa: E402
-from bench.runner.observations import load_packet  # noqa: E402
+from bench.runner.observations import judge_score_dir, load_packet  # noqa: E402
 from bench.runner.populations import resolve_population  # noqa: E402
 
 RUNS_ROOT = REPO_ROOT / "bench/workspace/runs"
@@ -32,25 +32,14 @@ RECALL_POPULATIONS = {
 }
 
 
-def judge_packet(run_dir, epoch_id, judge):
-    """The run's first complete score by ``judge``; a repeat never replaces it."""
-    packets = [
-        packet
-        for path in (Path(run_dir) / "scores" / epoch_id).glob("[!.]*")
-        if (packet := load_packet(path)).manifest.evaluator.judge_pin == judge
-    ]
-    if not packets:
-        raise ValueError(f"{Path(run_dir).name} has no {judge} score in {epoch_id}")
-    return min(packets, key=lambda p: (p.metadata["ts"], p.root.name))
-
-
 def lane_packets(lanes, epoch_id, judge, runs_root=RUNS_ROOT):
     """For each lane, the packet that counts for each PR."""
     return [
         {
             url: packet
             for run_id in lane
-            for packet in [judge_packet(Path(runs_root) / run_id, epoch_id, judge)]
+            for score in [judge_score_dir(Path(runs_root) / run_id, judge, epoch_id)]
+            for packet in [load_packet(score)]
             for url in packet.manifest.requested_pr_urls
         }
         for lane in lanes
@@ -166,7 +155,10 @@ def main(argv=None, *, runs_root=RUNS_ROOT, release=None):
             )
             for judge in epoch.evaluator_pins
         }
-        require_same_reviews(*scored.values())
+        if len(scored) == 2:
+            require_same_reviews(*scored.values())
+        elif args.disagreements:
+            raise ValueError("the epoch has no second judge to disagree with")
         if args.disagreements:
             headline, check = scored.items()
             for lane, url, bug, *sides in disagreements(headline[1], check[1], epoch):

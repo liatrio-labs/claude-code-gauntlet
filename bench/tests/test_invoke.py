@@ -200,6 +200,19 @@ def test_build_env_strips_effort_overrides_on_every_run(
     assert ambient[key] == "override"
 
 
+@pytest.mark.parametrize("auth_mode", ["api", "subscription"])
+def test_a_review_never_receives_a_key_that_only_scoring_uses(
+    tmp_path, monkeypatch, auth_mode
+):
+    monkeypatch.setattr(invoke, "_load_dotenv_key", lambda path, key: None)
+    ambient = dict.fromkeys(
+        ("AI_GATEWAY_API_KEY", "OPENAI_API_KEY", "BENCH_JUDGE_API_KEY"), "secret"
+    )
+    ambient["CLAUDE_CODE_OAUTH_TOKEN"] = "example-token"
+    env = build_env(PR, tmp_path / "run", ambient, child_auth=auth_mode)
+    assert "secret" not in env.values()
+
+
 class BuildEnvTest(InvokeTestBase):
     def test_sets_ten_bench_values(self):
         env = build_env(PR, self.run_dir, {})

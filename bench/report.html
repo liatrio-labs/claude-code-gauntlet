@@ -537,19 +537,19 @@ td.muted-cell { color: var(--ink-muted); }
 <h2>Current release</h2>
 <div class="release-progression"><article class="release-card"><h3 class="release-label">v4.0</h3><p>Session: Sonnet at low effort · judge <span class="mono">gpt-6.2-sol</span> · second judge <span class="mono">claude-opus-5-5</span></p><div class="table-wrap"><table><thead><tr><th scope="col">Measure</th><th scope="col">Lane 1</th><th scope="col">Lane 2</th><th scope="col">Lane 3</th><th scope="col">Pooled</th><th scope="col">Second judge</th></tr></thead><tbody><tr><th scope="row">Known bugs caught, all 15 PRs (66 bugs)</th><td class="num">77.3%</td><td class="num">74.2%</td><td class="num">75.8%</td><td class="num">75.8% (150/198)</td><td class="num">79.3%</td></tr><tr><th scope="row">Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs)</th><td class="num">78.0%</td><td class="num">78.0%</td><td class="num">80.0%</td><td class="num">78.7% (118/150)</td><td class="num">80.7%</td></tr><tr><th scope="row">Known bugs caught, PRs outside our six-PR tuning set (21 bugs)</th><td class="num">71.4%</td><td class="num">71.4%</td><td class="num">71.4%</td><td class="num">71.4% (45/63)</td><td class="num">73.0%</td></tr><tr><th scope="row">Comments that match a known bug (strict precision), all 15 PRs</th><td class="num">39.5%</td><td class="num">37.1%</td><td class="num">36.5%</td><td class="num">37.7%</td><td class="num">39.5%</td></tr><tr><th scope="row">Inline comments per PR</th><td class="num">9.3</td><td class="num">9.1</td><td class="num">9.5</td><td class="num">9.3</td><td class="num">9.3</td></tr></tbody></table></div><p class="release-note">Each lane pools the four PRs from its custom run at 3911db9e with the other eleven PRs from its subset run at 3bab948e.</p><p class="release-leg-run">Lane 1: <span class="mono">subset-20261115-230910-3bab948e</span> + <span class="mono">custom-20261116-034129-3911db9e</span></p><p class="release-leg-run">Lane 2: <span class="mono">subset-20261115-231648-3bab948e</span> + <span class="mono">custom-20261116-034135-3911db9e</span></p><p class="release-leg-run">Lane 3: <span class="mono">subset-20261115-231656-3bab948e</span> + <span class="mono">custom-20261116-034141-3911db9e</span></p></article></div>
 <h2>Run ledger</h2>
-<p>Spend: reviews $107.33 · scoring $18.75 · attribution —</p>
-<article>core / subset-20261115-230910-3bab948e / 06024bd7684e4dc2b2bc09766a2464c7 / 66; recall 42.4%; judge gpt-6.2-sol; descriptive score.</article>
-<article>core / subset-20261115-230910-3bab948e / 3b2c8c32177940eeaa0d3d2ab7137d4c / 66; recall 42.4%; judge claude-opus-5-5; descriptive score.</article>
-<article>core / custom-20261116-034129-3911db9e / cf1d9ef4abf24d9d86e2b0711dd1f3cf / 28; recall 82.1%; judge gpt-6.2-sol; descriptive score.</article>
-<article>core / custom-20261116-034129-3911db9e / 29f4a958dbb44a618244978a39730459 / 28; recall 89.3%; judge claude-opus-5-5; descriptive score.</article>
-<article>core / subset-20261115-231648-3bab948e / ce40fa022a9946088ee79eedc403af4a / 66; recall 47.0%; judge gpt-6.2-sol; descriptive score.</article>
-<article>core / subset-20261115-231648-3bab948e / 044a76defb354c96b32a83271ba2dc46 / 66; recall 47.0%; judge claude-opus-5-5; descriptive score.</article>
-<article>core / custom-20261116-034135-3911db9e / e49c57554f864689b97e8e65fc446c1c / 28; recall 75.0%; judge gpt-6.2-sol; descriptive score.</article>
-<article>core / custom-20261116-034135-3911db9e / 95ab4eadac064fd3909ebe544ff3f9d0 / 28; recall 85.7%; judge claude-opus-5-5; descriptive score.</article>
-<article>core / subset-20261115-231656-3bab948e / 1724e4d07ba748c4a32d33dbf4b8211e / 66; recall 42.4%; judge gpt-6.2-sol; descriptive score.</article>
-<article>core / subset-20261115-231656-3bab948e / 2aa1a957dc584982bfcbb261e6b7ea11 / 66; recall 43.9%; judge claude-opus-5-5; descriptive score.</article>
-<article>core / custom-20261116-034141-3911db9e / 4efd6922512d472b9ac05505fce7e1d6 / 28; recall 78.6%; judge gpt-6.2-sol; descriptive score.</article>
-<article>core / custom-20261116-034141-3911db9e / 8d20769cbc684c54810828e8c1123b97 / 28; recall 82.1%; judge claude-opus-5-5; descriptive score.</article>
+<p>Spend: reviews $107.33 · scoring $18.56 · attribution —</p>
+<article>core / subset-20261115-230910-3bab948e / e42a3b8ae257455990b1f40f4be87db0 / 66; recall 42.4%; judge gpt-6.2-sol; descriptive score.</article>
+<article>core / subset-20261115-230910-3bab948e / ba74a4c3533f43c188945d3cff241be0 / 66; recall 42.4%; judge claude-opus-5-5; descriptive score.</article>
+<article>core / custom-20261116-034129-3911db9e / 0c3d1de7ab6b43b39c56d3e49509a766 / 28; recall 82.1%; judge gpt-6.2-sol; descriptive score.</article>
+<article>core / custom-20261116-034129-3911db9e / aa7b03c22b244281a40cbbe8ee8ed263 / 28; recall 89.3%; judge claude-opus-5-5; descriptive score.</article>
+<article>core / subset-20261115-231648-3bab948e / cac00ba52c39441c8cc3b3c737d491af / 66; recall 47.0%; judge gpt-6.2-sol; descriptive score.</article>
+<article>core / subset-20261115-231648-3bab948e / 1df7270e8c7b4e8c99054011244c203a / 66; recall 47.0%; judge claude-opus-5-5; descriptive score.</article>
+<article>core / custom-20261116-034135-3911db9e / 7937cced6e774843815b1d21367cbbe9 / 28; recall 75.0%; judge gpt-6.2-sol; descriptive score.</article>
+<article>core / custom-20261116-034135-3911db9e / 61033b3fc9ae4d8f9ae8c238772cb5b6 / 28; recall 85.7%; judge claude-opus-5-5; descriptive score.</article>
+<article>core / subset-20261115-231656-3bab948e / fb0ecf1a834347eca88c02d2e9b3078d / 66; recall 42.4%; judge gpt-6.2-sol; descriptive score.</article>
+<article>core / subset-20261115-231656-3bab948e / d18fc78d30c5474d9b9c7ede22b5b95e / 66; recall 43.9%; judge claude-opus-5-5; descriptive score.</article>
+<article>core / custom-20261116-034141-3911db9e / 250ed5dd70df4967b30d945afe0c2f4a / 28; recall 78.6%; judge gpt-6.2-sol; descriptive score.</article>
+<article>core / custom-20261116-034141-3911db9e / 7cbd49573e2b4a6da25029fad95bd25c / 28; recall 82.1%; judge claude-opus-5-5; descriptive score.</article>
 </section>
 <section id="historical-epoch">
 <h2>Historical epoch dfc6cb4-v1</h2>

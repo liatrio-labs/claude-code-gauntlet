@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from bench.runner.epochs import in_profile, load_epoch, read_json
+from bench.runner.observations import judge_score_dir
 from bench.runner.provenance import ROOT
 from bench.runner.score import _severity_of
 
@@ -65,31 +66,9 @@ def _leads(packet: Path, binding: dict[str, Any]):
     return tuple(findings), leads
 
 
-def _score_by(run: Path, judge: str) -> tuple[Path, dict[str, Any]]:
-    """The run's score by ``judge``: the latest one if that is its own, else its only one."""
-    scores = {
-        p.parent: score
-        for p in run.glob("scores/*/*/complete.json")
-        if (score := read_json(p.parent / "scores.json"))["manifest"]["evaluator"][
-            "judge_pin"
-        ]
-        == judge
-    }
-    latest = run / "latest-score.json"
-    if latest.exists():
-        ref = read_json(latest)
-        packet = run / "scores" / ref["epoch_id"] / ref["score_id"]
-        if packet in scores:
-            return packet, scores[packet]
-    if len(scores) != 1:
-        raise ValueError(
-            f"{run.name}: expected one score by {judge}, found {len(scores)}"
-        )
-    return scores.popitem()
-
-
 def load_reviews(run: Path, judge: str) -> dict[str, Review]:
-    packet, score = _score_by(run, judge)
+    packet = judge_score_dir(run, judge)
+    score = read_json(packet / "scores.json")
     bindings = read_json(packet / "stage_trace_bindings.json")
     profile = score["metadata"]["profile"]
     reviews = {}

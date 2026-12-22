@@ -90,6 +90,18 @@ def test_an_unscored_judge_is_an_error_not_a_partial_table(
     assert not captured.out
 
 
+def test_an_epoch_with_one_judge_pools_but_has_no_disagreements(
+    scored_run, score_case, tmp_path, capsys, monkeypatch
+):
+    scored_run("run", [score_case.url], {EPOCH.judge_pin: (0,)})
+    monkeypatch.setattr(
+        release_scores, "load_epoch", lambda: replace(EPOCH, cross_check_pin=None)
+    )
+    options = {"runs_root": tmp_path / "runs", "release": _release(("run",))}
+    assert release_scores.main(["--disagreements"], **options) == 2
+    assert "no second judge" in capsys.readouterr().err
+
+
 def test_judges_that_scored_different_attempts_are_not_compared(
     scored_run, score_case, tmp_path, capsys
 ):

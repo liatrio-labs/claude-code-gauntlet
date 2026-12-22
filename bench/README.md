@@ -242,7 +242,8 @@ how the candidates were produced and how the row is labeled.
   key, reaches both judges and is used first. Otherwise `gpt-6.2-sol` uses
   `OPENAI_API_KEY`, and `claude-opus-5-5` uses `BENCH_JUDGE_API_KEY` or `ANTHROPIC_API_KEY`.
 - Through the gateway, only the model's own maker may answer, and each request names the
-  reasoning effort that the maker uses by default. The prices are the same.
+  reasoning effort `medium`, the default in both makers' documentation. The gateway's own
+  cost for a test call to each judge matched the prices in `bench/runner/judges.py`.
 - `bench/golden/epoch.json` pins both judges. `judge_pin` is the headline judge,
   **`gpt-6.2-sol`**, whose scores are the published ones. `cross_check_pin` is
   **`claude-opus-5-5`**, which scores the same reviews when `--judge` names it.
@@ -250,7 +251,7 @@ how the candidates were produced and how the row is labeled.
   `python3 bench/release_scores.py --disagreements`.
 - Every score records its judge, and a comparison refuses scores from different judges.
   Scoring also refuses a `MARTIAN_MODEL` env var that disagrees with the selected judge.
-- Neither provider offers a dated id for its model, so a pin does not freeze the model.
+- Both pins are undated model names, so a pin does not freeze the model.
   Each score's usage receipts record the model id the provider answered with.
 - `bench/runner/judges.py` holds each judge's endpoints, key names and prices. A pin
   without an entry there is refused before anything is sent.

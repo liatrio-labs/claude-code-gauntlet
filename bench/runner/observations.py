@@ -205,6 +205,8 @@ class Candidate:
     issue_id: str | None = None
     test_claim: bool | None = None
     test_site: bool | None = None
+    # The scorer tied this comment, or a duplicate of it, to a known bug.
+    scorer_matched: bool = False
 
     def __post_init__(self):
         if self.surface == "body" and not self.issue_id:
@@ -366,8 +368,49 @@ def publish_packet(pending: Path, final: Path):
     pending.rename(final)
 
 
-def bucket_candidate_ids(bugs):
-    return {m.candidate_id for bug in bugs for m in bug.matches}
+def bucket_candidate_ids(bugs, candidates):
+    """Every comment that matched a known bug, so is neither an extra nor noise.
+
+    A bug keeps only its best match, so the other comments that matched it are known
+    from the candidates alone.
+    """
+    return {m.candidate_id for bug in bugs for m in bug.matches} | {
+        c.candidate_id for c in candidates if c.scorer_matched
+    }
+
+
+def judge_score_dir(run_dir, judge, epoch_id="*") -> Path:
+    """The run's first complete score by ``judge``; a repeat never replaces it."""
+    scores = [
+        (data["metadata"]["ts"], receipt.parent)
+        for receipt in (Path(run_dir) / "scores").glob(
+            f"{epoch_id}/[!.]*/complete.json"
+        )
+        if (data := read_json(receipt.with_name("scores.json")))["manifest"][
+            "evaluator"
+        ]["judge_pin"]
+        == judge
+    ]
+    if not scores:
+        raise ValueError(f"{Path(run_dir).name} has no {judge} score in {epoch_id}")
+    if len({path.parent for _, path in scores}) > 1:
+        raise ValueError(f"{Path(run_dir).name} has {judge} scores in several epochs")
+    return min(scores)[1]
+
+
+def with_scorer_matches(candidates, evaluations, tool="deep-review"):
+    """Mark each comment that the scorer did not count as a false positive."""
+    false_positives = set()
+    for url, tools in evaluations.items():
+        ev = tools.get(tool) or {}
+        texts = {row["candidate"] for row in ev.get("false_positives", ())}
+        if len(texts) != ev.get("fp", 0):
+            raise ValueError("the scorer's false positives disagree with their count")
+        false_positives |= {(url, text) for text in texts}
+    return tuple(
+        replace(c, scorer_matched=(c.pr_url, c.text) not in false_positives)
+        for c in candidates
+    )
 
 
 def candidate_records(
@@ -660,7 +703,7 @@ class ScorePacket(StoredScore):
         all_surface = None
         if self.surface_view is not None:
             view = self.surface_view
-            matched = bucket_candidate_ids(view.observations)
+            matched = bucket_candidate_ids(view.observations, view.candidates)
             groups = dedup_groups(
                 read_json(self.root / "surface-all/dedup_groups.json"),
                 view.candidates,
@@ -704,7 +747,7 @@ def bucket_metrics(candidates, observations, adjudications):
     total = len(candidates)
     counts = dict.fromkeys(("golden_matched", "valid_extra", "noise"), 0)
     counts.update(Counter(a.bucket for a in adjudications))
-    counts["golden_matched"] = len(bucket_candidate_ids(observations))
+    counts["golden_matched"] = len(bucket_candidate_ids(observations, candidates))
     severity = dict(Counter(_severity_of(c.text) for c in candidates))
     return {
         "valid_extra_rate": counts["valid_extra"] / total if total else 0.0,
@@ -847,7 +890,7 @@ def _load_packet(path, epoch=None, *, allow_pending=False):
     )
     if tuple(replace(o, loss=None) for o in data.observations) != rebuilt:
         raise ValueError("observation receipt join mismatch")
-    matched = bucket_candidate_ids(data.observations)
+    matched = bucket_candidate_ids(data.observations, data.candidates)
     remaining = {
         c.candidate_id: c for c in data.candidates if c.candidate_id not in matched
     }
@@ -906,7 +949,10 @@ def validate_surface_view(path, inline_bugs, request, view, failures):
     if (
         set(raw) != set(request.requested_pr_urls)
         or any(set(tools) != {"deep-review"} for tools in raw.values())
-        or tuple(replace(c, dedup_group_id="") for c in view.candidates) != rebuilt
+        or tuple(
+            replace(c, dedup_group_id="", scorer_matched=False) for c in view.candidates
+        )
+        != rebuilt
         or view.evaluator_id != request.evaluator.evaluator_id
     ):
         raise ValueError("surface candidate or evaluator join mismatch")
@@ -929,10 +975,9 @@ def validate_surface_view(path, inline_bugs, request, view, failures):
     )
     if view.observations != rebuilt_bugs:
         raise ValueError("surface observation join mismatch")
+    matched = bucket_candidate_ids(view.observations, view.candidates)
     remaining = {
-        c.candidate_id: c
-        for c in view.candidates
-        if c.candidate_id not in bucket_candidate_ids(view.observations)
+        c.candidate_id: c for c in view.candidates if c.candidate_id not in matched
     }
     contexts = {c.candidate_id: c for c in view.contexts}
     if (

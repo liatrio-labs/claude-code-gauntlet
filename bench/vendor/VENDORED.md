@@ -27,11 +27,10 @@ Online extraction, dashboards and label generation are excluded.
 The vendor environment requires Python >=3.11 with openai/tqdm; harness code is
 Python 3.10 stdlib-only. Opt-in attribution scores only eliminated discovery versions as pseudo-tools
 in a separate scorer pass. Delivered dimension credit uses trace provenance.
-A local recording proxy captures only response model and token counts, with no
-vendored scorer changes. Every matched dedup sibling leaves adjudication.
+A local proxy sends each request on to the judge, renamed for the gateway where that is
+the route, and records only the response model and token counts. Every matched dedup sibling leaves adjudication.
 
 The old epochs `dfc6cb4-v1` and `e616e84-v1` are available only in git history. Their
 recorded ledger rows and baseline scores retain their epoch and are never compared with
 active scores. `e616e84-v1` has the same known bugs and a different judge. `bench/golden/historical_baselines.json` preserves the recorded baseline
-scores for historical reporting. Calibration and paid rescoring remain
-pending; no new paid measurement is claimed here.
+scores for historical reporting.

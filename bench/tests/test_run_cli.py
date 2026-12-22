@@ -1420,7 +1420,9 @@ class ChildAuthJudgeKeyNoteTest(RunTestBase):
         self.assertIn("--check", note)
 
     def test_ambient_judge_key_silences_it(self):
-        self.assertIsNone(self._note({"OPENAI_API_KEY": "k"}))
+        for name in ("OPENAI_API_KEY", "AI_GATEWAY_API_KEY"):
+            with self.subTest(name):
+                self.assertIsNone(self._note({name: "k"}))
 
     def test_dotenv_key_silences_it(self):
         env_file = self.tmp / "bench.env"
