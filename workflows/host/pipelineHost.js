@@ -14,9 +14,24 @@
 //   - Resolves to their results in input order, each copied as above.
 //   - A thunk that throws or rejects yields null in its place and never rejects the call.
 //
+// A host with a shell may add a third.
+//
+// runScript({ label, argv, cwd, outputPath }) runs one of the plugin's scripts, without a shell.
+//   - `cwd` is the repository under review, so a program found there must never run.
+//   - Resolves to { exitCode, stdout, stderr, output } whatever the exit code is. `output` is the
+//     text of the file at `outputPath`, resolved against `cwd`, or null.
+//   - Rejects when the script did not start or did not finish.
+//   - Without this call, the executor agent runs each script and copies its answer back.
+//
+// An agent failure that no retry can repair, such as an unknown model or a rejected credential,
+// rejects with an Error whose `permanent` is true. The review then ends with `ok: false` and
+// nothing to post. A usage limit or a lost connection is not permanent.
+//
 // The pipeline has no clock, disk or randomness. The time and the run's nonce arrive in `args`,
 // and a resumed run gets its finished phases back through `args.checkpoints`.
-import { readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import { basename, delimiter, extname, isAbsolute, join, resolve } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
 
 // Shared rules a host needs. An adapter takes them from here and never from workflows/src.
@@ -38,18 +53,52 @@ export async function parallel(thunks) {
   }));
 }
 
-// Runs inside the sandbox. Values cross as JSON text and errors as their message, because the
-// pipeline compares prototypes and an object from outside would fail that comparison.
+// The answer can hold every finding of a slice, so the default buffer is too small.
+const SCRIPT_MAX_BUFFER = 64 * 1024 * 1024;
+
+// `cwd` is the repository under review, which may hold a program named like the interpreter.
+// Windows looks there first, and so does a relative PATH entry, so only absolute entries count.
+function findProgram(name) {
+  if (isAbsolute(name)) return name;
+  if (basename(name) !== name) throw new Error(`${name} is a relative path`);
+  const extensions = process.platform === 'win32' && !extname(name)
+    ? (process.env.PATHEXT || '.COM;.EXE').split(';').filter(Boolean) : [''];
+  for (const folder of (process.env.PATH || '').split(delimiter).filter(isAbsolute)) {
+    for (const extension of extensions) {
+      const path = join(folder, name + extension);
+      try { accessSync(path, constants.X_OK); if (statSync(path).isFile()) return path; } catch { /* not in this folder */ }
+    }
+  }
+  throw new Error(`${name} is not on PATH`);
+}
+
+// A host with a local shell can use this as its `runScript`.
+export function runScript({ argv: [command, ...args], cwd, outputPath }, { timeout = 600_000 } = {}) {
+  return new Promise((done, fail) => {
+    execFile(findProgram(command), args, { cwd, timeout, maxBuffer: SCRIPT_MAX_BUFFER }, (error, stdout, stderr) => {
+      if (error && !Number.isInteger(error.code)) return fail(error);
+      let output = null;
+      if (outputPath) try { output = readFileSync(resolve(cwd, outputPath), 'utf8'); } catch { /* the script wrote no file */ }
+      return done({ exitCode: error ? error.code : 0, stdout, stderr, output });
+    });
+  });
+}
+
+// Runs inside the sandbox. Values cross as JSON text, and errors as their message and permanence,
+// because the pipeline compares prototypes and an object from outside would fail that comparison.
 const SANDBOX = `(body) => {
   const inside = async (call) => {
     let text;
-    try { text = await call(); } catch (error) { throw new Error(String(error?.message ?? error)); }
+    try { text = await call(); } catch (error) {
+      throw Object.assign(new Error(String(error?.message ?? error)), error?.permanent === true ? { permanent: true } : {});
+    }
     return JSON.parse(text);
   };
-  return async (args, agent, parallel) => JSON.stringify(await body(JSON.parse(args),
+  return async (args, agent, parallel, runScript) => JSON.stringify(await body(JSON.parse(args),
     (prompt, options) => inside(() => agent(prompt, JSON.stringify(options))),
     (thunks) => inside(() => parallel(thunks)),
-    undefined));
+    undefined,
+    runScript && ((request) => inside(() => runScript(JSON.stringify(request))))));
 }`;
 
 // The bundle is an async function body that ends in a top-level return, so it cannot be imported.
@@ -59,7 +108,7 @@ const SANDBOX = `(body) => {
 export function pipelineFromSource(source) {
   const version = /^const PIPELINE_VERSION = '([^']+)'/m.exec(source)?.[1];
   if (!version) throw new Error('not a built Code Gauntlet pipeline: no PIPELINE_VERSION');
-  const body = `(async (args, agent, parallel, pipeline) => {${source.replace(/^export const meta\b/m, 'const meta')}\n})`;
+  const body = `(async (args, agent, parallel, pipeline, runScript) => {${source.replace(/^export const meta\b/m, 'const meta')}\n})`;
   return {
     version,
     async run(args, host) {
@@ -70,7 +119,8 @@ export function pipelineFromSource(source) {
       try {
         envelope = await start(JSON.stringify(args),
           async (prompt, options) => JSON.stringify(plainCopy(await host.agent(prompt, JSON.parse(options)))),
-          async (thunks) => JSON.stringify(plainCopy(await host.parallel(thunks))));
+          async (thunks) => JSON.stringify(plainCopy(await host.parallel(thunks))),
+          host.runScript && (async (request) => JSON.stringify(plainCopy(await host.runScript(JSON.parse(request))))));
       } catch (error) { throw new Error(String(error?.message ?? error)); }
       return JSON.parse(envelope);
     },
@@ -91,26 +141,34 @@ export function attemptCounter() {
   };
 }
 
+// An absent field is recorded as null, so a replay notices one that appears or disappears.
+const agentRequest = (prompt, { label, agentType = null, model = null, schema = null }) => ({ label, agentType, model, schema, prompt });
+
 export const RECORD_VERSION = 1;
 
 // Runs one review and returns the record that replayHost answers from.
 export async function recordReview(pipeline, args, host) {
   const calls = [];
   const nextAttempt = attemptCounter();
-  const agent = async (prompt, options) => {
-    const { label, agentType = null, model = null, schema = null } = options;
-    const call = { seq: calls.length, label, attempt: nextAttempt(label), agentType, model, schema, prompt };
+  const record = async (request, run) => {
+    const call = { seq: calls.length, label: request.label, attempt: nextAttempt(request.label), ...request };
     calls.push(call);
     try {
-      call.result = plainCopy(await host.agent(prompt, options));
+      call.result = plainCopy(await run());
       return call.result;
     } catch (error) {
       call.error = String(error?.message ?? error);
+      if (error?.permanent === true) call.permanent = true;
       throw error;
     }
   };
+  const recording = {
+    agent: (prompt, options) => record(agentRequest(prompt, options), () => host.agent(prompt, options)),
+    parallel: (thunks) => host.parallel(thunks),
+  };
+  if (host.runScript) recording.runScript = (request) => record(request, () => host.runScript(request));
   const received = plainCopy(args);
-  const envelope = await pipeline.run(received, { agent, parallel: (thunks) => host.parallel(thunks) });
+  const envelope = await pipeline.run(received, recording);
   return plainCopy({ version: RECORD_VERSION, pipelineVersion: pipeline.version, args: received, calls, envelope });
 }
 
@@ -122,28 +180,30 @@ export function replayHost(record) {
   const recorded = new Map(record.calls.map((call) => [`${call.label}#${call.attempt}`, call]));
   const nextAttempt = attemptCounter();
   const found = [];
-  const agent = async (prompt, options) => {
-    const attempt = nextAttempt(options.label);
-    const key = `${options.label}#${attempt}`;
+  const answer = ({ label, ...request }) => {
+    const attempt = nextAttempt(label);
+    const key = `${label}#${attempt}`;
     const call = recorded.get(key);
-    const at = { label: options.label, attempt };
+    const at = { label, attempt };
     if (!call) {
       found.push({ ...at, kind: 'unrecorded' });
       throw new Error(`replay: ${key} was not recorded`);
     }
     recorded.delete(key);
-    const { agentType = null, model = null, schema = null } = options;
-    const request = plainCopy({ prompt, agentType, model, schema });
-    for (const [field, value] of Object.entries(request)) {
+    for (const [field, value] of Object.entries(plainCopy(request))) {
       if (Object.hasOwn(call, field) && JSON.stringify(call[field]) !== JSON.stringify(value)) {
         found.push({ ...at, kind: field, recorded: call[field], sent: value });
       }
     }
-    if (Object.hasOwn(call, 'error')) throw new Error(call.error);
+    if (Object.hasOwn(call, 'error')) throw Object.assign(new Error(call.error), call.permanent ? { permanent: true } : {});
     return plainCopy(call.result);
   };
+  // The pipeline takes a different route when a host can run scripts, so the replay offers the
+  // call only if the recorded host did.
+  const ranScripts = record.calls.some((call) => Object.hasOwn(call, 'argv'));
   return {
-    agent,
+    agent: async (prompt, options) => answer(agentRequest(prompt, options)),
+    ...(ranScripts ? { runScript: async (request) => answer(request) } : {}),
     parallel,
     differences: () => [...found, ...[...recorded.values()].map(({ label, attempt }) => ({ label, attempt, kind: 'unused' }))],
   };

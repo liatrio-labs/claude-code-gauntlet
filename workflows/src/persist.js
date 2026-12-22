@@ -1,9 +1,9 @@
-import { defineAgentCall } from './agentCalls.js';
+import { defineAgentCall, defineScriptCall } from './agentCalls.js';
 import { pathEscapeReason, persistPlanPath, plannedArtifactPaths, requireAbsoluteOutputDir } from './outputPaths.js';
 import { hardenEscapeRuns, persistDerivable, persistPlan, persistPrimaries, returnPersistPlan, writerPayload } from './persistPlan.js';
 import { trustedScriptPath } from './paths.js';
 import { modelFor, TRUSTED_SCRIPT_BASENAMES } from './registry.js';
-import { pythonArgv, shellWord } from './wire.js';
+import { pythonArgv } from './wire.js';
 
 const WRITER_SCHEMA = {
   type: 'object',
@@ -16,7 +16,7 @@ const WRITTEN_SCHEMA = {
 
 const callWriter = defineAgentCall('persist:writer', () => WRITER_SCHEMA);
 const callEntriesWriter = defineAgentCall('persist:entries', () => WRITTEN_SCHEMA);
-const callAssemble = defineAgentCall('persist:assemble', () => ASSEMBLE_RECEIPT_SCHEMA);
+const callAssemble = defineScriptCall('persist:assemble', () => ASSEMBLE_RECEIPT_SCHEMA);
 
 // The schema accepts empty or partial echoes, so all planned paths need independent coverage.
 // A self-reported echo checks consistency and liveness; it cannot prove a disk write.
@@ -230,9 +230,8 @@ async function attemptDerivedPersist(c, entries, planPath, plan, paths, outputDi
 
   let receipt;
   try {
-    receipt = await callAssemble(c, assemblePrompt(assembleScriptPath, planPath, python), {
+    receipt = await callAssemble(c, { argv: [...pythonArgv(python), assembleScriptPath, '--plan', planPath] }, {
       label: 'assemble-artifacts',
-      agentType: 'code-gauntlet:executor',
       model: modelFor('code-gauntlet:executor', policy),
     });
   } catch (e) {
@@ -390,8 +389,3 @@ const ASSEMBLE_RECEIPT_SCHEMA = {
     errors: { type: 'array', items: { type: 'string' } },
   },
 };
-
-// Shell quoting keeps paths with spaces in one argument without exposing shell operators.
-function assemblePrompt(scriptPath, planPath, python) {
-  return `${pythonArgv(python).map(shellWord).join(' ')} ${shellWord(scriptPath)} --plan ${shellWord(planPath)}`;
-}

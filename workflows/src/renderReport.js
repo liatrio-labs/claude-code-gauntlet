@@ -836,6 +836,10 @@ function methodologyRows(input, rawFindings) {
   }).join(', ');
   rows.push(['Per-stage models', models]);
 
+  if (input.directScripts) {
+    rows.push(['Script execution', 'the host ran the pipeline scripts directly, with no agent copying their output']);
+  }
+
   const tier = input.deliveryTier ?? 'all';
   const cap = typeof input.deliveryCap === 'number' ? String(input.deliveryCap) : 'uncapped';
   rows.push(['Delivery selection', `selection policy: tier=${inline(tier)}, cap=${inline(cap)}`]);

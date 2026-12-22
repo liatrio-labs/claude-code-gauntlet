@@ -44,7 +44,7 @@
     }
   },
   "javascript": {
-    "globals": ["args", "agent", "parallel", "pipeline"]
+    "globals": ["args", "agent", "parallel", "pipeline", "runScript"]
   },
   "files": {
     "includes": [
