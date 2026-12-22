@@ -55,8 +55,8 @@ from bench.runner.isolation import (
     AGENT_POINTERS,
     ISOLATION_ENV,
     confine,
-    drop_links,
     own_objects,
+    settle,
 )
 from bench.runner.judges import scoring_only_keys
 from bench.runner.ledger import API_AUTH_MODE, AUTH_MODES, SUBSCRIPTION_AUTH_MODE
@@ -396,6 +396,8 @@ def _iter_new_wf_paths(root, baseline, worktree=None):
     if not root.is_dir():
         return
     for path in sorted(root.rglob("wf_*.json")):
+        if path.is_symlink():
+            continue
         try:
             resolved = str(path.resolve())
             st = path.stat()
@@ -803,7 +805,7 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     config_dir = login or claude_home / "config"
     if login and child_auth == SUBSCRIPTION_AUTH_MODE:
         _link_keychain(claude_home)
-    # Its shims look for runtimes under HOME, where they would install another copy.
+    # The shims mise puts on PATH look for runtimes under HOME, and install them when missing.
     runtimes = Path(base_env.get("HOME") or claude_home) / ".local" / "share" / "mise"
     if runtimes.is_dir():
         env.setdefault("MISE_DATA_DIR", str(runtimes))
@@ -1653,7 +1655,7 @@ def invoke_review(
             _kill_group(proc)
             with suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=10)
-            drop_links(pr_dir, run_dir / "output", keep=[worktree])
+            settle(proc, pr_dir, run_dir / "output", keep=[worktree])
             # A killed child may have left the plugin repo dirty; reset so the NEXT PR
             # starts from a clean plugin (this PR is already invalid via 'timeout').
             leftover = _plugin_mutations(REPO_ROOT, baseline_dirty)
@@ -1669,8 +1671,12 @@ def invoke_review(
                 "timeout", raw_json_path=str(raw_path), reason="watchdog_timeout"
             )
 
-    drop_links(pr_dir, run_dir / "output", keep=[worktree])
-    raw_text = raw_path.read_text(errors="replace", encoding="utf-8")
+    settle(proc, pr_dir, run_dir / "output", keep=[worktree])
+    raw_text = (
+        raw_path.read_text(errors="replace", encoding="utf-8")
+        if raw_path.is_file()
+        else ""
+    )
     envelope = parse_result_envelope(raw_text)
     # The receipt may live in stdout, the envelope .result, or a report .md — collected
     # into pr_dir by run.py, or still in the shared output dir at echo-check time.

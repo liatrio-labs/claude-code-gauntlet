@@ -378,7 +378,7 @@ def launch(command, source, dest, auth, timeout, *, tree, mirrors):
             process.wait()
             raise
         finally:
-            invoke.drop_links(dest, keep=[dest / "worktree"])
+            invoke.settle(process, dest, keep=[dest / "worktree"])
             invoke.collect_workflow_records(home, dest, baseline, dest / "worktree")
     if code:
         raise ValueError(f"replay child exited {code}; see {dest / 'raw.json'}")

@@ -308,11 +308,11 @@ def invoke_anchor(
             out, _ = proc.communicate(timeout=10)
         except (subprocess.TimeoutExpired, ValueError, OSError):
             out = ""
-        invoke.drop_links(pr_dir, run_dir / "output", keep=[worktree])
+        invoke.settle(proc, pr_dir, run_dir / "output", keep=[worktree])
         raw_path.write_text(out or "", encoding="utf-8")
         return result("timeout", reason="watchdog_timeout")
 
-    invoke.drop_links(pr_dir, run_dir / "output", keep=[worktree])
+    invoke.settle(proc, pr_dir, run_dir / "output", keep=[worktree])
     raw_path.write_text(out or "", encoding="utf-8")
     envelope = invoke.parse_result_envelope(out)
     if invoke._has_askuserquestion(out, envelope):

@@ -1,5 +1,6 @@
 """What a confined review can and cannot reach, tried through the real sandbox."""
 
+import os
 import socket
 import subprocess
 import sys
@@ -123,10 +124,15 @@ def test_a_review_leaves_nothing_that_steers_the_next(machine, name):
     (login / "skills").mkdir()
     assert not attempt("touch", str(login / name))
     assert attempt("touch", str(login / "history.jsonl"))
+
+
+@macos
+def test_a_review_writes_only_scratch_folders_in_the_shared_home(machine):
+    _, attempt = machine
     home = Path(attempt.env["HOME"])
     assert not attempt("touch", str(home / ".zshenv"))
     assert not attempt("mkdir", str(home / "Library" / "Python"))
-    assert not attempt("mv", str(home / "tmp"), str(home / "tmp" / "moved"))
+    assert not attempt("mv", str(home / "tmp"), str(home / ".cache" / "moved"))
     assert attempt("touch", str(home / "tmp" / "note"))
 
 
@@ -136,7 +142,7 @@ def test_a_review_cannot_link_to_a_file_it_may_not_write(machine):
     assert not attempt("ln", str(files["private"]), str(files["hidden"].with_name("x")))
 
 
-def test_the_harness_drops_links_a_review_planted(tmp_path):
+def test_the_harness_clears_what_a_review_left_in_its_way(tmp_path):
     target = tmp_path / "outside.txt"
     target.write_text("mine", encoding="utf-8")
     review = tmp_path / "pr-1"
@@ -148,7 +154,11 @@ def test_the_harness_drops_links_a_review_planted(tmp_path):
         link.symlink_to(target)
     alias = tmp_path / "alias"
     alias.symlink_to(tmp_path)
-    isolation.drop_links(alias / "pr-1", output, keep=[review / "worktree"])
+    os.mkfifo(output / "pipe")
+    left = subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
+    isolation.settle(left, alias / "pr-1", output, keep=[review / "worktree"])
+    assert left.wait(timeout=10) < 0
+    assert not (output / "pipe").exists()
     assert kept.is_symlink()
     assert not any(link.is_symlink() for link in planted)
     assert target.read_text(encoding="utf-8") == "mine"

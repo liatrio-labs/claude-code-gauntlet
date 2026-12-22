@@ -26,7 +26,6 @@ import pytest
 from bench.runner import invoke
 from bench.runner.costs import parse_costs
 from bench.runner.invoke import InvokeResult, build_env, invoke_review
-from bench.runner.isolation import AGENT_POINTERS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -254,9 +253,32 @@ def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
 
 
 def test_build_env_drops_the_pointers_to_the_operators_agents(tmp_path):
-    ambient = {name: "/a/socket" for name in AGENT_POINTERS}
+    pointers = ("SSH_AUTH_SOCK", "SSH_AGENT_PID", "TMUX", "TMUX_PANE")
+    ambient = dict.fromkeys(pointers, "/a/socket")
     env = build_env(PR, tmp_path / "runs" / "r1", {**ambient, "ANTHROPIC_API_KEY": "k"})
-    assert not set(AGENT_POINTERS) & set(env)
+    assert not set(pointers) & set(env)
+
+
+def test_output_a_review_swapped_for_a_link_fails_the_review(tmp_path, monkeypatch):
+    run_dir = tmp_path / "workspace" / "runs" / "r1"
+    raw = run_dir / invoke.pr_dir_name(PR) / "raw.json"
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"type": "result", "result": "mine"}', encoding="utf-8")
+    claude = tmp_path / "bin" / "claude"
+    claude.parent.mkdir()
+    claude.write_text(
+        '#!/bin/sh\n[ "$1" = --version ] && echo "9.9.9 (Claude Code)" && exit\n'
+        f'ln -sf "{outside}" "{raw}"\n',
+        encoding="utf-8",
+    )
+    claude.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{claude.parent}{os.pathsep}{os.environ['PATH']}")
+    (tmp_path / "wt").mkdir()
+    review = invoke_review(
+        tmp_path / "wt", PR, run_dir, timeout_s=30, tool="deep-review-v3"
+    )
+    assert review.status != "ok"
+    assert not raw.exists()
 
 
 def test_a_review_runs_the_operators_installed_runtimes(tmp_path):

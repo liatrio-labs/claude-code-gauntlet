@@ -10,8 +10,10 @@ hostile build script. It is not a boundary for code written to attack this harne
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+from contextlib import suppress
 from itertools import chain
 from pathlib import Path
 
@@ -21,9 +23,9 @@ __all__ = [
     "OPT_OUT",
     "IsolationError",
     "confine",
-    "drop_links",
     "isolation_mode",
     "own_objects",
+    "settle",
 ]
 
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -137,22 +139,28 @@ def _any_case(pattern):
     return re.sub(r"[A-Za-z]", lambda m: f"[{m[0].lower()}{m[0].upper()}]", pattern)
 
 
-def drop_links(*folders, keep=()):
-    """Remove links a review left in ``folders``, before the harness writes there unconfined."""
+def settle(proc, *folders, keep=()):
+    """End what a review left running, then clear the way for the harness's own writes.
+
+    The harness works unconfined in ``folders``, so a link would take its writes elsewhere and a
+    pipe would block its reads.
+    """
+    with suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL)
     keep = {Path(path).resolve() for path in keep}
     walks = (os.walk(Path(folder).resolve()) for folder in folders)
     for parent, inner, files in chain.from_iterable(walks):
         inner[:] = [name for name in inner if Path(parent, name) not in keep]
         for name in (*inner, *files):
             path = Path(parent, name)
-            if path.is_symlink():
-                path.unlink()
+            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                path.unlink(missing_ok=True)
 
 
 def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     """The command that runs ``cmd`` with no MCP tool and no file outside this review.
 
-    ``work`` lists the folders the review writes, beside its isolated home and login. The git
+    ``work`` lists the folders the review writes, beside its login and its home's scratch. The git
     ``mirrors`` behind the worktree are read-only, because the harness runs git in them later.
     ``plugin`` is readable except for its bench folder and history, which hold the answer keys;
     the harness code stays readable for the pinned `gh` stand-in. ``hidden`` closes files inside
@@ -172,13 +180,12 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     if env.get("GH_CONFIG_DIR"):
         readable.append(Path(env["GH_CONFIG_DIR"]))
     roots = [Path(path) for path in work]
-    for path in roots:
+    scratch = [home / name for name in _HOME_SCRATCH]
+    for path in (*roots, *scratch, *(path.parent for path in scratch)):
         if path.is_symlink():
             raise IsolationError(
                 f"{path} is a link, so a review could aim it anywhere."
             )
-    readable.append(home)
-    scratch = [home / name for name in _HOME_SCRATCH]
     for path in scratch:
         path.mkdir(parents=True, exist_ok=True)
     writable = [*roots, *scratch, Path(env["CLAUDE_CONFIG_DIR"])]
