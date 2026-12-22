@@ -1,7 +1,9 @@
 """What a confined review can and cannot reach, tried through the real sandbox."""
 
+import socket
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -59,6 +61,7 @@ def machine(tmp_path, monkeypatch):
         )
         at = confined.index("--disallowedTools")
         del confined[at : at + 2]
+        confined.remove("--strict-mcp-config")
         return subprocess.run(confined, env=env, capture_output=True).returncode == 0
 
     attempt.env = env
@@ -111,6 +114,79 @@ def test_a_review_cannot_hand_work_to_a_process_outside(machine, launcher):
 
 
 @macos
+@pytest.mark.parametrize(
+    "name", ["settings.json", "CLAUDE.md", "skills/a.md", "agents", "Agents"]
+)
+def test_a_review_leaves_nothing_that_steers_the_next(machine, name):
+    files, attempt = machine
+    login = files["login"].parent
+    (login / "skills").mkdir()
+    assert not attempt("touch", str(login / name))
+    assert attempt("touch", str(login / "history.jsonl"))
+    home = Path(attempt.env["HOME"])
+    assert not attempt("touch", str(home / ".zshenv"))
+    assert not attempt("mkdir", str(home / "Library" / "Python"))
+    assert not attempt("mv", str(home / "tmp"), str(home / "tmp" / "moved"))
+    assert attempt("touch", str(home / "tmp" / "note"))
+
+
+@macos
+def test_a_review_cannot_link_to_a_file_it_may_not_write(machine):
+    files, attempt = machine
+    assert not attempt("ln", str(files["private"]), str(files["hidden"].with_name("x")))
+
+
+def test_the_harness_drops_links_a_review_planted(tmp_path):
+    target = tmp_path / "outside.txt"
+    target.write_text("mine", encoding="utf-8")
+    review = tmp_path / "pr-1"
+    kept = review / "worktree" / "link"
+    output = tmp_path / "output"
+    planted = [review / "raw.txt", review / "workflows" / "wf_1.json", output / "a.md"]
+    for link in (kept, *planted):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path)
+    isolation.drop_links(alias / "pr-1", output, keep=[review / "worktree"])
+    assert kept.is_symlink()
+    assert not any(link.is_symlink() for link in planted)
+    assert target.read_text(encoding="utf-8") == "mine"
+
+
+@macos
+def test_a_review_reaches_no_process_outside_through_a_local_socket(machine):
+    files, attempt = machine
+    connect = "import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])"
+    with tempfile.TemporaryDirectory(dir="/private/tmp") as folder:
+        path = f"{folder}/server"
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(path)
+            server.listen()
+            reach = [sys.executable, "-c", connect, path]
+            assert subprocess.run(reach, env=attempt.env).returncode == 0
+            assert not attempt(*reach)
+
+
+@macos
+@pytest.mark.parametrize("key", [None, "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"])
+def test_a_review_opens_the_keychain_file_only_to_sign_in(machine, key):
+    files, attempt = machine
+    real = files["icloud"].parents[1] / "Keychains"
+    real.mkdir()
+    for name in ("login.keychain-db", "other.keychain-db"):
+        (real / name).write_text("content", encoding="utf-8")
+    link = Path(attempt.env["HOME"]) / "Library" / "Keychains"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(real)
+    if key:
+        attempt.env[key] = "example"
+    assert attempt("cat", str(link / "login.keychain-db")) is (key is None)
+    assert attempt("touch", str(real / "login.keychain-db.sb-1")) is (key is None)
+    assert not attempt("cat", str(link / "other.keychain-db"))
+
+
+@macos
 def test_the_pinned_gh_stand_in_runs_inside(machine):
     _, attempt = machine
     assert attempt(sys.executable, "-c", "import json")
@@ -134,7 +210,7 @@ def test_a_review_cannot_replace_the_links_the_next_review_trusts(machine):
         assert not attempt("mv", str(folder), str(folder.with_name("moved")))
     target = str(files["private"].parent)
     assert not attempt("ln", "-s", target, str(home / "Library" / "Keychains"))
-    assert attempt("touch", str(home / "Library" / "state"))
+    assert attempt("touch", str(home / "Library" / "Caches" / "state"))
 
 
 @macos
@@ -187,8 +263,13 @@ def test_every_review_starts_without_connectors_or_mcp_tools(tmp_path):
             ["claude", *args], env, plugin=tmp_path, work=[tmp_path], mirrors=tmp_path
         )
 
-    assert confined("-p")[1:3] == ["--disallowedTools", "mcp__*"]
-    assert confined("--disallowedTools", "Write", "-p")[1:3] == [
+    assert confined("-p")[1:4] == [
+        "--disallowedTools",
+        "mcp__*",
+        "--strict-mcp-config",
+    ]
+    assert confined("--disallowedTools", "Write", "-p")[1:4] == [
+        "--strict-mcp-config",
         "--disallowedTools",
         "Write,mcp__*",
     ]

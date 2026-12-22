@@ -359,6 +359,10 @@ runs and this repository's `bench/` folder, with the answer keys and `bench/.env
 it. Elsewhere a run refuses to start unless `BENCH_ALLOW_OPEN_DISK=1` is set, which suits a
 disposable machine that holds nothing private. `run.json` records the choice as `isolation`.
 
+A review reaches the network but no local socket, so it cannot ask a process outside to act for it.
+The login's settings, skills and plugins are read-only while it runs. A run that signs in through
+the macOS keychain opens the login keychain file, because Claude Code keeps its login there.
+
 Reviews that share a login also share its home: the session records and temp files of the others
 stay readable. Give runs separate `BENCH_CLAUDE_HOME` folders where that matters.
 

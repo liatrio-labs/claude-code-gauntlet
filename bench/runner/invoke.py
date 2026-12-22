@@ -51,7 +51,13 @@ from bench.runner.contracts import (
     pr_dir_name,
 )
 from bench.runner.costs import parse_costs
-from bench.runner.isolation import ISOLATION_ENV, confine, own_objects
+from bench.runner.isolation import (
+    AGENT_POINTERS,
+    ISOLATION_ENV,
+    confine,
+    drop_links,
+    own_objects,
+)
 from bench.runner.judges import scoring_only_keys
 from bench.runner.ledger import API_AUTH_MODE, AUTH_MODES, SUBSCRIPTION_AUTH_MODE
 
@@ -772,7 +778,7 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     for alias in (*MODEL_ALIASES, "fable"):
         env.pop(f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL", None)
     # The review runs untrusted code with permissions skipped.
-    for name in scoring_only_keys():
+    for name in (*scoring_only_keys(), *AGENT_POINTERS):
         env.pop(name, None)
     env.update(BENCH_ENV)
     env.update(ISOLATION_ENV)
@@ -797,6 +803,10 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     config_dir = login or claude_home / "config"
     if login and child_auth == SUBSCRIPTION_AUTH_MODE:
         _link_keychain(claude_home)
+    # Its shims look for runtimes under HOME, where they would install another copy.
+    runtimes = Path(base_env.get("HOME") or claude_home) / ".local" / "share" / "mise"
+    if runtimes.is_dir():
+        env.setdefault("MISE_DATA_DIR", str(runtimes))
     env["HOME"] = str(claude_home)
     env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     env.update(_gh_auth_env(base_env))
@@ -1643,6 +1653,7 @@ def invoke_review(
             _kill_group(proc)
             with suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=10)
+            drop_links(pr_dir, run_dir / "output", keep=[worktree])
             # A killed child may have left the plugin repo dirty; reset so the NEXT PR
             # starts from a clean plugin (this PR is already invalid via 'timeout').
             leftover = _plugin_mutations(REPO_ROOT, baseline_dirty)
@@ -1658,6 +1669,7 @@ def invoke_review(
                 "timeout", raw_json_path=str(raw_path), reason="watchdog_timeout"
             )
 
+    drop_links(pr_dir, run_dir / "output", keep=[worktree])
     raw_text = raw_path.read_text(errors="replace", encoding="utf-8")
     envelope = parse_result_envelope(raw_text)
     # The receipt may live in stdout, the envelope .result, or a report .md — collected

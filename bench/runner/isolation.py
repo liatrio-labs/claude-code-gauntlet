@@ -8,16 +8,20 @@ hostile build script. It is not a boundary for code written to attack this harne
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
+from itertools import chain
 from pathlib import Path
 
 __all__ = [
+    "AGENT_POINTERS",
     "ISOLATION_ENV",
     "OPT_OUT",
     "IsolationError",
     "confine",
+    "drop_links",
     "isolation_mode",
     "own_objects",
 ]
@@ -27,6 +31,8 @@ OPT_OUT = "BENCH_ALLOW_OPEN_DISK"
 # A subscription login brings its claude.ai connectors into headless sessions.
 ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
 _MCP_TOOLS = "mcp__*"
+# Each names a process of the operator's that would act for whoever connects.
+AGENT_POINTERS = ("SSH_AUTH_SOCK", "SSH_AGENT_PID", "TMUX", "TMUX_PANE")
 # Language runtimes and their shims, which agents run and read for library behaviour.
 _RUNTIMES = (
     ".local/share/uv",
@@ -49,17 +55,17 @@ _PROFILE = """(version 1)
 (allow file-read-data {readable})
 (deny file-read-data {closed})
 (allow file-read-data (subpath (param "HARNESS")) {mirrors})
-(allow file-read-data file-write* {writable})
+(allow file-read-data file-write* {writable} {login_keychain})
 (deny file-read-data file-write* {hidden})
 (deny file-write-unlink {roots} {kept} (literal (param "CONFIG_LINK")))
-(deny file-write* (literal (param "KEYCHAIN_LINK")))
-(deny network-outbound (subpath (param "OPERATOR")) {sockets})
+(deny file-write* (literal (param "KEYCHAIN_LINK")) {steering})
+(deny network-outbound (remote unix-socket))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(deny job-creation)
 (deny appleevent-send)
 (deny lsopen)
 (deny process-exec {launchers})
 """
-# A container daemon or an SSH agent would act for the review with the operator's rights.
-_SOCKETS = '(literal "/private/var/run/docker.sock") (regex #"^/private/tmp/com[.]apple[.]launchd")'
 _LAUNCHERS = (
     "/bin/launchctl",
     "/usr/bin/open",
@@ -67,6 +73,15 @@ _LAUNCHERS = (
     "/usr/bin/crontab",
     "/usr/bin/at",
 )
+
+
+# Claude Code reads these at startup, so one review's edit would steer the next.
+_STEERS_LOGIN = (
+    "(settings[^/]*[.]json|CLAUDE[^/]*[.]md"
+    "|(agents|commands|hooks|rules|output-styles|skills|plugins)(/|$))"
+)
+# All a review may write in the home that later reviews share: a tool may run anything else there.
+_HOME_SCRATCH = ("tmp", ".cache", ".local/state", "Library/Caches")
 
 
 class IsolationError(RuntimeError):
@@ -86,6 +101,9 @@ def isolation_mode(base_env):
 
 
 def _deny_mcp(cmd):
+    """No tool servers: neither a connector's tools nor a server an earlier review registered."""
+    if "--strict-mcp-config" not in cmd:
+        cmd = [cmd[0], "--strict-mcp-config", *cmd[1:]]
     if "--disallowedTools" in cmd:
         at = cmd.index("--disallowedTools") + 1
         return [*cmd[:at], f"{cmd[at]},{_MCP_TOOLS}", *cmd[at + 1 :]]
@@ -112,6 +130,23 @@ def own_objects(env, worktree, folder):
     Path(folder).mkdir(parents=True, exist_ok=True)
     env["GIT_OBJECT_DIRECTORY"] = str(Path(folder).resolve())
     env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = found.stdout.strip()
+
+
+def _any_case(pattern):
+    """``pattern`` for a disk that ignores case, which the sandbox's own matching does not."""
+    return re.sub(r"[A-Za-z]", lambda m: f"[{m[0].lower()}{m[0].upper()}]", pattern)
+
+
+def drop_links(*folders, keep=()):
+    """Remove links a review left in ``folders``, before the harness writes there unconfined."""
+    keep = {Path(path).resolve() for path in keep}
+    walks = (os.walk(Path(folder).resolve()) for folder in folders)
+    for parent, inner, files in chain.from_iterable(walks):
+        inner[:] = [name for name in inner if Path(parent, name) not in keep]
+        for name in (*inner, *files):
+            path = Path(parent, name)
+            if path.is_symlink():
+                path.unlink()
 
 
 def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
@@ -142,12 +177,22 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
             raise IsolationError(
                 f"{path} is a link, so a review could aim it anywhere."
             )
-    writable = [*roots, Path(env["HOME"]), Path(env["CLAUDE_CONFIG_DIR"])]
+    readable.append(home)
+    scratch = [home / name for name in _HOME_SCRATCH]
+    for path in scratch:
+        path.mkdir(parents=True, exist_ok=True)
+    writable = [*roots, *scratch, Path(env["CLAUDE_CONFIG_DIR"])]
     keychains = Path(env["HOME"]) / "Library" / "Keychains"
-    if keychains.is_symlink():
-        # A borrowed login lives there, and Claude Code saves its refreshed token back.
-        writable.append(operator / "Library" / "Keychains")
+    login_keychain = ""
+    signs_in = not (env.get("ANTHROPIC_API_KEY") or env.get("CLAUDE_CODE_OAUTH_TOKEN"))
+    if keychains.is_symlink() and signs_in:
+        # A borrowed login lives there, and Claude Code saves its refreshed token back. The
+        # system writes that through lock and temporary files beside it.
+        login_keychain = '(regex (param "LOGIN_KEYCHAIN"))'
+    config = Path(env["CLAUDE_CONFIG_DIR"]).resolve()
     params = {
+        "STEERS_LOGIN": f"^{re.escape(str(config))}/{_any_case(_STEERS_LOGIN)}",
+        "LOGIN_KEYCHAIN": f"^{re.escape(str(operator))}/Library/Keychains/([.]fl|login[.]keychain-db)",
         "OPERATOR": operator,
         "HARNESS": Path(__file__).resolve().parent,
         # Other sessions keep scratch files here; the review gets its own through the env.
@@ -170,10 +215,11 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
         hidden=rules("H", [*hidden, plugin / ".env"]),
         # A renamed folder would leave these path rules behind.
         roots=rules("D", roots).replace("(subpath", "(literal"),
-        kept=rules("K", [home, home / "Library", env["CLAUDE_CONFIG_DIR"]]).replace(
+        kept=rules("K", [home, *scratch, env["CLAUDE_CONFIG_DIR"]]).replace(
             "(subpath", "(literal"
         ),
-        sockets=_SOCKETS,
+        login_keychain=login_keychain,
+        steering='(regex (param "STEERS_LOGIN"))',
         launchers=" ".join(f'(literal "{path}")' for path in _LAUNCHERS),
     )
     defines = [

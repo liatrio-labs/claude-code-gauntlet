@@ -218,6 +218,24 @@ def test_the_naive_review_gets_the_diff_and_its_block_is_read(review):
     assert "END your final message" in call["prompt"]
 
 
+def test_output_never_follows_a_link_the_review_planted(review, tmp_path, pinned):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("mine", encoding="utf-8")
+    pr = {"url": "https://github.com/octo/widget/pull/7", **pinned}
+    raw = (
+        tmp_path / "runs" / "naive" / invoke.pr_dir_name(pr) / ANCHORS["naive"].raw_name
+    )
+    claude = tmp_path / "bin" / "claude"
+    claude.rename(claude.with_name("real-claude"))
+    plant = f'ln -s "{outside}" "{raw}"'
+    script(
+        claude, f'#!/bin/sh\n{plant}\nexec "{claude.with_name("real-claude")}" "$@"\n'
+    )
+    detail, _, _ = review("naive", {"result": block([])})
+    assert (detail["status"], raw.is_symlink()) == ("ok", False)
+    assert outside.read_text(encoding="utf-8") == "mine"
+
+
 def test_a_review_that_found_nothing_is_a_finished_review(review):
     detail, _, comments = review("naive", {"result": block([])})
     assert (detail["status"], comments) == ("ok", [])

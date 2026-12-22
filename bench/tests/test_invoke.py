@@ -26,6 +26,7 @@ import pytest
 from bench.runner import invoke
 from bench.runner.costs import parse_costs
 from bench.runner.invoke import InvokeResult, build_env, invoke_review
+from bench.runner.isolation import AGENT_POINTERS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -250,6 +251,20 @@ def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
     )
     keychains = Path(env["HOME"]) / "Library" / "Keychains"
     assert keychains.exists() == (Path.home() / "Library" / "Keychains").is_dir()
+
+
+def test_build_env_drops_the_pointers_to_the_operators_agents(tmp_path):
+    ambient = {name: "/a/socket" for name in AGENT_POINTERS}
+    env = build_env(PR, tmp_path / "runs" / "r1", {**ambient, "ANTHROPIC_API_KEY": "k"})
+    assert not set(AGENT_POINTERS) & set(env)
+
+
+def test_a_review_runs_the_operators_installed_runtimes(tmp_path):
+    runtimes = tmp_path / "operator" / ".local" / "share" / "mise"
+    runtimes.mkdir(parents=True)
+    ambient = {"HOME": str(tmp_path / "operator"), "ANTHROPIC_API_KEY": "k"}
+    env = build_env(PR, tmp_path / "runs" / "r1", ambient)
+    assert env["MISE_DATA_DIR"] == str(runtimes)
 
 
 def test_the_wait_script_looks_in_the_temp_folder_a_review_uses(tmp_path):
