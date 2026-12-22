@@ -45,16 +45,19 @@ preserve immutable attempts, validate window identity when supplied, and collect
 stage traces on the run path.
 See [vendoring](vendor/VENDORED.md) for active inputs and historical scores.
 
-## Two bug sets
+## Bug sets
 
 | Set | Pull requests | Known bugs | Languages | Tiers |
 | --- | --- | --- | --- | --- |
 | `268e69c-v1` in [`golden/`](golden) | 50 | 173 | 5 | `smoke`, `mini`, `subset`, `holdout`, `full` |
 | `aacr-v1` in [`sets/aacr/`](sets/aacr/README.md) | 184 | 518 | 10 | `tuning`, `held-out` |
+| `secprbench-v1` in [`sets/secprbench/`](sets/secprbench/README.md) | 341 | 265, all security | 3 | `tuning`, `held-out` |
 
-Both sets use the same judges, scorer and profiles. Their results are never pooled.
-`--tier` picks the set that has it, and `--golden-epoch aacr-v1` picks it for `--prs`. `--limit N` takes
-the first N pull requests of a tier of the second set. Named pull requests cannot come from the held-out part.
+The sets use the same judges, scorer and profiles. Their results are never pooled. Build the
+security set on each machine first; its license keeps its data out of this repository.
+`--tier tuning` and `--tier held-out` mean `aacr-v1` unless `--golden-epoch secprbench-v1` is given.
+For `--prs`, `--golden-epoch` names the set. `--limit N` takes the first N pull requests of either
+tier. Named pull requests cannot come from a held-out part.
 
 Compare scored runs, one table for each set and group of pull requests:
 
@@ -62,7 +65,8 @@ Compare scored runs, one table for each set and group of pull requests:
 python3 bench/results.py RUN_ID RUN_ID
 ```
 
-Each row shows the known bugs found by all of a run's comments, then by its first 4, 5 and
+The table also gives the comments per pull request that has no known bug, which are mostly false
+alarms. Each row shows the known bugs found by all of a run's comments, then by its first 4, 5 and
 8 per pull request. A reviewer's most severe comments come first by its own labels, then the
 order it posted them in. A bug counts for the comment the judge matched best and that
 comment's duplicates. That compares reviewers that post different amounts as if each had
@@ -189,7 +193,7 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
 
 | Flag | Values | Default | What it does |
 |---|---|---|---|
-| `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` \| `tuning` \| `held-out` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. `tuning` and `held-out` are the two parts of the second bug set. |
+| `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` \| `tuning` \| `held-out` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. `tuning` and `held-out` are the two parts of `aacr-v1`, or of the security set with `--golden-epoch`. |
 | `--limit` | int | all | Review only the first N PRs of `--tier tuning` or `held-out`. |
 | `--shard` | `I/K` | all | Review every Kth PR of `--tier tuning` or `held-out`, from the Ith and after `--limit`, so K runs can review one tier side by side. |
 | `--prs` | URL list, `mini`, `dev-slice`, `dev-pool` | - | Explicit or named PR list; labels the run `custom`. Dev aliases require `--contamination PATH` and resolve through the named populations. |
@@ -598,6 +602,7 @@ Committed:
   `subsets.json` (tier membership), `shas.json` (pinned head/base SHAs),
   `review_md_fixture.md`
 - `bench/sets/aacr/` — the second bug set, its split, license and what it can detect
+- `bench/sets/secprbench/` — the security set's split and answer-key digest; the rest is built
 - `bench/vendor/` — pinned MIT-licensed scorer subset plus
   [`VENDORED.md`](vendor/VENDORED.md) (upstream commit, citation, file list)
 - `bench/baselines.json` - pending active-epoch measurement and calibration status.

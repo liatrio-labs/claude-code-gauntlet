@@ -98,6 +98,8 @@ def test_each_set_gets_its_own_table(two_sets):
     )
     assert row["Known bugs found"] == row["In its first 4 comments"]
     assert row["Comments per PR"] == "3.0"
+    assert row["Comments per PR without a known bug"] == "3.0"
+    assert cells(first)[0]["Comments per PR without a known bug"] == "none"
     assert row["Correct comments"] == "not graded"
 
 

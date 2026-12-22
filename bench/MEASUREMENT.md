@@ -298,11 +298,11 @@ and file shapes live in [README.md](README.md).
 | dev-pool | 23 uncontaminated PRs outside gate and holdout; iteration |
 | mini | Six original mini PRs; descriptive A/A only |
 | holdout | 10 PRs; one final-treatment unseal receipt at #101 close |
-| tuning | 61 PRs of the second bug set; iteration |
-| held-out | 123 PRs of the second bug set; final comparisons only |
+| tuning | 61 PRs of `aacr-v1`, or 114 of the security set; iteration |
+| held-out | 123 PRs of `aacr-v1`, or 227 of the security set; final comparisons only |
 
-The [second bug set](sets/aacr/README.md) states the smallest difference its held-out part
-can detect. A comparison planned to find a smaller one needs more pull requests or repeats.
+[`aacr-v1`](sets/aacr/README.md) and the [security set](sets/secprbench/README.md) state the
+smallest difference their held-out parts can detect. A comparison planned to find a smaller one needs more pull requests or repeats.
 
 Named populations derive from the epoch's subsets and reviewed contamination manifest.
 A named identifier or concrete scenario match excludes its entire PR. A narrow

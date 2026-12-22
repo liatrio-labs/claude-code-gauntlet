@@ -1,10 +1,12 @@
-"""The second bug set: its split, its checkout pins and what a run over it can detect."""
+"""The borrowed bug sets: their splits, their checkouts and what a run over one can detect."""
 
+import subprocess
 from collections import Counter
 
 import pytest
 
 from bench import run
+from bench.runner import mirrors, pinned_gh
 from bench.runner.epochs import (
     SETS_ROOT,
     epoch_roots,
@@ -12,15 +14,18 @@ from bench.runner.epochs import (
     load_epoch,
     read_json,
 )
-from bench.sets import build_aacr, detectable
+from bench.sets import build_aacr, build_secprbench, builder, detectable
 
 SET = load_epoch("aacr-v1")
 SPLITS = {name: list(urls) for name, urls in SET.subsets.items()}
+SECURITY = "secprbench-v1"
 
 
 def test_every_set_is_scored_by_the_same_judges_and_scorer():
     default = load_epoch()
     for epoch_id in epoch_roots():
+        if epoch_id == SECURITY and not (SETS_ROOT / "secprbench/shas.json").is_file():
+            continue
         epoch = load_epoch(epoch_id)
         assert epoch.epoch_id == epoch_id
         for field in ("scorer_tree", "evaluator_pins", "primary_profile"):
@@ -54,7 +59,7 @@ def test_any_leading_part_of_a_split_keeps_its_language_mix(split):
 
 def test_the_recorded_split_is_the_one_the_builder_makes():
     items = [
-        build_aacr.Item(
+        builder.Item(
             url,
             "{owner}/{repo}".format(**SET.shas[url]),
             SET.project_by_pr[url],
@@ -62,7 +67,7 @@ def test_the_recorded_split_is_the_one_the_builder_makes():
         )
         for url in reversed(list(SET.shas))
     ]
-    assert build_aacr.split(items) == SPLITS
+    assert builder.split(items, build_aacr.SEED) == SPLITS
 
 
 def test_the_detectable_difference_matches_a_hand_calculation():
@@ -76,12 +81,140 @@ def test_the_detectable_difference_matches_a_hand_calculation():
     assert points == pytest.approx(100 * 2.8016 * (8 / 3) ** 0.5 / 8, rel=1e-3)
 
 
+def test_false_alarms_are_measured_only_on_changes_without_a_known_bug():
+    spread = {
+        "bug-1": {"bugs": 1, "found": [1, 0]},
+        "bug-2": {"bugs": 1, "found": [0, 0]},
+        # Differences of 3 and 1 comments: a standard error of 1 on their mean.
+        "clean-1": {"bugs": 0, "found": [0, 0], "comments": [3, 0]},
+        "clean-2": {"bugs": 0, "found": [0, 0], "comments": [1, 0]},
+    }
+    rows = list(
+        detectable.table({"tuning": list(spread), "held-out": list(spread)}, spread)
+    )
+    assert rows[-1].endswith("| 2 | 2.8 |") and rows[-1].startswith(
+        "| tuning, all 4 | 2 |"
+    )
+
+
 def test_the_readme_states_the_detectable_difference_and_the_known_bugs():
     spread = read_json(SETS_ROOT / "aacr/reviewer_spread.json")
     bugs = included_bugs(SET, "core", frozenset(SET.shas))
     assert sum(row["bugs"] for row in spread.values()) == len(bugs)
     readme = (SETS_ROOT / "aacr/README.md").read_text(encoding="utf-8")
-    assert "\n".join(detectable.table(SETS_ROOT / "aacr")) in readme
+    assert "\n".join(detectable.table(SPLITS, spread)) in readme
+
+
+def test_the_security_split_separates_projects_and_mixes_in_repaired_changes():
+    subsets = read_json(SETS_ROOT / "secprbench/subsets.json")
+    assert {name: len(urls) for name, urls in subsets.items()} == {
+        "tuning": 114,
+        "held-out": 227,
+    }
+    projects = [{url.split("/")[4] for url in urls} for urls in subsets.values()]
+    assert len(projects[0]) + len(projects[1]) == 9 and not projects[0] & projects[1]
+
+    items = [
+        builder.Item(f"{repo}/{n}", repo, language, bugs=int(n % 4 > 0))
+        for repo, language in (("a", "c"), ("b", "c"), ("d", "c"), ("w", "rust"))
+        for n in range(40)
+    ]
+    sides = builder.split(items, "seed", by_known_bugs=True)
+    # A language with one project cannot be tuned on, so its results stay unseen.
+    assert {url[0] for url in sides["held-out"]} > {"w"}
+    for urls in sides.values():
+        for size in range(1, len(urls) + 1):
+            repaired = sum(int(url.split("/")[1]) % 4 == 0 for url in urls[:size])
+            assert abs(repaired - size / 4) < 1.5
+
+
+def test_a_run_on_a_set_that_is_not_built_says_how_to_build_it(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(run, "epoch_roots", lambda: {SECURITY: tmp_path})
+    with pytest.raises(SystemExit):
+        run.parse_args(["--tier", "tuning", "--golden-epoch", SECURITY])
+    assert f"build bug set {SECURITY} first: see {tmp_path}" in capsys.readouterr().err
+
+
+def case(key, commit, kind="buggy", **fields):
+    finding = {"title": f"{key} title", "message": "why", "severity": "high"}
+    return {
+        "project": "curl",
+        "repo_url": "https://github.com/octo/widget.git",
+        "case_key": key,
+        "commit_sha": commit,
+        "task_type": kind,
+        "ground_truth": {"findings": [finding]},
+        **fields,
+    }
+
+
+def test_a_commit_with_two_bugs_is_one_change_and_has_no_repaired_version():
+    keys = {f"{commit}-{n}": commit for commit in "abcde" for n in (1, 2)} | {
+        "f-1": "f"
+    }
+    rows = [case(key, commit) for key, commit in keys.items()]
+    rows += [case(key, f"fix-{key}", "benign") for key in keys]
+    found = build_secprbench.changes(rows)
+    bugs = {
+        c.commit: len(build_secprbench._comments(c)) for c in found if not c.repaired
+    }
+    assert bugs == dict.fromkeys("abcde", 2) | {"f": 1}
+    (repaired,) = [c for c in found if c.repaired]
+    assert repaired.commit == "f" and build_secprbench._comments(repaired) == []
+    again = build_secprbench.changes(rows[::-1])
+    assert [c.key for c in found] == [c.key for c in again]
+
+
+def test_only_the_code_tells_a_repaired_change_from_the_original(
+    git_repo, pinned, tmp_path
+):
+    root, git = git_repo
+    head, base = pinned["head_sha"], pinned["base_sha"]
+    (root / "a.py").write_text("one\nsafe\n", encoding="utf-8")
+    diff = git("diff", base, "--", "a.py") + "\n"
+    git("commit", "-qam", "the later fix")
+    fix = git("rev-parse", "HEAD")
+    row = case("k", head)
+    original = build_secprbench.Change("curl", head, (row,))
+    repaired = build_secprbench.Change(
+        "curl", head, (row,), case("k", fix, "benign", full_diff=diff)
+    )
+    pins = build_secprbench.mirror_changes(
+        row["repo_url"], [original, repaired], tmp_path
+    )
+    assert pins[0] == {"head_sha": head, "base_sha": base}
+    seen = []
+    for pin in pins:
+        meta = {**pinned, **pin, "checkout": "built", "description": {"title": "t"}}
+        assert pinned_gh.description(meta) == {"title": "t"}
+        tree = tmp_path / "tree"
+        mirror = mirrors.checkout(meta, tmp_path, tree)
+
+        def show(*args, cwd=tree):
+            return subprocess.run(
+                ["git", *args],
+                cwd=cwd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+
+        seen.append(show("log", "--all", "--format=%an %ae %aI %cn %cI %P %B").stdout)
+        assert (
+            (tree / "a.py")
+            .read_text(encoding="utf-8")
+            .endswith("two\n" if pin is pins[0] else "safe\n")
+        )
+        # The fix and the other version are not in reach of a reviewer who lists history.
+        assert not show("for-each-ref").stdout
+        held = ("--no-lazy-fetch", "cat-file", "-e")
+        assert (
+            show(*held, fix).returncode and not show(*held, pin["head_sha"]).returncode
+        )
+        mirrors.remove_worktree(mirror, tree)
+    assert seen[0] == seen[1]
 
 
 def test_shards_split_the_limited_tier_once_each():
