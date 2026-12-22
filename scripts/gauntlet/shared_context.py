@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypedDict
@@ -182,7 +182,9 @@ class ContextTarget:
     repo_root: str | None = None
 
 
-def write_context(target: ContextTarget, triage: bytes) -> dict[str, object]:
+def write_context(
+    target: ContextTarget, read_triage: Callable[[], bytes]
+) -> dict[str, object]:
     require_head_sha(target.head_sha)
     if not os.path.isdir(target.output_dir):
         raise UsageError("--output-dir must be an existing directory", 2)
@@ -243,6 +245,8 @@ def write_context(target: ContextTarget, triage: bytes) -> dict[str, object]:
     elif target.snapshot_file:
         raise UsageError("branch/local context cannot use a PR/MR snapshot", 2)
 
+    # Read last, so a bad call is refused without waiting for its input.
+    triage = read_triage()
     if not triage.strip():
         raise UsageError(
             "stdin must contain risk classification and AI-generated-code status",
@@ -493,7 +497,7 @@ def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
         snapshot_file=args.snapshot_file,
         repo_root=args.repo_root,
     )
-    return write_context(target, read_stdin_bytes()), 0
+    return write_context(target, read_stdin_bytes), 0
 
 
 parser = Parser(prog="write_shared_context", description=DESCRIPTION)
