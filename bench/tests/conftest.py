@@ -3,7 +3,15 @@
 import pytest
 from gauntlet.delivery import post
 
+from bench.runner import isolation
 from tests.support.forge import install_forge_factory
+
+
+@pytest.fixture(autouse=True)
+def open_disk(monkeypatch):
+    """The stand-in Claude imports this repository, which a real sandbox closes."""
+    monkeypatch.setattr(isolation, "SANDBOX", "/nonexistent/sandbox-exec")
+    monkeypatch.setenv(isolation.OPT_OUT, "1")
 
 
 @pytest.fixture

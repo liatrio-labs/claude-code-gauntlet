@@ -374,6 +374,7 @@ TRACE_FINDING_FIELDS: tuple[str, ...] = (
     "spec_text",
     "verdict",
     "validator_verdict",
+    "challenge_finding_id",
     "challenge_verdict",
     "verdict_route",
     "refutation_check",

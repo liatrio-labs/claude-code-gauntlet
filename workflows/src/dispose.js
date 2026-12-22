@@ -4,9 +4,9 @@ import { locationAllows, deliveryAllows } from './location.js';
 import { consolidateCrossAgent } from './filterFindings.js';
 import { eliminationDecisions, traceDecision, admissionDetail } from './measurementTrace.js';
 import { hasAdmission } from './admission.js';
-import { chooseGroupLead, compareFindings, groupDelivery, groupSeverityRank, rankFindings } from './groupRanking.js';
+import { chooseGroupLead, compareFindings, groupDelivery, groupSeverityRank, rankFindings, earnsInline } from './groupRanking.js';
 
-const DELIVERABLE_CHALLENGES = ['survived'];
+const DELIVERABLE_CHALLENGES = ['survived', 'off'];
 
 export function findingDisposition(finding, heldBack = false) {
   const reasons = incompleteVetting(finding).map((stage) => stage === 'verify' ? 'verify_unproven' : 'validation_skipped');
@@ -83,11 +83,16 @@ export function disposeFindings(challenged) {
     }
   }
   const delivery = deliveryGroups(actionable);
-  const placementTradeoffs = delivery.filter(({ primary, corroborators }) => !deliveryAllows(primary, 'inline')
-    && corroborators.some((f) => deliveryAllows(f, 'inline'))).length;
   const groupedMembers = delivery.filter((g) => g.corroborators.length).reduce((n, g) => n + 1 + g.corroborators.length, 0);
   const groups = delivery.map(({ primary, corroborators }, index) => {
     const members = [primary, ...corroborators];
+    if (!earnsInline(members, input.inline_bar)) {
+      for (const member of members.filter((f) => f.disposition === 'deliver')) {
+        member.disposition = 'body';
+        member.disposition_reasons.push('below_inline_bar');
+        if (member.trace_id) decisions.push(traceDecision(member, 'below_inline_bar', 'below_inline_bar', [], 'body_routed'));
+      }
+    }
     const ids = members.map((f) => f.id);
     const issueKey = primary.consolidation_key ? `group:${grouping === 'model' ? primary.id : primary.consolidation_key}` : `issue:${primary.id || index}`;
     const stamp = { issue_key: issueKey, lead_id: primary.id, finding_ids: ids };
@@ -95,14 +100,17 @@ export function disposeFindings(challenged) {
     if (ids.every((id) => typeof id === 'string' && id)) for (const member of members) member.delivery_group = stamp;
     return { ...stamp, sites: members.flatMap((f) => f.sites || []),
       severity: delivered.severity, tier: delivered.report_tag,
-      disposition: primary.disposition, same_challenge_verdict: new Set(members.map((f) => f.verdict_route ?? f.challenge)).size === 1 };
+      disposition: primary.disposition, same_challenge_verdict: members.every((f) => f.challenge === 'off') ? null
+        : new Set(members.map((f) => f.verdict_route ?? f.challenge)).size === 1 };
   });
+  const placementTradeoffs = delivery.filter(({ primary, corroborators }) => !deliveryAllows(primary, 'inline')
+    && corroborators.some((f) => deliveryAllows(f, 'inline'))).length;
   for (const finding of findings.filter((f) => f.consolidation_key && !f.consolidation_primary && f.trace_id)) {
     const related = findings.filter((f) => f.consolidation_key === finding.consolidation_key && f !== finding && f.trace_id).map((f) => f.trace_id);
     if (related.length) decisions.push(traceDecision(finding, 'folded', 'cross-agent consolidation', related, 'coalesced'));
   }
   return { findings, unverified, eliminated, groups, decisions, gaps,
-    ...Object.fromEntries(['grouping_reply', 'grouping_ids', 'grouping_error'].filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]])), stats: { ...input.stats,
+    ...Object.fromEntries(['grouping_reply', 'grouping_ids', 'grouping_error', 'inline_bar'].filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]])), stats: { ...input.stats,
     skipped: unverified.filter((f) => Object.hasOwn(UNVERIFIED_REASONS.challenge, f.challenge)).length,
     held_back: unverified.length,
     grouping, grouped_members: groupedMembers, grouping_placement_tradeoffs: placementTradeoffs,

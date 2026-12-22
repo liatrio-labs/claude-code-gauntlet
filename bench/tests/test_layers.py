@@ -8,11 +8,11 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYERS = [
-    "__init__ contracts decode epochs judges costs citations mirrors scorer_source cli",
+    "__init__ contracts decode epochs judges costs citations mirrors scorer_source cli isolation",
     "scorer score observations provenance stages ledger scoring_costs profiles",
     "validity invoke anchors pinned_gh check checkpoint run description_eval delivery_replay validate_replay validation_replay",
     "leaks",
-    "populations looks audit compare simulation report windows verdict_analysis top_comments",
+    "populations looks audit compare simulation report windows verdict_analysis comment_replay",
 ]
 
 
