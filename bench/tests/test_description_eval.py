@@ -132,7 +132,8 @@ def _description_child():
     import subprocess
     import sys
 
-    from gauntlet.pr_status import _fetch
+    from gauntlet.pr_files import fetch_pull
+    from gauntlet.pr_status import describe
 
     from bench.runner import provenance
     from bench.tests.fakes import fake_claude
@@ -141,9 +142,9 @@ def _description_child():
     fake_claude.main()
     if "--version" in sys.argv:
         return
-    head, _, target, body = _fetch("github", "1", True)
+    snapshot = describe("github", "1", fetch_pull("github", "1"))
+    body = snapshot["body"]
     output = Path(os.environ["CODE_GAUNTLET_OUTPUT_DIR"])
-    snapshot = dict(head_sha_full=head, target=target, body=body)
     (output / "pr-description.json").write_text(json.dumps(snapshot), encoding="utf-8")
     defective = (
         Path("collection.py").read_bytes() == (FIXTURES / "defective.py").read_bytes()

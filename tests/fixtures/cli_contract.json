@@ -486,5 +486,21 @@
   "plan_discovery/usage": [
     2,
     ""
+  ],
+  "prepare_review/failure": [
+    2,
+    "{\"status\": \"failed\", \"error\": \"cannot read --state: JsonReadError(\\\"[Errno 2] No such file or directory: <TMP>/prepare_review/failure/missing\\\")\"}\n"
+  ],
+  "prepare_review/help": [
+    0,
+    "usage: prepare_review [-h] {collect,finish} ...\n\nPrepare a review's inputs for any host. collect settles the target and settings, saves the diff\nand changed files, and returns the one judgement code cannot make, the risk of each file, as a\nquestion. finish takes the answer and returns the args the pipeline validates. A question for a\nperson comes back as data; repeat the call with the chosen option's argument added. An unattended\nrun (CODE_GAUNTLET_HEADLESS=1) never gets one.\n\npositional arguments:\n  {collect,finish}\n    collect         collect inputs and ask for risks\n    finish          take the risk answer and build the args\n\noptions:\n  -h, --help        show this help message and exit\n"
+  ],
+  "prepare_review/success": [
+    0,
+    "{\"status\": \"stop\", \"reason\": \"no changes\", \"disclosures\": []}\n"
+  ],
+  "prepare_review/usage": [
+    2,
+    ""
   ]
 }

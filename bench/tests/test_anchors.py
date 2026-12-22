@@ -299,6 +299,7 @@ def test_the_pinned_gh_answers_every_call_the_plugin_makes(
         title="Add two",
         body="why",
         changes_count=None,
+        base_branch="main",
     )
     # A review names the pull request by its bare number, as invoke.py's GH_REPO allows.
     monkeypatch.setenv("GH_REPO", "octo/widget")

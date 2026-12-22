@@ -6,7 +6,7 @@ import os
 from typing import TypedDict, cast
 
 from gauntlet.cli import CliError, Command, Parser
-from gauntlet.forge import Platform, parse_pull_ref
+from gauntlet.forge import Platform, PullView, parse_pull_ref
 from gauntlet.fs import confined
 from gauntlet.pr_files import fetch_pull
 from gauntlet.pr_identity import PrIdentityWire, resolve
@@ -68,28 +68,43 @@ def load_snapshot(path: str, root: str) -> DescriptionSnapshot:
         ) from None
 
 
-def _fetch(
-    platform: Platform, pr: str, capture: bool
-) -> tuple[str, str, PrIdentityWire, str]:
+def _location(platform: Platform, view: PullView) -> tuple[str, str, PrIdentityWire]:
+    sha, url = view.head_sha, view.url
+    if sha is None or url is None:
+        raise CliError("forge view must contain a head SHA and URL", 2)
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
+        raise CliError("forge URL must not contain whitespace or controls", 2)
+    return sha, url, resolve(platform, url, sha)
+
+
+def describe(platform: Platform, pr: str, view: PullView) -> DescriptionSnapshot:
+    """Validate a fetched PR/MR as the one selected, with its description."""
     try:
-        view = fetch_pull(platform, pr)
-        sha, url = view.head_sha, view.url
-        if sha is None or url is None:
-            raise CliError("forge view must contain a head SHA and URL", 2)
-        if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
-            raise CliError("forge URL must not contain whitespace or controls", 2)
-        target = resolve(platform, url, sha)
-        if capture:
-            if target["pr_number"] != _number(platform, pr):
-                raise CliError("description target does not match selected PR/MR", 2)
-            if view.body is None:
-                raise ValueError("invalid description")
-            view.body.encode("utf-8")
-        return sha, url, target, view.body or ""
+        sha, _, target = _location(platform, view)
+        if target["pr_number"] != _number(platform, pr):
+            raise CliError("description target does not match selected PR/MR", 2)
+        if view.body is None:
+            raise ValueError("invalid description")
+        view.body.encode("utf-8")
     except (CliError, ValueError, UnicodeError):
-        if capture:
-            raise CliError("cannot capture validated PR/MR description", 2) from None
-        raise
+        raise CliError("cannot capture validated PR/MR description", 2) from None
+    return {"head_sha_full": sha, "target": target, "body": view.body}
+
+
+def save_snapshot(
+    path: str, root: str, data: DescriptionSnapshot
+) -> DescriptionSnapshot:
+    """Create the snapshot, or return the one an earlier run already created."""
+    serialized = json.dumps(data, ensure_ascii=True) + "\n"
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "x", encoding="utf-8", newline="") as stream:
+            stream.write(serialized)
+    except FileExistsError:
+        return load_snapshot(path, root)
+    except OSError:
+        raise CliError("cannot create description snapshot", 2) from None
+    return data
 
 
 def _number(platform: Platform, pr: str) -> int:
@@ -110,17 +125,16 @@ def _handle(args: argparse.Namespace) -> int:
         if os.path.lexists(path):
             data = load_snapshot(path, args.output_dir)
         else:
-            sha, _, target, body = _fetch(args.platform, args.pr, True)
-            data = DescriptionSnapshot(head_sha_full=sha, target=target, body=body)
-            serialized = json.dumps(data, ensure_ascii=True) + "\n"
             try:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "x", encoding="utf-8", newline="") as stream:
-                    stream.write(serialized)
-            except FileExistsError:
-                data = load_snapshot(path, args.output_dir)
-            except OSError:
-                raise CliError("cannot create description snapshot", 2) from None
+                view = fetch_pull(args.platform, args.pr)
+            except CliError:
+                # The forge's own words can carry the author's text.
+                raise CliError(
+                    "cannot capture validated PR/MR description", 2
+                ) from None
+            data = save_snapshot(
+                path, args.output_dir, describe(args.platform, args.pr, view)
+            )
         if (
             data["target"]["platform"] != args.platform
             or data["target"]["pr_number"] != number
@@ -128,7 +142,7 @@ def _handle(args: argparse.Namespace) -> int:
             raise CliError("description snapshot target mismatch", 2)
         sha, url = data["head_sha_full"], snapshot_url(data["target"])
     else:
-        sha, url, _, _ = _fetch(args.platform, args.pr, False)
+        sha, url, _ = _location(args.platform, fetch_pull(args.platform, args.pr))
     print(f"head_sha={sha}\npr_url={url}")
     return 0
 
