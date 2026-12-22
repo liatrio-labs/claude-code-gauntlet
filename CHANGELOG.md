@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.4.3 (2026-12-22)
+
+### Bug Fixes
+
+- Broaden credential redaction in outbound text
+  ([#650](https://github.com/liatrio-labs/claude-code-gauntlet/pull/650),
+  [`0dda74b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/0dda74b74e0a4967812b253a75e22cc348a04824))
+
+
 ## v4.4.2 (2026-12-22)
 
 ### Bug Fixes
