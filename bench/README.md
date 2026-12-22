@@ -173,7 +173,7 @@ headroom.
 
 ```
 python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
-                      [--limit N] [--runs N] [--fidelity dry-run|live]
+                      [--limit N] [--shard I/K] [--runs N] [--fidelity dry-run|live]
                       [--resume RUN_ID] [--retry-failed RUN_ID]
                       [--timeout-mins 45] [--anchor naive|code-review]
                       [--score-only RUN_ID]
@@ -191,6 +191,7 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
 |---|---|---|---|
 | `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` \| `tuning` \| `held-out` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. `tuning` and `held-out` are the two parts of the second bug set. |
 | `--limit` | int | all | Review only the first N PRs of `--tier tuning` or `held-out`. |
+| `--shard` | `I/K` | all | Review every Kth PR of `--tier tuning` or `held-out`, from the Ith and after `--limit`, so K runs can review one tier side by side. |
 | `--prs` | URL list, `mini`, `dev-slice`, `dev-pool` | - | Explicit or named PR list; labels the run `custom`. Dev aliases require `--contamination PATH` and resolve through the named populations. |
 | `--contamination` | JSON path | off | Resolve dev aliases and bind a candidate to frozen contamination dispositions. Required for a registered candidate run. |
 | `--rule` | JSON path | off | Frozen promotion rule whose digest and initial run count must match a rule-bound window. |
@@ -339,6 +340,23 @@ python3 bench/run.py --check <RUN_ID>
 | Marginal cost | metered API spend | absorbed by an existing Pro/Max plan |
 | Ledger `auth_mode` | `api` | `subscription` |
 | `cost_usd` | billable spend | recorded consumption, not API spend |
+
+A run can use one Claude login of its own instead of a token. Sign in once with
+`CLAUDE_CONFIG_DIR=<folder> claude`, make a home folder whose `config` is a link to
+`<folder>`, and start the run with `BENCH_CLAUDE_HOME=<home>`. The children get no token.
+`run.json` records the folder's name as `claude_login`, and a resume on another login is refused.
+
+### What a review can reach
+
+Every review runs with claude.ai connectors off, every MCP tool denied and, on macOS, inside a
+`sandbox-exec` profile (`bench/runner/isolation.py`). It can use its own run folder, the git
+mirrors, the plugin, its login and installed language runtimes. The rest of the home folder, other
+runs and this repository's `bench/` folder, with the answer keys and `bench/.env`, are closed to
+it. Elsewhere a run refuses to start unless `BENCH_ALLOW_OPEN_DISK=1` is set, which suits a
+disposable machine that holds nothing private. `run.json` records the choice as `isolation`.
+
+Reviews that share a login also share its home: the session records and temp files of the others
+stay readable. Give runs separate `BENCH_CLAUDE_HOME` folders where that matters.
 
 ### Why subscription mode strips env vars
 
@@ -514,12 +532,48 @@ Its first `RELEASES` entry is the current release: `python3 bench/publish_result
 Active scores and the read-only historical release dashboard appear in separate epoch sections.
 The header identifies the latest ledger entry, so committed inputs reproduce the committed page.
 
-## Known bugs in the first comments
+## Replay delivery rules
 
-`python bench/top_comments.py RUN[,RUN...] ... [--judge PIN]` cuts each scored review to its first 4, 5 and 8
-comments and counts the known bugs left, along with how many comments at each severity matched one.
-It prints the posted order beside the order and labels this checkout would give the same comments,
-and calls no model. It reads one judge's scores, by default the main judge's. A bug counts as kept only when the comment the judge matched to it is kept, not a duplicate of that comment. Each argument is one lane, and a later run in a lane replaces the PRs it reviewed again.
+`python bench/replay_comments.py RUN[,RUN...] ...` replays stored, already judged
+inline comments without calling a model. Each argument is one lane. Within a lane,
+a later run replaces the PRs it reviewed again. A PR missing delivery artifacts
+must be supplied by a later run.
+
+The report gives the posted order and labels, this checkout's ranking and labels,
+and the replay after applying the requested rules. Each view reports known bugs
+caught and total, comment counts and comments per PR, noise, valid extra comments,
+and known bugs kept by the first 4, 5, 8 and all comments, with a severity table.
+Any recorded match to a known bug counts, including a deduplicated sibling.
+Results are given for each lane and pooled.
+
+Rules can be combined. Filter the members of each stored issue, then apply the
+bar and rank the surviving issues before cutting to the requested limit.
+
+```bash
+python bench/replay_comments.py RUN --reviewers bug-detector,security-reviewer \
+  --bar '[{"agents":2},{"consequences":["present_failure"]}]' --top 8
+```
+
+- `--bar JSON` uses the checkout's `earnsInline` function. Each row is an alternative,
+  with an optional minimum agent count and list of allowed consequences. A bar the
+  pipeline would refuse is refused here.
+- `--reviewers a,b,c` restricts issue members to these agents, including their agreement.
+  A reviewer with no finding in the runs is refused.
+  A kept comment whose original lead was removed counts as approximate because its
+  text was judged with the original lead.
+- `--top N` keeps the first N traced comments by this checkout's ranking.
+- `--ignore-challenge` uses validator verdicts for eligibility and ranking.
+  Findings removed by a challenge verdict that the validator would have admitted
+  are reported as unjudged restorations for the selected reviewers. They have no
+  scored comment or established issue grouping, so they are excluded from recall,
+  inline counts, and the bar and rank cut.
+- `--judge PIN` picks whose scores to read, by default the main judge's.
+- `--json` emits the per-lane and pooled reports as JSON.
+
+The replay uses stored trace links where available and otherwise matches the
+posted finding's title or verdict comment title to the scored comment, using
+the path to resolve ties. Untraced comments retain their posted labels and are
+always kept by delivery filters. Their count is reported in every view.
 
 ## What gets written where
 
@@ -533,7 +587,8 @@ Gitignored (`bench/workspace/`, `bench/.env`):
   `state/` checkpoint files, `scores/{epoch-id}/{score-id}/` packets and
   `latest-score.json`
 - `bench/workspace/claude-home/` — isolated `HOME`/`CLAUDE_CONFIG_DIR` so
-  operator config never leaks into a run
+  operator config never leaks into a run. Reviews also skip instruction files
+  above the reviewed repository, and saved memory is off
 - `bench/.env` — your API key(s), and the optional
   `CLAUDE_CODE_OAUTH_TOKEN` for `--child-auth subscription`
 

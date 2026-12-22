@@ -1,3 +1,4 @@
+import { validInlineBar } from './registry.js';
 import { normalizeLocation } from './location.js';
 import { normalizeFindingPaths } from './mergeFindings.js';
 import { fnv1a32, isPlainObject, RETURN_CHAR_BUDGET } from './wire.js';
@@ -97,6 +98,7 @@ const CHECKPOINT_PHASE_SHAPE_TABLE = {
     ...findingListShape('discover'),
     gaps: CHECKPOINT_ARRAY_TOLERANT,
     dispatched: CHECKPOINT_ARRAY_TOLERANT,
+    profile_skipped: CHECKPOINT_ARRAY_TOLERANT,
     degraded: CHECKPOINT_ARRAY_TOLERANT,
   },
   merge: { ...findingListShape('merge'), gaps: CHECKPOINT_ARRAY_TOLERANT },
@@ -199,6 +201,9 @@ export function checkpointShapeErrors(resolvedCheckpoints) {
     const requiredField = CHECKPOINT_REQUIRED_CONTENT_FIELD[phase];
     if (requiredField && value[requiredField] === undefined) {
       violations.push(`checkpoint-shape: phases.${phase} is missing required field ${requiredField}`);
+    }
+    if (phase === 'challenge' && Object.hasOwn(value, 'inline_bar') && !validInlineBar(value.inline_bar)) {
+      violations.push('checkpoint-shape: phases.challenge.inline_bar is invalid');
     }
     const fields = CHECKPOINT_PHASE_SHAPE_TABLE[phase];
     for (const field of Object.keys(fields)) {

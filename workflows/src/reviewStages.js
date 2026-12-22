@@ -2,7 +2,7 @@ import { defineAgentCall } from './agentCalls.js';
 import { locationAllows } from './location.js';
 // Validation, filtering, challenge, and delivery selection stages.
 import { effectiveBatchSize, effectiveChallengeCap, effectiveValidationRetrySize } from './capacity.js';
-import { modelFor, VERDICT_SCHEMA, VALIDATION_VERDICT_SCHEMA, READER_VERDICT_SCHEMA, READER_VALIDATION_VERDICT_SCHEMA } from './registry.js';
+import { profileFor, modelFor, VERDICT_SCHEMA, VALIDATION_VERDICT_SCHEMA, READER_VERDICT_SCHEMA, READER_VALIDATION_VERDICT_SCHEMA } from './registry.js';
 import { checkRefutations } from './refutations.js';
 import { verdictRejections } from './verdict.js';
 import { applyValidations } from './applyValidations.js';
@@ -10,7 +10,8 @@ import { applyFilterPipeline } from './filterFindings.js';
 import { applyChallenges } from './applyChallenges.js';
 import { coerceReportFindings } from './renderReport.js';
 import { groupDelivery, rankFindings } from './groupRanking.js';
-import { deliveryGroups } from './dispose.js';
+import { acceptGroupingReply, deliveryGroups, findingDisposition } from './dispose.js';
+import { groupFindings } from './groupFindings.js';
 import { challengeEligible } from './admission.js';
 
 // Both independent readers answer the same closed questions.
@@ -96,7 +97,8 @@ export async function validateStage(ctx, input) {
       if (reasons.some((reason) => !['missing_entry', 'malformed_return'].includes(reason))) {
         problem = `returned invalid/incomplete entries (${reasons.join(', ')})`;
       }
-      gaps.push(`validate-batch-${idx}: validator ${problem} — ${unanswered.length} finding(s) unvalidated (validation=skipped, sent to blind challenge)`);
+      const next = profileFor(policy, ctx.modelProfiles).challenge === 'off' ? 'held back' : 'sent to blind challenge';
+      gaps.push(`validate-batch-${idx}: validator ${problem} — ${unanswered.length} finding(s) unvalidated (validation=skipped, ${next})`);
     }
   });
 
@@ -173,7 +175,21 @@ export async function challengeStage(ctx, input) {
   const findings = inp.findings || [];
   const limits = inp.limits || {};
   const policy = inp.policy || {};
-  const cap = effectiveChallengeCap(limits, findings.length);
+  const mode = profileFor(policy, ctx.modelProfiles).challenge;
+  if (mode === 'off') {
+    const active = [], unverified = [];
+    for (const original of findings) {
+      const finding = { ...original, challenge: 'off' };
+      (findingDisposition(finding).disposition === 'held_back' ? unverified : active).push(finding);
+    }
+    return {
+      findings: active, unverified, eliminated: [], gaps: [],
+      stats: { total_input: findings.length, dispatched: 0, completed: 0, skipped: 0,
+        challenge_removed: 0, challenge_survived: 0, challenge_off: findings.length,
+        unchallenged: findings.length, final_count: active.length },
+      generated_at: inp.generatedAt,
+    };
+  }
 
   if (findings.length === 0) {
     return {
@@ -191,10 +207,25 @@ export async function challengeStage(ctx, input) {
 
   const terminal = findings.filter((f) => !challengeEligible(f)).map((f) => ({ ...f, challenge: 'admission_terminal' }));
   const ranked = rankFindings(findings.filter(challengeEligible));
-  const candidates = ranked.slice(0, cap);
-  const overflow = ranked.slice(cap);
+  const grouping = mode === 'issue' ? await groupFindings(ctx, ranked, policy) : {};
+  const accepted = grouping.grouping_ids?.length >= 2
+    ? acceptGroupingReply(grouping.grouping_reply, grouping.grouping_ids, ranked) : { groups: [] };
+  // The challenger reads only the lead. A finding the validator skipped needs its own reader.
+  const byMember = new Map(accepted.groups.flatMap(({ lead, members }) => {
+    const group = { lead, members: members.filter((f) => f === lead || f.validation !== 'skipped') };
+    return group.members.map((f) => [f.id, group]);
+  }));
+  const units = ranked.filter((f) => (byMember.get(f.id)?.lead ?? f) === f)
+    .map((lead) => byMember.get(lead.id) ?? { lead, members: [lead] });
+  const cap = effectiveChallengeCap(limits, units.length);
+  const candidates = units.slice(0, cap);
+  const overflow = units.slice(cap);
 
-  const thunks = candidates.map((finding, idx) => () => callChallenger(ctx, challengePrompt(finding, inp.diffPath), {
+  const stamp = ({ lead, members }, challenge) => members.map((f) => ({
+    ...f, challenge, ...(f.id === lead.id ? {} : { challenge_finding_id: lead.id }),
+  }));
+
+  const thunks = candidates.map(({ lead }, idx) => () => callChallenger(ctx, challengePrompt(lead, inp.diffPath), {
     label: `challenge-${idx}`,
     agentType: 'code-gauntlet:challenger',
     model,
@@ -209,20 +240,21 @@ export async function challengeStage(ctx, input) {
 
   results.forEach((result, idx) => {
     const res = result?.verdict;
-    const finding = candidates[idx];
+    const unit = candidates[idx];
+    const finding = unit.lead;
     const rejections = verdictRejections(result, CHALLENGE_SCHEMA);
     if (rejections.length) {
-      gaps.push(`challenge-${idx}: challenger returned no typed verdict (${rejections.join(', ')}) — finding ${finding.id} unchallenged`);
-      skipped.push({ ...finding, challenge: 'failed' });
+      gaps.push(`challenge-${idx}: challenger returned no typed verdict (${rejections.join(', ')}) — finding ${unit.members.map((f) => f.id).join(', ')} unchallenged`);
+      skipped.push(...stamp(unit, 'failed'));
       return;
     }
     challenges.push({ ...res, id: finding.id });
-    challenged.push({ ...finding, challenge: 'survived' });
+    challenged.push(...stamp(unit, 'survived'));
   });
 
-  for (const f of overflow) skipped.push({ ...f, challenge: 'capped' });
+  for (const unit of overflow) skipped.push(...stamp(unit, 'capped'));
   if (overflow.length) {
-    gaps.push(`challenge: ${overflow.length} finding(s) over challengeCap=${cap} left unchallenged (challenge=capped, pipeline-degraded)`);
+    gaps.push(`challenge: ${overflow.reduce((n, unit) => n + unit.members.length, 0)} finding(s) over challengeCap=${cap} left unchallenged (challenge=capped, pipeline-degraded)`);
   }
 
   gaps.push(...await checkRefutations(ctx, inp, challenges, 'challenge-refutations'));
@@ -234,6 +266,7 @@ export async function challengeStage(ctx, input) {
   const unverified = rankFindings(skipped);
 
   return {
+    ...grouping,
     findings: [...applied.findings, ...terminal],
     unverified,
     eliminated: applied.eliminated,
@@ -242,7 +275,7 @@ export async function challengeStage(ctx, input) {
       total_input: findings.length,
       ...(terminal.length ? { admission_terminal: terminal.length } : {}),
       dispatched: candidates.length,
-      completed: challenged.length,
+      completed: challenges.length,
       skipped: skipped.length,
       challenge_removed: applied.stats.challenge_removed,
       challenge_survived: applied.stats.challenge_survived,

@@ -8,7 +8,7 @@ import { summarize, deriveAgentFlags, discover, allActiveDimensionsDegraded } fr
 import { validateStage, filterStage, challengeStage, selectDelivery, deliveryOmissions } from './reviewStages.js';
 import { mergeStage } from './mergeFindings.js';
 import { verifyStage } from './verifyStage.js';
-import { FINDING_TEXT_FIELD_NAMES, FINDING_REWRITE_EXEMPT_FIELDS, conditionalSchemaActive } from './registry.js';
+import { FINDING_TEXT_FIELD_NAMES, FINDING_REWRITE_EXEMPT_FIELDS, conditionalSchemaActive, profileFor } from './registry.js';
 import { mentionsPreparedHostRoot, prepareHostRootPatterns, rewritePreparedRepoRoot, safeFindingLabel } from './paths.js';
 import { normalizeArgsReport, nullToleranceGap, nullRespellGap, nullToleranceRejectedKeys, validateArgs } from './args.js';
 import { resolveRemovedTestsArgs } from './args.js';
@@ -19,7 +19,7 @@ import { writeArtifacts } from './persist.js';
 import { applyChallengeReplayBelt, normalizePhaseFindings, buildResumeCheckpoints, checkpointDiscardGap } from './checkpoints.js';
 import { checkpointChecksumErrors, checkpointShapeErrors, makeCheckpointShapeRejectEnvelope, readCheckpoints, slimPersistedCheckpoints } from './checkpoints.js';
 import { groupFindings } from './groupFindings.js';
-import { disposeFindings, isDeliveryCandidate, deliveryGroups } from './dispose.js';
+import { disposeFindings, isDeliveryCandidate, deliveryGroups, findingDisposition } from './dispose.js';
 import { deliveryAllows } from './location.js';
 import { appendMeasurement, createMeasurementTrace, recordStage, traceDecision, admissionDetail, eliminationDecisions, stripTraceFields, decisionsFor } from './measurementTrace.js';
 import { captureDeliveryReplay, appendDeliveryReplay } from './measurementReplay.js';
@@ -180,7 +180,7 @@ export async function deliverFromCheckpoint(c, A, state) {
       merge: compactMethodology(mergeOut.methodology),
     },
     // The report needs recorded dispatch scope because a gated agent differs from an agent returning no findings.
-    dimensions: { dispatched: discoverOut.dispatched || [], degraded: discoverOut.degraded || [], removedTestAudit: discoverOut.removedTestAudit || { status: 'unavailable' } },
+    dimensions: { dispatched: discoverOut.dispatched || [], profileSkipped: discoverOut.profile_skipped || [], degraded: discoverOut.degraded || [], removedTestAudit: discoverOut.removedTestAudit || { status: 'unavailable' } },
     headShaShort: A.headShaShort,
     generatedAt: A.generatedAt,
     prIdentity: (A.delivery || {}).prIdentity || null,
@@ -346,7 +346,13 @@ export async function runWith(ctx, rawArgs) {
         ...(name === 'merge' ? { decisions: [...discoveryDecisions, ...rejected] } : rejected.length ? { decisions: rejected } : {}),
         ...(name === 'filter' || name === 'challenge' ? { decisions: [
           ...rejected, ...eliminationDecisions(out),
-          ...(name === 'challenge' ? (out.unverified || []).filter((f) => f.trace_id).map((f) => traceDecision(f, f.challenge === 'capped' ? 'challenge_cap' : 'challenge_failed', f.challenge, [], 'held_back')) : []),
+          ...(name === 'challenge' ? (out.unverified || []).filter((f) => f.trace_id).flatMap((f) => {
+            const reasons = f.challenge === 'off' ? findingDisposition(f).reasons
+              : [f.challenge === 'capped' ? 'challenge_cap' : 'challenge_failed'];
+            return reasons.map((reason) => traceDecision(f, reason, f.challenge === 'off' ? `challenge disabled: ${reason}` : f.challenge, [], 'held_back'));
+          }) : []),
+          ...(name === 'challenge' ? (out.findings || []).filter((f) => f.trace_id && f.challenge === 'off').map((f) =>
+            traceDecision(f, 'challenge_off', 'challenge disabled; validator verdict used', [], 'kept')) : []),
           ...(name === 'challenge' ? (out.findings || []).filter((f) => f.trace_id && f.challenge === 'admission_terminal').map((f) => {
             const status = f.admission?.status === 'report_only' ? 'report_only' : 'held_back';
             return traceDecision(f, status, 'intentional admission-terminal challenge skip', [], status,
@@ -445,7 +451,11 @@ export async function runWith(ctx, rawArgs) {
         findings: admitted, limits, policy, generatedAt: A.generatedAt, diffPath: A.diffPath,
         python: A.python, repoRoot: A.repoRoot, pluginRoot: A.pluginRoot, headShaShort: A.headShaShort, targetKind: A.verify?.targetKind, incremental: A.reviewScope?.kind === 'incremental', baseBranch: A.baseBranch,
       });
-      Object.assign(out, await groupFindings(c, (out.findings || []).filter(isDeliveryCandidate), policy));
+      if (!Object.hasOwn(out, 'grouping_ids')) {
+        Object.assign(out, await groupFindings(c, (out.findings || []).filter(isDeliveryCandidate), policy));
+      }
+      const { inlineBar } = profileFor(policy, c.modelProfiles);
+      if (inlineBar !== null) out.inline_bar = inlineBar;
       out.eliminated = [...(verifyOut.eliminated || []), ...(filterOut.eliminated || []), ...(out.eliminated || [])];
       return out;
     });

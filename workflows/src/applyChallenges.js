@@ -9,7 +9,7 @@ export function applyChallenges(findings, challenges) {
   const active = [], eliminated = [];
   const stats = { total_input: findings.length, challenge_removed: 0, challenge_survived: 0, unchallenged: 0 };
   for (const original of findings) {
-    const entry = byId.get(original.id);
+    const entry = byId.get(original.challenge_finding_id ?? original.id);
     if (!entry) { active.push(original); stats.unchallenged += 1; continue; }
     const finding = deepClone(original);
     const { refutation_check } = entry;
