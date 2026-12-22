@@ -58,6 +58,6 @@ estimate with its own.
 - The pull requests are public and older than current models, which may have seen their fixes.
 - On 2026-12-22, 172 of the 184 pull requests had moved past the reviewed commit. The harness checks
   out the pinned commit and gives the reviewer a `gh` that answers only for that commit, with
-  the description as it stood an hour after the commit or the opening, whichever was later.
+  the title and description as they stood an hour after the commit or the opening, whichever was later.
   Only `gh` is replaced. A reviewer that fetches from GitHub another way can still see later
   commits and comments.

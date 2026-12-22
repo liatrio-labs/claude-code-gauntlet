@@ -67,6 +67,9 @@ query($owner: String!, $repo: String!, $number: Int!, $head: GitObjectID!) {
     pullRequest(number: $number) {
       title body createdAt
       userContentEdits(first: 100) { nodes { editedAt diff } }
+      timelineItems(first: 100, itemTypes: [RENAMED_TITLE_EVENT]) {
+        nodes { ... on RenamedTitleEvent { createdAt previousTitle } }
+      }
     }
   }
 }"""
@@ -74,27 +77,34 @@ query($owner: String!, $repo: String!, $number: Int!, $head: GitObjectID!) {
 _SETTLING_TIME = timedelta(hours=1)
 
 
-def _description_at(pull: dict, committed: str) -> str:
-    """The description as it stood when the commit was up for review.
+def _time(text: str) -> datetime:
+    return datetime.fromisoformat(text[:19])
+
+
+def _as_reviewed(pull: dict, committed: str) -> dict[str, str]:
+    """The title and description as they stood when the commit was up for review.
 
     A later one can say what a reviewer found and how it was fixed. GitHub lists edits
     newest first, each with the whole text it left, or null once that text is deleted. When
-    no text from that time is left the answer is empty, because a later text could be a leak.
+    no text from that time is left the description is empty, because a later text could be a
+    leak. It lists renames oldest first, each with the title it replaced.
     """
+    until = max(_time(pull["createdAt"]), _time(committed)) + _SETTLING_TIME
     edits = pull["userContentEdits"]["nodes"]
-    if not edits:
-        return pull["body"] or ""
-    times = [datetime.fromisoformat(t[:19]) for t in (pull["createdAt"], committed)]
-    until = max(times) + _SETTLING_TIME
-    return next(
-        (
-            e["diff"]
-            for e in edits
-            if e["diff"] is not None
-            and datetime.fromisoformat(e["editedAt"][:19]) <= until
-        ),
-        "",
+    texts = (
+        e["diff"]
+        for e in edits
+        if e["diff"] is not None and _time(e["editedAt"]) <= until
     )
+    titles = (
+        e["previousTitle"]
+        for e in pull["timelineItems"]["nodes"]
+        if _time(e["createdAt"]) > until
+    )
+    return {
+        "title": next(titles, pull["title"]),
+        "body": next(texts, "") if edits else pull["body"] or "",
+    }
 
 
 def fetch_description(pr: dict) -> dict[str, str]:
@@ -117,9 +127,7 @@ def fetch_description(pr: dict) -> dict[str, str]:
         check=True,
     )
     found = json.loads(out.stdout)["data"]["repository"]
-    pull = found["pullRequest"]
-    body = _description_at(pull, found["object"]["committedDate"])
-    return {"title": pull["title"], "body": body}
+    return _as_reviewed(found["pullRequest"], found["object"]["committedDate"])
 
 
 def _git_diff(pull: Pull, *options: str) -> str:

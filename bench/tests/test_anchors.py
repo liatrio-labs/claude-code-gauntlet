@@ -48,7 +48,7 @@ def script(path, text):
     path.chmod(0o755)
 
 
-# The author opened the pull request, finished its description, and rewrote it after review.
+# The author finished the title and description after opening, and rewrote both after review.
 EDITED = {
     "createdAt": "2025-01-01T11:00:00Z",
     "userContentEdits": {
@@ -56,6 +56,13 @@ EDITED = {
             {"editedAt": "2025-01-03T00:00:00Z", "diff": "Fixed the crash"},
             {"editedAt": "2025-01-01T12:20:00Z", "diff": "why"},
             {"editedAt": "2025-01-01T11:00:00Z", "diff": ""},
+        ]
+    },
+    "timelineItems": {
+        "nodes": [
+            {"createdAt": "2025-01-01T11:30:00Z", "previousTitle": "Draft"},
+            {"createdAt": "2025-01-03T00:00:00Z", "previousTitle": "Add two"},
+            {"createdAt": "2025-01-04T00:00:00Z", "previousTitle": "Fix crash"},
         ]
     },
 }
@@ -68,7 +75,7 @@ def review(tmp_path, pinned, monkeypatch):
     monkeypatch.setattr(run, "MIRRORS_DIR", tmp_path / "mirrors")
     real_bin, log, envelope = tmp_path / "bin", tmp_path / "log", tmp_path / "envelope"
     script(real_bin / "gh", f"#!/bin/sh\ncat {tmp_path / 'pull.json'}\n")
-    pull = {"title": "Add two", "body": "Fixed the crash", **EDITED}
+    pull = {"title": "Fix the crash", "body": "Fixed the crash", **EDITED}
     commit = {"committedDate": "2025-01-01T12:00:00Z"}
     answer = {"data": {"repository": {"object": commit, "pullRequest": pull}}}
     (tmp_path / "pull.json").write_text(json.dumps(answer), encoding="utf-8")
@@ -195,8 +202,8 @@ def test_a_built_in_review_that_tried_to_ask_a_question_is_not_an_empty_review(r
 def test_a_description_whose_early_text_is_gone_is_left_out():
     later = {"editedAt": "2025-01-03T00:00:00Z", "diff": "Fixed the crash"}
     deleted = {"editedAt": "2025-01-01T11:00:00Z", "diff": None}
-    pull = {**EDITED, "body": "now", "userContentEdits": {"nodes": [later, deleted]}}
-    assert pinned_gh._description_at(pull, "2025-01-01T12:00:00Z") == ""
+    pull = {**EDITED, "title": "now", "userContentEdits": {"nodes": [later, deleted]}}
+    assert pinned_gh._as_reviewed(pull, "2025-01-01T12:00:00Z")["body"] == ""
 
 
 def block(comments):
