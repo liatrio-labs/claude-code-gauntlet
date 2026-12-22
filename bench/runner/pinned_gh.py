@@ -131,9 +131,11 @@ def fetch_description(pr: dict) -> dict[str, str]:
 
 
 def description(pr: dict) -> dict[str, str]:
-    """The recorded title and description, or GitHub's when the set records none."""
-    recorded: dict[str, str] | None = pr.get("description")
-    return recorded or fetch_description(pr)
+    """The title and description. GitHub has none for a change a set's builder made."""
+    if pr["checkout"] == "built":
+        recorded: dict[str, str] = pr["description"]
+        return recorded
+    return fetch_description(pr)
 
 
 def _git_diff(pull: Pull, *options: str) -> str:

@@ -21,6 +21,7 @@ from bench.grader import store  # noqa: E402
 from bench.release_scores import RUNS_ROOT  # noqa: E402
 from bench.runner.epochs import (  # noqa: E402
     GoldenEpoch,
+    included_bugs,
     load_epoch,
     read_json,
     recorded_epoch_id,
@@ -75,11 +76,12 @@ def _cost(packet: ScorePacket, prs: int) -> str:
 
 def row(packet: ScorePacket, epoch: GoldenEpoch, grader: str) -> tuple[str, ...]:
     manifest = read_json(packet.root / "run-provenance.json")
-    prs = len(packet.manifest.requested_pr_urls)
-    clean = set(packet.manifest.requested_pr_urls) - {b.pr_url for b in epoch.bugs}
-    on_clean = sum(c.pr_url in clean for c in packet.candidates)
+    urls = frozenset(packet.manifest.requested_pr_urls)
+    prs = len(urls)
     total = len(packet.candidates)
     profile = epoch.primary_profile
+    clean = urls - {bug.pr_url for bug in included_bugs(epoch, profile, urls)}
+    on_clean = sum(c.pr_url in clean for c in packet.candidates)
     grades = store.grade_counts(packet, grader)
     model = (manifest.get("requested_models") or {}).get("orchestrator")
     return (

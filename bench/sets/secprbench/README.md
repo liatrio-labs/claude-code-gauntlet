@@ -30,7 +30,7 @@ downloaded `secprbench.jsonl` names each case's public advisory or bug report.
   builder makes. It has the same title, description, author and date as the original, so only
   the code tells them apart.
 - Each project's changes sit in a mirror that holds them and their parents, with no refs and no
-  later history. The fix is not in it.
+  later history, so listing the history does not show the fix.
 - The pull request numbers start at 900001 and do not exist on GitHub.
 
 Nine commits introduced more than one of the bugs. Each is one change with all of its bugs, and
@@ -81,6 +81,8 @@ general reviewer comments more, so its false alarms vary more.
 
 ## Limits
 
+- The isolation stops a reviewer from meeting the answer, not from hunting for it. One that fetches
+  from GitHub, or searches the mirror's unnamed objects, can still find the fix.
 - The languages are C, C++ and Rust. The set says nothing about web applications: it has almost
   no injection, cross-site scripting or missing authorization. The other two bug sets have 24
   security bugs between them, 20 of them in other languages, which is too few to tune on.

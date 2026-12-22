@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""State the smallest difference in bugs found that a run over a set's split can detect.
+"""State the smallest difference in bugs found, and in false alarms where a set records
+them, that a run over a set's split can detect.
 
     python3 bench/sets/detectable.py
 
@@ -27,9 +28,6 @@ from bench.runner.epochs import SETS_ROOT, read_json
 CONFIDENCE, POWER = 0.95, 0.80
 _Z = NormalDist().inv_cdf
 FACTOR = _Z(1 - (1 - CONFIDENCE) / 2) + _Z(POWER)
-
-
-_CLEAN_HEADER = ("Changes without a known bug", "Typical pair, comments on each")
 
 
 class _Bugs(TypedDict):
@@ -82,8 +80,10 @@ def table(
     held_out = subsets["held-out"]
     sizes = [n for n in (40, 80, 160) if n < len(held_out)]
     header = ["Pull requests", "Known bugs", "Typical pair", "Hardest pair"]
-    yield "| " + " | ".join([*header, *_CLEAN_HEADER][: 6 if clean else 4]) + " |"
-    yield "| " + " | ".join(["---"] * (6 if clean else 4)) + " |"
+    if clean:
+        header += ["Changes without a known bug", "Typical pair, comments on each"]
+    yield "| " + " | ".join(header) + " |"
+    yield "| " + " | ".join("---" for _ in header) + " |"
     for name, urls in (
         *((f"held-out, first {n}", held_out[:n]) for n in sizes),
         (f"held-out, all {len(held_out)}", held_out),

@@ -5,6 +5,7 @@ from collections import Counter
 
 import pytest
 
+from bench import run
 from bench.runner import mirrors, pinned_gh
 from bench.runner.epochs import (
     SETS_ROOT,
@@ -13,7 +14,7 @@ from bench.runner.epochs import (
     load_epoch,
     read_json,
 )
-from bench.sets import build_secprbench, builder, detectable
+from bench.sets import build_aacr, build_secprbench, builder, detectable
 
 SET = load_epoch("aacr-v1")
 SPLITS = {name: list(urls) for name, urls in SET.subsets.items()}
@@ -66,7 +67,7 @@ def test_the_recorded_split_is_the_one_the_builder_makes():
         )
         for url in reversed(list(SET.shas))
     ]
-    assert builder.split(items, SET.epoch_id) == SPLITS
+    assert builder.split(items, build_aacr.SEED) == SPLITS
 
 
 def test_the_detectable_difference_matches_a_hand_calculation():
@@ -78,6 +79,22 @@ def test_the_detectable_difference_matches_a_hand_calculation():
     }
     (points,) = detectable.detectable(spread, list(spread))
     assert points == pytest.approx(100 * 2.8016 * (8 / 3) ** 0.5 / 8, rel=1e-3)
+
+
+def test_false_alarms_are_measured_only_on_changes_without_a_known_bug():
+    spread = {
+        "bug-1": {"bugs": 1, "found": [1, 0]},
+        "bug-2": {"bugs": 1, "found": [0, 0]},
+        # Differences of 3 and 1 comments: a standard error of 1 on their mean.
+        "clean-1": {"bugs": 0, "found": [0, 0], "comments": [3, 0]},
+        "clean-2": {"bugs": 0, "found": [0, 0], "comments": [1, 0]},
+    }
+    rows = list(
+        detectable.table({"tuning": list(spread), "held-out": list(spread)}, spread)
+    )
+    assert rows[-1].endswith("| 2 | 2.8 |") and rows[-1].startswith(
+        "| tuning, all 4 | 2 |"
+    )
 
 
 def test_the_readme_states_the_detectable_difference_and_the_known_bugs():
@@ -109,6 +126,15 @@ def test_the_security_split_separates_projects_and_mixes_in_repaired_changes():
         for size in range(1, len(urls) + 1):
             repaired = sum(int(url.split("/")[1]) % 4 == 0 for url in urls[:size])
             assert abs(repaired - size / 4) < 1.5
+
+
+def test_a_run_on_a_set_that_is_not_built_says_how_to_build_it(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(run, "epoch_roots", lambda: {SECURITY: tmp_path})
+    with pytest.raises(SystemExit):
+        run.parse_args(["--tier", "tuning", "--golden-epoch", SECURITY])
+    assert f"build bug set {SECURITY} first: see {tmp_path}" in capsys.readouterr().err
 
 
 def case(key, commit, kind="buggy", **fields):
@@ -183,6 +209,9 @@ def test_only_the_code_tells_a_repaired_change_from_the_original(
         )
         # The fix and the other version are not in reach of a reviewer who lists history.
         assert not show("for-each-ref").stdout
-        assert show("--no-lazy-fetch", "cat-file", "-e", fix).returncode
+        held = ("--no-lazy-fetch", "cat-file", "-e")
+        assert (
+            show(*held, fix).returncode and not show(*held, pin["head_sha"]).returncode
+        )
         mirrors.remove_worktree(mirror, tree)
     assert seen[0] == seen[1]

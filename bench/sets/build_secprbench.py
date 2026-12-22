@@ -194,8 +194,8 @@ def _repair(mirror: Path, change: Change, parent: str) -> str:
 def mirror_changes(clone_url: str, own: Sequence[Change], mirrors: Path) -> list[dict]:
     """Put one repository's changes in its mirror; return each one's head and base.
 
-    The mirror holds each change and its parent and nothing later. It keeps no refs, so a
-    reviewer who lists the history does not meet the other changes or the fix.
+    The mirror is given each change and its parent and no refs, so a reviewer who lists the
+    history does not meet the other changes or the fix.
     """
     mirror = built_mirror(clone_url, mirrors)
     mirror.mkdir(parents=True, exist_ok=True)
@@ -306,4 +306,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"{error}\n{error.stderr.decode(errors='replace')}")
