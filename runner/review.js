@@ -50,7 +50,8 @@ export async function runReview({ args, adapter, limits = {}, signal }) {
     // is written, or a reader of the folder would take it for a finished one.
     if (running.aborted) return { ok: false, error: String(running.reason?.message ?? running.reason), envelope, calls };
     const envelopePath = join(args.outputDir, ENVELOPE);
-    await writeFile(envelopePath, JSON.stringify(envelope));
+    // The folder can sit in the reviewed repository, which may hold a link under this name.
+    await writeFile(envelopePath, JSON.stringify(envelope), { flag: 'wx' });
     if (!envelope.ok) return { ok: false, error: envelope.error, envelope, calls };
     const receipt = await saveArtifacts({ envelopePath, outputDir: args.outputDir, python: args.python });
     return { ok: receipt.ok, error: receipt.ok ? null : [...receipt.errors, ...receipt.gaps].join('; '), envelope, receipt, calls };

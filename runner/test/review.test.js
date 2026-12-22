@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runReview } from '../review.js';
@@ -42,6 +42,16 @@ test('an output folder holds one review', async () => {
   mkdirSync(claude.args.outputDir);
   writeFileSync(join(claude.args.outputDir, 'code-gauntlet-report-abc1234.md'), 'made by Claude Code');
   await assert.rejects(runReview(claude), /already holds a review/);
+});
+
+test('a link planted in the output folder is not written through', async () => {
+  const { args, adapter } = setup();
+  const target = join(args.outputDir, '..', 'precious');
+  writeFileSync(target, 'keep');
+  mkdirSync(args.outputDir);
+  symlinkSync(target, join(args.outputDir, 'runner-envelope.json'));
+  await assert.rejects(runReview({ args, adapter }), { code: 'EEXIST' });
+  assert.equal(readFileSync(target, 'utf8'), 'keep');
 });
 
 test('a stop during saving still leaves a whole review', async (t) => {
