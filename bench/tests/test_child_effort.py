@@ -60,7 +60,10 @@ def child_commands(tmp_path, monkeypatch):
     monkeypatch.setattr(
         invoke,
         "build_env",
-        lambda *args, **kwargs: {"CLAUDE_CONFIG_DIR": str(tmp_path / "config")},
+        lambda *args, **kwargs: {
+            "HOME": str(tmp_path),
+            "CLAUDE_CONFIG_DIR": str(tmp_path / "config"),
+        },
     )
     monkeypatch.setattr(invoke, "_seed_trust", lambda *args: None)
     monkeypatch.setattr(invoke, "pinned_cli", lambda *args: "/synthetic/child")
