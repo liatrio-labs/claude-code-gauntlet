@@ -11,7 +11,7 @@ export const ENVELOPE = 'runner-envelope.json';
 
 // Artifact names carry only the commit, so a folder can hold one review. An exclusive create
 // is what keeps a second review of the same commit out of it.
-async function claimOutputDir(outputDir, manifest) {
+export async function claimOutputDir(outputDir, manifest) {
   await mkdir(outputDir, { recursive: true });
   try {
     await writeFile(join(outputDir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
@@ -43,10 +43,11 @@ export async function runReview({ args, adapter, limits = {}, signal }) {
   const { agent, calls } = createDispatcher({ adapter, limits: bounds, signal: running, stop: (reason) => stopper.abort(reason) });
   try {
     const envelope = await pipeline.run(input, { agent, parallel });
+    // The pipeline tolerates failed agents, so a stopped review can still return ok. Nothing of it
+    // is written, or a reader of the folder would take it for a finished one.
+    if (running.aborted) return { ok: false, error: String(running.reason?.message ?? running.reason), envelope, calls };
     const envelopePath = join(args.outputDir, ENVELOPE);
     await writeFile(envelopePath, JSON.stringify(envelope));
-    // The pipeline tolerates failed agents, so a stopped review can still return ok.
-    if (running.aborted) return { ok: false, error: String(running.reason?.message ?? running.reason), envelope, calls };
     if (!envelope.ok) return { ok: false, error: envelope.error, envelope, calls };
     const receipt = await saveArtifacts({ envelopePath, outputDir: args.outputDir, python: args.python, signal: running });
     return { ok: receipt.ok, error: receipt.ok ? null : [...receipt.errors, ...receipt.gaps].join('; '), envelope, receipt, calls };

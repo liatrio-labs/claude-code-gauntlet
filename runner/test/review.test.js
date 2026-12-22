@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runReview } from '../review.js';
@@ -57,7 +57,7 @@ test('a stopped review is not saved, even though the pipeline tolerates failed a
   };
   const result = await runReview({ args, adapter: { ...adapter, run } });
   assert.deepEqual([result.envelope.ok, result.ok, result.error], [true, false, 'unknown model']);
-  assert.equal(existsSync(join(args.outputDir, `code-gauntlet-report-${args.headShaShort}.md`)), false);
+  assert.deepEqual(readdirSync(args.outputDir), ['runner-manifest.json']);
 });
 
 test('a review past its deadline stops', async () => {

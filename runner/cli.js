@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Terminal entry: prints one JSON result and exits 0 on success, 1 on failure, 2 on bad usage.
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { constants, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -15,7 +15,6 @@ replay  Run a recorded review again without calling a model, and compare the res
 async function replay([recordPath], options, signal) {
   const record = JSON.parse(await readFile(recordPath, 'utf8'));
   const outputDir = options['output-dir'] ? resolve(options['output-dir']) : await mkdtemp(join(tmpdir(), 'code-gauntlet-replay-'));
-  await mkdir(outputDir, { recursive: true });
   return replayRecord({ record, pipeline: loadPipeline(options.pipeline), outputDir, signal });
 }
 

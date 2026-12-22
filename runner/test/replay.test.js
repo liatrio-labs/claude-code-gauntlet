@@ -63,6 +63,12 @@ test('a changed request, a missing call, an extra call and a changed result each
   }
 });
 
+test('a record with an incomplete request is refused', async () => {
+  const recorded = await record();
+  delete recorded.calls[0].schema;
+  assert.match((await replay(recorded)).result.failures[0], /does not hold its whole request/);
+});
+
 test('bad usage exits 2', async () => {
   const usage = await new Promise((resolve) => { execFile(process.execPath, [CLI, 'review'], (error) => resolve(error.code)); });
   assert.equal(usage, 2);
