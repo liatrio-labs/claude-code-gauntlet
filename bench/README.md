@@ -173,7 +173,7 @@ headroom.
 
 ```
 python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
-                      [--limit N] [--runs N] [--fidelity dry-run|live]
+                      [--limit N] [--shard I/K] [--runs N] [--fidelity dry-run|live]
                       [--resume RUN_ID] [--retry-failed RUN_ID]
                       [--timeout-mins 45] [--anchor naive|code-review]
                       [--score-only RUN_ID]
@@ -191,6 +191,7 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
 |---|---|---|---|
 | `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` \| `tuning` \| `held-out` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. `tuning` and `held-out` are the two parts of the second bug set. |
 | `--limit` | int | all | Review only the first N PRs of `--tier tuning` or `held-out`. |
+| `--shard` | `I/K` | all | Review every Kth PR of `--tier tuning` or `held-out`, from the Ith and after `--limit`, so K runs can review one tier side by side. |
 | `--prs` | URL list, `mini`, `dev-slice`, `dev-pool` | - | Explicit or named PR list; labels the run `custom`. Dev aliases require `--contamination PATH` and resolve through the named populations. |
 | `--contamination` | JSON path | off | Resolve dev aliases and bind a candidate to frozen contamination dispositions. Required for a registered candidate run. |
 | `--rule` | JSON path | off | Frozen promotion rule whose digest and initial run count must match a rule-bound window. |
@@ -339,6 +340,11 @@ python3 bench/run.py --check <RUN_ID>
 | Marginal cost | metered API spend | absorbed by an existing Pro/Max plan |
 | Ledger `auth_mode` | `api` | `subscription` |
 | `cost_usd` | billable spend | recorded consumption, not API spend |
+
+A run can use one Claude login of its own instead of a token. Sign in once with
+`CLAUDE_CONFIG_DIR=<folder> claude`, make a home folder whose `config` is a link to
+`<folder>`, and start the run with `BENCH_CLAUDE_HOME=<home>`. The children get no token.
+`run.json` records the folder's name as `claude_login`, and a resume on another login is refused.
 
 ### Why subscription mode strips env vars
 

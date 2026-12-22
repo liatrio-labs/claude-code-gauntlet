@@ -156,11 +156,22 @@ def _run_epoch(args):
     return args._epoch
 
 
-def _target_urls(tier, explicit=None, *, epoch=None, limit=None):
+def _target_urls(tier, explicit=None, *, epoch=None, limit=None, shard=None):
     if explicit:
         return list(explicit)
     epoch = epoch if epoch is not None else load_epoch()
-    return _resolve_tier(tier, epoch.subsets, epoch.shas)[:limit]
+    urls = _resolve_tier(tier, epoch.subsets, epoch.shas)[:limit]
+    return urls[shard[0] - 1 :: shard[1]] if shard else urls
+
+
+def _parse_shard(value):
+    try:
+        index, count = (int(part) for part in value.split("/"))
+    except ValueError:
+        index = count = 0
+    if not 1 <= index <= count:
+        raise argparse.ArgumentTypeError("expected I/K with 1 <= I <= K")
+    return index, count
 
 
 def _read_run_manifest(run_id):
@@ -185,7 +196,11 @@ def _first_target_pr(args):
         )
     elif args.prs or args.tier:
         urls = _target_urls(
-            args.tier, args.prs, epoch=_run_epoch(args), limit=args.limit
+            args.tier,
+            args.prs,
+            epoch=_run_epoch(args),
+            limit=args.limit,
+            shard=args.shard,
         )
     else:
         return None
@@ -323,7 +338,11 @@ def check_prereqs(
             "gh CLI not found on PATH -- install GitHub CLI and run `gh auth login`."
         )
 
-    if child_auth == ledger.SUBSCRIPTION_AUTH_MODE:
+    login = invoke.claude_login(invoke.resolve_claude_home(workspace_dir, env))
+    if child_auth == ledger.SUBSCRIPTION_AUTH_MODE and login:
+        if not login.is_dir():
+            failures.append(f"the Claude login folder {login} does not exist.")
+    elif child_auth == ledger.SUBSCRIPTION_AUTH_MODE:
         # bench/.env before ambient, the precedence _claude_auth_env applies.
         #
         # Both messages spell the var name out instead of interpolating the invoke
@@ -771,6 +790,13 @@ def _child_auth_for(args, run_id=None):
     return recorded or _resolve_child_auth(args.child_auth)
 
 
+def _claude_login_name():
+    login = invoke.claude_login(
+        invoke.resolve_claude_home(RUNS_ROOT.parent, os.environ)
+    )
+    return login.name if login else None
+
+
 def _write_manifest(run_dir, run_id, tier, urls, timeout_s, args):
     """Write run provenance, including the shell scrub observed at manifest time.
 
@@ -799,6 +825,7 @@ def _write_manifest(run_dir, run_id, tier, urls, timeout_s, args):
         "child_effort": args.child_effort,
         # Every child authenticates, so scoring needs the credential mode for every run.
         "child_auth": child_auth,
+        "claude_login": _claude_login_name(),
         "fidelity": args.fidelity,
         "invocation": invocation,
         "env_fingerprint": env_fingerprint,
@@ -905,7 +932,8 @@ def _new_run(args):
     if args.prs:
         tier, urls = "custom", _target_urls(args.tier, args.prs, epoch=epoch)
     else:
-        tier, urls = args.tier, _target_urls(args.tier, epoch=epoch, limit=args.limit)
+        tier = args.tier
+        urls = _target_urls(tier, epoch=epoch, limit=args.limit, shard=args.shard)
     if getattr(args, "_window", None):
         urls = list(args._window.pr_urls)
     fixture_urls = set(subsets.get("review_md_fixtures", []))
@@ -1133,6 +1161,12 @@ def parse_args(argv=None):
         "holdout=10, full=50; the second set has tuning and held-out)",
     )
     parser.add_argument(
+        "--shard",
+        type=_parse_shard,
+        metavar="I/K",
+        help="only every Kth PR from the Ith, so K runs can review one tier side by side",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         metavar="N",
@@ -1281,6 +1315,8 @@ def parse_args(argv=None):
             parser.error(
                 f"--tier {args.tier} is not in this bug set, which has: {', '.join(tiers)}"
             )
+    if args.shard and (args.prs or args.tier not in ("tuning", "held-out")):
+        parser.error("--shard needs --tier tuning or held-out")
     if args.limit is not None and (
         args.limit < 1 or args.prs or args.tier not in ("tuning", "held-out")
     ):
@@ -1388,6 +1424,15 @@ def main(argv=None):
         )
         return 2
 
+    resumed = _read_run_manifest(args.resume or args.retry_failed or "") or {}
+    if resumed and resumed.get("claude_login") != _claude_login_name():
+        print(
+            f"this run started on Claude login {resumed.get('claude_login')}, not "
+            f"{_claude_login_name()}. Resume it with the same BENCH_CLAUDE_HOME.",
+            file=sys.stderr,
+        )
+        return 2
+
     try:
         prior_manifest = (
             _read_run_manifest(args.resume or args.retry_failed)
@@ -1399,7 +1444,13 @@ def main(argv=None):
             value = getattr(args, key) or (prior_manifest or {}).get(key)
             setattr(args, key, str(Path(value).resolve()) if value else None)
         urls = (prior_manifest or {}).get("pr_urls") or (
-            _target_urls(args.tier, args.prs, epoch=_run_epoch(args), limit=args.limit)
+            _target_urls(
+                args.tier,
+                args.prs,
+                epoch=_run_epoch(args),
+                limit=args.limit,
+                shard=args.shard,
+            )
             if args.tier or args.prs
             else ()
         )
@@ -1448,7 +1499,11 @@ def main(argv=None):
                 epoch=_run_epoch(args),
             )
             urls = prior.get("pr_urls") or _target_urls(
-                args.tier, args.prs, epoch=_run_epoch(args), limit=args.limit
+                args.tier,
+                args.prs,
+                epoch=_run_epoch(args),
+                limit=args.limit,
+                shard=args.shard,
             )
             if not validity.same_pr_set(urls, window.pr_urls):
                 raise ValueError("window requested PR matrix mismatch")

@@ -262,6 +262,25 @@ def resolve_claude_home(workspace_dir, base_env):
     return Path(workspace_dir) / "claude-home"
 
 
+def claude_login(claude_home):
+    """The login folder this home borrows, or None when children sign in by token.
+
+    An operator signs in with ``CLAUDE_CONFIG_DIR=<folder> claude`` and links the home's
+    ``config`` to that folder. Claude Code files the login under the folder's own path.
+    """
+    config = Path(claude_home) / "config"
+    return config.resolve() if config.is_symlink() else None
+
+
+def _link_keychain(claude_home):
+    """macOS finds the login keychain, where a login is kept, through ``HOME``."""
+    real = Path.home() / "Library" / "Keychains"
+    link = Path(claude_home) / "Library" / "Keychains"
+    if real.is_dir() and not link.exists():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(real)
+
+
 def _claude_home(run_dir, base_env):
     # Shared isolated home for the workspace: run_dir is <workspace>/runs/<run_id>.
     return resolve_claude_home(Path(run_dir).resolve().parent.parent, base_env)
@@ -635,7 +654,7 @@ def _gh_auth_env(base_env):
     return result
 
 
-def _claude_auth_env(base_env, child_auth):
+def _claude_auth_env(base_env, child_auth, login=None):
     """Return ``(updates, removals)``: how one ``child_auth`` mode credentials the child.
 
     The auth analogue of ``_gh_auth_env`` -- the one place a credential decision is
@@ -669,6 +688,8 @@ def _claude_auth_env(base_env, child_auth):
         api_key = _load_dotenv_key(ENV_PATH, "ANTHROPIC_API_KEY")
         return ({"ANTHROPIC_API_KEY": api_key} if api_key else {}, ())
     if child_auth == SUBSCRIPTION_AUTH_MODE:
+        if login:
+            return ({}, (*_OUTRANKING_CREDENTIAL_VARS, OAUTH_TOKEN_VAR))
         token = _load_dotenv_key(ENV_PATH, OAUTH_TOKEN_VAR) or base_env.get(
             OAUTH_TOKEN_VAR
         )
@@ -726,7 +747,9 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
         env.pop(name, None)
     env.update(BENCH_ENV)
     env["DISABLE_AUTOUPDATER"] = "1"
-    auth_updates, auth_removals = _claude_auth_env(base_env, child_auth)
+    claude_home = _claude_home(run_dir, base_env)
+    login = claude_login(claude_home)
+    auth_updates, auth_removals = _claude_auth_env(base_env, child_auth, login)
     for name in auth_removals:
         env.pop(name, None)
     env.update(auth_updates)
@@ -735,8 +758,9 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     # Let the watchdog own the time bound; the CLI ceiling can kill a detached Workflow.
     env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
 
-    claude_home = _claude_home(run_dir, base_env)
-    config_dir = claude_home / "config"
+    config_dir = login or claude_home / "config"
+    if login:
+        _link_keychain(claude_home)
     env["HOME"] = str(claude_home)
     env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     env.update(_gh_auth_env(base_env))

@@ -187,6 +187,30 @@ def test_build_env_keeps_operator_instructions_and_memory_out_of_reviews(tmp_pat
     assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
 
 
+def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
+    login = tmp_path / "login"
+    login.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config").symlink_to(login)
+    ambient = {
+        "BENCH_CLAUDE_HOME": str(home),
+        "CLAUDE_CODE_OAUTH_TOKEN": "another-plan",
+        "ANTHROPIC_API_KEY": "metered",
+    }
+
+    env = build_env(PR, tmp_path / "ws/runs/r1", ambient, child_auth="subscription")
+
+    assert env["CLAUDE_CONFIG_DIR"] == str(login.resolve())
+    assert env["HOME"] == str(home)
+    assert not {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"} & set(env)
+    assert "claudeMdExcludes" in json.loads(
+        (login / "settings.json").read_text(encoding="utf-8")
+    )
+    keychains = Path(env["HOME"]) / "Library" / "Keychains"
+    assert keychains.exists() == (Path.home() / "Library" / "Keychains").is_dir()
+
+
 def test_build_env_strips_model_mappings_in_both_auth_modes(tmp_path, monkeypatch):
     monkeypatch.setattr(invoke, "_load_dotenv_key", lambda path, key: None)
     aliases = ("SONNET", "OPUS", "HAIKU", "FABLE")
