@@ -150,7 +150,10 @@ def _code_review_arguments(job: Job) -> tuple[list[str], str]:
 def _subagent_answers(session: str, config: Path) -> Iterator[object]:
     """What the session's subagents passed to the structured-output tool, latest first."""
     pattern = f"projects/*/{glob.escape(session)}/subagents/**/*.jsonl"
-    for path in config.glob(pattern):
+    # The review can start helpers of its own, which finish before it does.
+    for path in sorted(
+        config.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True
+    ):
         for line in reversed(path.read_text(encoding="utf-8").splitlines()):
             try:
                 content = json.loads(line)["message"]["content"]

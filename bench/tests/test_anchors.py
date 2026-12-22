@@ -148,17 +148,20 @@ def test_the_built_in_review_reviews_the_pinned_commit(review, pinned):
 
 
 def test_the_built_in_review_answers_from_its_subagent(tmp_path):
-    def transcript(session, *outputs):
-        path = tmp_path / "projects/-work" / session / "subagents/agent-1.jsonl"
-        path.parent.mkdir(parents=True)
+    def transcript(session, *outputs, agent="agent-1", finished=9):
+        path = tmp_path / "projects/-work" / session / f"subagents/{agent}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
         lines = [{"type": "attachment"}, {"message": {"content": "a prompt"}}] + [
             {"message": {"content": [{"name": "StructuredOutput", "input": output}]}}
             for output in outputs
         ]
         path.write_text("\n".join(map(json.dumps, lines)), encoding="utf-8")
+        os.utime(path, (finished, finished))
 
     transcript("other", {"findings": []})
     transcript("this", {"findings": []}, {"findings": [FINDING]}, {"findings": "x"})
+    for helper in ("agent-0", "agent-2"):
+        transcript("this", {"findings": []}, agent=helper, finished=5)
     read = anchors._code_review_comments
     (comment,) = read({"session_id": "this"}, tmp_path)
     assert (comment["path"], comment["line"]) == ("a.py", 2)
