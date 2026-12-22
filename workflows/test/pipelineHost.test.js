@@ -20,12 +20,17 @@ for (const global of ['Date', 'console', 'process', 'Buffer', 'setTimeout', 'str
   });
 }
 
+test('a loaded pipeline cannot draw a random number', async () => {
+  assert.equal(await run('return typeof Math.random;'), 'undefined');
+});
+
 test('args and answers belong to the pipeline, and a failure keeps its message', async () => {
   const own = 'const own = (v) => Object.getPrototypeOf(v) === Object.prototype;';
   assert.deepEqual(await run(`${own} const [b] = await parallel([() => agent('p', {})]);
     return [own(args), own(await agent('p', {})), own(b)];`, {}, { parallel, agent: async () => ({}) }), [true, true, true]);
   assert.deepEqual(await run(`try { await agent('p', {}); } catch (e) { return [e instanceof Error, e.message]; }`,
     {}, { agent: async () => { throw new Error('denied'); } }), [true, 'denied']);
+  await assert.rejects(run(`throw new Error('refused');`), (error) => error instanceof Error && error.message === 'refused');
   assert.throws(() => pipelineFromSource('return 1;'), /not a built Code Gauntlet pipeline/);
 });
 
@@ -56,6 +61,31 @@ test('a replay reports calls that changed, were never recorded, or were never ma
   assert.ok(kinds.includes(`${first.label} prompt`), kinds.join('; '));
   assert.ok(kinds.includes(`${dropped.label} unrecorded`), kinds.join('; '));
   assert.ok(kinds.includes('extra unused'), kinds.join('; '));
+});
+
+test('a replay reports a request field that disappears or appears, and refuses another record version', async () => {
+  const asking = (options) => pipelineFromSource(source(`return agent('p', ${JSON.stringify({ label: 'w', ...options })});`));
+  const host = { agent: async () => 1 };
+  for (const [first, second] of [[{ agentType: 'a' }, {}], [{}, { agentType: 'a' }]]) {
+    const again = replayHost(await recordReview(asking(first), {}, host));
+    await asking(second).run({}, again);
+    assert.deepEqual(again.differences().map(({ kind }) => kind), ['agentType']);
+  }
+  assert.throws(() => replayHost({ version: 0, calls: [] }), /record version 0/);
+});
+
+test('recording keeps a host whose calls are class methods', async () => {
+  class Host {
+    answer = 7;
+    async agent() { return this.answer; }
+    async parallel(thunks) { return Promise.all([...thunks.map((thunk) => thunk()), this.answer]); }
+  }
+  const record = await recordReview(pipelineFromSource(source(`return parallel([() => agent('p', { label: 'w' })]);`)), {}, new Host());
+  assert.deepEqual(record.envelope, [7, 7]);
+});
+
+test('a value in place of a parallel member is an error', async () => {
+  await assert.rejects(parallel([() => 1, 2]), /zero-argument functions/);
 });
 
 test('a repeated label is a later attempt', async () => {
