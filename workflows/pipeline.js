@@ -2964,7 +2964,7 @@ async function discover(ctx, input) {
   const listed = roster.filter((spec) => !profileSkipped.includes(spec.agentType));
   const inScope = listed.filter((spec) => agentActive(spec, agentFlags));
   const isPrimary = (spec) => spec.dispatch === 'parallel';
-  const activeSpecs = inScope.some(isPrimary) ? inScope : listed;
+  const activeSpecs = inScope.some(isPrimary) ? inScope : listed.filter(isPrimary);
   const specs = activeSpecs.filter(isPrimary);
   const inventory = inp.removedTests || { status: 'unavailable', items: [], omitted: 0, reason: 'inventory not supplied' };
   const auditDispatched = specs.some((spec) => spec.agentType === AGENT_TYPE_TEST_ANALYZER);

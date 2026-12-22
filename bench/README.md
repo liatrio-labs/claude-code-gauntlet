@@ -355,6 +355,9 @@ runs and this repository's `bench/` folder, with the answer keys and `bench/.env
 it. Elsewhere a run refuses to start unless `BENCH_ALLOW_OPEN_DISK=1` is set, which suits a
 disposable machine that holds nothing private. `run.json` records the choice as `isolation`.
 
+Reviews that share a login also share its home: the session records and temp files of the others
+stay readable. Give runs separate `BENCH_CLAUDE_HOME` folders where that matters.
+
 ### Why subscription mode strips env vars
 
 Claude Code resolves credentials in a fixed order — cloud providers

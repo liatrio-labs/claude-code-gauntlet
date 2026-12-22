@@ -162,13 +162,16 @@ test('the final issue inline bar applies alternative rows to every deliverable m
 });
 
 test('a light review runs a reviewer list that light scope would empty', async () => {
-  const light = validArgs({ riskTable: validArgs().riskTable.map((row) => ({ ...row, risk: 'low' })), changedLines: 1, scopeAnswer: 'light' });
+  const light = validArgs({ riskTable: validArgs().riskTable.map((row) => ({ ...row, risk: 'low' })), changedLines: 1, scopeAnswer: 'light',
+    contextLines: 10, contextReadPlanVersion: 1, contextReadChunks: [10] });
+  const plan = { version: 2, status: 'available', fact_packets: [],
+    regions: [{ id: 'unread', file: 'a.js', line_start: 1, line_end: 2, reads: [{ offset: 3, limit: 2, bytes: 100 }] }] };
   const dispatched = async (reviewers) => {
-    const { calls, out } = await review({ args: light, profiles: profile({ reviewers }) });
+    const { calls, out } = await review({ args: light, profiles: profile({ reviewers }), plan });
     assert.equal(out.stats.scope.deep, false);
     return calls.filter((c) => c.label.startsWith('code-gauntlet:')).map((c) => c.label);
   };
-  assert.deepEqual(await dispatched(['code-gauntlet:test-analyzer']), ['code-gauntlet:test-analyzer']);
+  assert.deepEqual(await dispatched(['code-gauntlet:test-analyzer', 'code-gauntlet:gap-hunter']), ['code-gauntlet:test-analyzer']);
   assert.deepEqual(await dispatched(['code-gauntlet:bug-detector', 'code-gauntlet:test-analyzer']), ['code-gauntlet:bug-detector']);
 });
 

@@ -259,7 +259,7 @@ export async function discover(ctx, input) {
   const inScope = listed.filter((spec) => agentActive(spec, agentFlags));
   const isPrimary = (spec) => spec.dispatch === 'parallel';
   // Light scope narrows a reviewer list but never empties it, or the review would pass with nobody reviewing.
-  const activeSpecs = inScope.some(isPrimary) ? inScope : listed;
+  const activeSpecs = inScope.some(isPrimary) ? inScope : listed.filter(isPrimary);
   const specs = activeSpecs.filter(isPrimary);
   const inventory = inp.removedTests || { status: 'unavailable', items: [], omitted: 0, reason: 'inventory not supplied' };
   const auditDispatched = specs.some((spec) => spec.agentType === AGENT_TYPE_TEST_ANALYZER);
