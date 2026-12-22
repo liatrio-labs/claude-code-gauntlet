@@ -735,8 +735,8 @@ export const REPORT_FOLD_LIMITS = deepFreeze({
 });
 
 // Some key bodies also fit ordinary words and hashes ("risk-", "disk-<sha>"). Those need a word edge,
-// or a body that mixes digits and capitals, because escapes and terminal codes can end in a letter.
-const WORD_EDGE = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`;
+// which an escape or color code also makes, or a body that mixes digits and capitals.
+const WORD_EDGE = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[abefnrtv0])|(?<=\\[0-7]{3})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})|(?<=[\[;0-9]m))`;
 const MIXED_BODY = String.raw`(?=[A-Za-z_-]{0,60}[0-9])(?=[a-z0-9_-]{0,60}[A-Z])`;
 
 // What may sit between a private key's lines when code or a diff quotes it: string syntax, diff and

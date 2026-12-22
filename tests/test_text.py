@@ -217,11 +217,25 @@ def test_redacts_private_keys_quoted_in_code_and_diffs(name: str) -> None:
 
 @pytest.mark.parametrize(
     "before",
-    ["\x1b[32m", "\x1b[2K", "%3a", "%250A", "\\x0a", "\\U0000000A", "\\12", "\\n", "="],
+    [
+        "\x1b[32m",
+        "\x1b[2K",
+        "%20",
+        "%3a",
+        "%250A",
+        "\\x0a",
+        "\\U0000000A",
+        "\\12",
+        "\\n",
+        "=",
+    ],
 )
 def test_redacts_credentials_right_after_encoded_text(before: str) -> None:
     for name, secret in SECRETS.items():
         assert text.redact_secrets(before + secret) == before + "[REDACTED]", name
+    if before not in ("\x1b[2K", "%250A", "\\U0000000A", "\\12"):
+        lowercase = "sk-" + "ab12" * 8
+        assert text.redact_secrets(before + lowercase) == before + "[REDACTED]"
     certificate_header = "eyJ" + "Ab1" * 900 + _JWT.removeprefix("eyJ" + "Ab1" * 6)
     assert "Ab1" not in text.redact_secrets(before + certificate_header)
 

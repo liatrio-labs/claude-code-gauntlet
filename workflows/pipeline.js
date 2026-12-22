@@ -760,7 +760,7 @@ const REPORT_FOLD_LIMITS = deepFreeze({
   evidenceChars: 8000,
   inlineChars: 512,
 });
-const WORD_EDGE = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`;
+const WORD_EDGE = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[abefnrtv0])|(?<=\\[0-7]{3})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})|(?<=[\[;0-9]m))`;
 const MIXED_BODY = String.raw`(?=[A-Za-z_-]{0,60}[0-9])(?=[a-z0-9_-]{0,60}[A-Z])`;
 const KEY_GAP = String.raw`(?:[ \t\r\n"',>#*|-]|\\[nr]|//[ \t]|[0-9]{1,6}[ \t]*[|:]|\+(?=[ \t\r\n-]))`;
 const SECRET_PATTERNS = deepFreeze([
