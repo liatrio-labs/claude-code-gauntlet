@@ -14,7 +14,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TypedDict
@@ -27,6 +27,7 @@ from bench.sets.builder import (
     Item,
     fetch_commits,
     git,
+    pin,
     rank,
     record,
     split,
@@ -66,21 +67,14 @@ def numbered(cases: Sequence[Case]) -> dict[str, Case]:
     }
 
 
-def pins(clone_url: str, commits: Sequence[str], mirrors: Path) -> list[dict]:
-    """Fetch one repository's commits; return each one's head, base and description."""
-    mirror = fetch_commits(clone_url, commits, mirrors)
-    found = []
-    for commit in commits:
+def pins(clone_url: str, urls: Mapping[str, str], mirrors: Path) -> dict[str, dict]:
+    """Fetch one repository's commits, given by address; return each one's pin."""
+    mirror = fetch_commits(clone_url, urls.values(), mirrors)
+    found = {}
+    for url, commit in urls.items():
         title, _, body = git(mirror, "log", "-1", "--format=%B", commit).partition("\n")
-        found.append(
-            {
-                "head_sha": commit,
-                "base_sha": git(mirror, "rev-parse", f"{commit}^1").strip(),
-                "base_ref": "main",
-                "checkout": "built",
-                "description": {"title": title.strip(), "body": body.strip()},
-            }
-        )
+        base = git(mirror, "rev-parse", f"{commit}^1").strip()
+        found[url] = pin(url, commit, base, title.strip(), body.strip())
     return found
 
 
@@ -90,30 +84,20 @@ def main() -> None:
         Item(url, c["repo"], c["language"], len(c["bugs"])) for url, c in cases.items()
     )
     record(OUT, "subsets.json", split(items, SEED, by_known_bugs=True))
-    by_repo = defaultdict(list)
+    by_repo: dict[str, dict[str, str]] = defaultdict(dict)
     for url, case in cases.items():
-        by_repo[case["repo"]].append(url)
+        by_repo[case["repo"]][url] = case["commit"]
     with ThreadPoolExecutor(8) as pool:
-        work = {
-            repo: pool.submit(
-                pins,
-                f"https://github.com/{repo}.git",
-                [cases[url]["commit"] for url in urls],
-                MIRRORS,
-            )
+        work = [
+            pool.submit(pins, f"https://github.com/{repo}.git", urls, MIRRORS)
             for repo, urls in by_repo.items()
-        }
+        ]
         found = {
-            url: pin
-            for repo, urls in by_repo.items()
-            for url, pin in zip(urls, work[repo].result(), strict=True)
+            url: found_pin for done in work for url, found_pin in done.result().items()
         }
+    shas = {url: found[url] for url in cases}
     golden = defaultdict(list)
-    shas = {}
     for url, case in cases.items():
-        owner, repo = case["repo"].split("/")
-        number = int(url.rsplit("/", 1)[1])
-        shas[url] = {"owner": owner, "repo": repo, "pr_number": number, **found[url]}
         comments = [
             {
                 "comment": bug["comment"],
@@ -122,12 +106,9 @@ def main() -> None:
             }
             for bug in case["bugs"]
         ]
+        title = shas[url]["description"]["title"]
         golden[case["language"]].append(
-            {
-                "pr_title": found[url]["description"]["title"],
-                "url": url,
-                "comments": comments,
-            }
+            {"pr_title": title, "url": url, "comments": comments}
         )
     golden_sha256 = write_golden(OUT, golden)
     record(

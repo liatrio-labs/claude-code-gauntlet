@@ -194,7 +194,7 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
 
 | Flag | Values | Default | What it does |
 |---|---|---|---|
-| `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` \| `tuning` \| `held-out` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. `tuning` and `held-out` are the two parts of `aacr-v1`, or of the security set with `--golden-epoch`. |
+| `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` \| `tuning` \| `held-out` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. `tuning` and `held-out` are the two parts of `aacr-v1`, or of the set `--golden-epoch` names. |
 | `--limit` | int | all | Review only the first N PRs of `--tier tuning` or `held-out`. |
 | `--shard` | `I/K` | all | Review every Kth PR of `--tier tuning` or `held-out`, from the Ith and after `--limit`, so K runs can review one tier side by side. |
 | `--prs` | URL list, `mini`, `dev-slice`, `dev-pool` | - | Explicit or named PR list; labels the run `custom`. Dev aliases require `--contamination PATH` and resolve through the named populations. |

@@ -35,6 +35,7 @@ from bench.sets.builder import (
     Item,
     fetch_commits,
     git,
+    pin,
     rank,
     record,
     split,
@@ -179,14 +180,16 @@ def _repair(mirror: Path, change: Change, parent: str) -> str:
         return git(mirror, *commit, text=message.rstrip("\n") + "\n", env=env).strip()
 
 
-def mirror_changes(clone_url: str, own: Sequence[Change], mirrors: Path) -> list[dict]:
+def mirror_changes(
+    clone_url: str, own: Sequence[Change], mirrors: Path
+) -> list[tuple[str, str]]:
     """Put one repository's changes in its mirror; return each one's head and base."""
     mirror = fetch_commits(clone_url, {c.commit for c in own}, mirrors)
     pins = []
     for change in own:
         parent = git(mirror, "rev-parse", f"{change.commit}^1").strip()
         head = _repair(mirror, change, parent) if change.repaired else change.commit
-        pins.append({"head_sha": head, "base_sha": parent})
+        pins.append((head, parent))
     return pins
 
 
@@ -206,7 +209,9 @@ def _spread(change: Change, results: dict) -> Spread:
     return {"bugs": len(cases), "found": found}
 
 
-def _pins(every: Sequence[Change], mirrors: Path) -> Iterator[tuple[Change, dict]]:
+def _pins(
+    every: Sequence[Change], mirrors: Path
+) -> Iterator[tuple[Change, tuple[str, str]]]:
     by_repo = defaultdict(list)
     for change in every:
         by_repo[change.vulnerable[0]["repo_url"]].append(change)
@@ -251,21 +256,9 @@ def main() -> None:
     spread = {url: _spread(change, results) for change, url in urls.items()}
     write_json(OUT / "reviewer_spread.json", spread)
     shas = {}
-    for change, pins in _pins(every, MIRRORS):
-        owner, repo = change.slug.split("/")
-        case = change.vulnerable[0]
-        shas[urls[change]] = {
-            "owner": owner,
-            "repo": repo,
-            "pr_number": int(urls[change].rsplit("/", 1)[1]),
-            **pins,
-            "base_ref": "main",
-            "checkout": "built",
-            "description": {
-                "title": case["pr_title"],
-                "body": case["pr_description"],
-            },
-        }
+    for change, (head, base) in _pins(every, MIRRORS):
+        case, url = change.vulnerable[0], urls[change]
+        shas[url] = pin(url, head, base, case["pr_title"], case["pr_description"])
     write_json(OUT / "shas.json", shas)
     print("\n".join(table(sides, spread)))
 

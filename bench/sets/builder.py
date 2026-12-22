@@ -18,8 +18,6 @@ from bench.runner.mirrors import built_mirror
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIRRORS = REPO_ROOT / "bench/workspace/mirrors"
 TUNING_SHARE = 1 / 3
-# Trying every combination of more repositories than this takes minutes.
-MOST_TO_COMBINE = 14
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,12 +46,6 @@ def _tuning_repos(items: list[Item], seed: str) -> set[str]:
         share = len(inside) / total[0], sum(i.bugs for i in inside) / total[1]
         return sum(abs(s - TUNING_SHARE) for s in share)
 
-    if len(repos) > MOST_TO_COMBINE:
-        chosen: list[str] = []
-        for repo in repos:
-            if miss([*chosen, repo]) < miss(chosen):
-                chosen.append(repo)
-        return set(chosen)
     options = [c for n in range(1, len(repos)) for c in combinations(repos, n)]
     return set(min(options, key=miss, default=()))
 
@@ -137,6 +129,21 @@ def fetch_commits(clone_url: str, commits: Iterable[str], mirrors: Path) -> Path
     git(mirror, *fetch, "origin", *sorted(set(commits)))
     (mirror / "FETCH_HEAD").unlink(missing_ok=True)
     return mirror
+
+
+def pin(url: str, head: str, base: str, title: str, body: str) -> dict:
+    """The ``shas.json`` entry of a change whose commits are in a built mirror."""
+    owner, repo, _, number = url.split("/")[-4:]
+    return {
+        "owner": owner,
+        "repo": repo,
+        "pr_number": int(number),
+        "head_sha": head,
+        "base_sha": base,
+        "base_ref": "main",
+        "checkout": "built",
+        "description": {"title": title, "body": body},
+    }
 
 
 def write_golden(root: Path, golden: Mapping[str, list[dict]]) -> str:

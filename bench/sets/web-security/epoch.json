@@ -1,5 +1,5 @@
 {
  "epoch_id": "web-security-v1",
  "upstream_sha": "a3e6d70db653902ae9fe8375c36a600775aa6d67",
- "golden_sha256": "2fa32c7edf3a6f0209b6b595332edf4c86af9f8c98953bdaee48165e3ad267e1"
+ "golden_sha256": "642e407b287ea64340b2e22c0cecbc6be78ea3423bb24aa24e5a37aae30a73d5"
 }

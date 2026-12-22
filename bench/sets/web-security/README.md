@@ -9,7 +9,8 @@ The cases come from [Vibe Security Radar](https://vibesecradar.com/), a Georgia 
 published advisories traced to the AI-assisted commit that introduced each one. Its repository is
 under the [MIT license](LICENSE). `cases.json` holds the whole answer key: each change's
 repository and commit, and each bug's advisory number, severity and description. The descriptions
-are the catalog's own words. The severity is GitHub's.
+are the catalog's own words: its account of the cause, then what each file added. Seven use its
+summary of the advisory, because the account was research notes. The severity is GitHub's.
 
 `cases.json` holds no project code. Fetch that on each machine that runs or scores the set, in a
 few seconds:
@@ -44,8 +45,8 @@ In 69 of the 95, the fix removes a line the change added. That is a check on the
 
 - Every change is a real commit on its real parent, with its own commit message as the pull
   request's title and description.
-- Each project's changes sit in a mirror with no refs and no later history, so listing the
-  history does not show the fix.
+- Each project's changes sit in one mirror with no refs, so `git log` from a change, or of
+  every branch, shows neither the fix nor another change.
 - The pull request numbers start at 900001 and are not the projects' own.
 
 A fix is used as a change without a known bug only when the catalog does not name it as the
@@ -58,8 +59,8 @@ Tune on `--tier tuning` and read a final result on `--tier held-out`.
 
 | Side | Changes | Vulnerable | Known bugs | Projects | Languages |
 | --- | --- | --- | --- | --- | --- |
-| tuning | 35 | 28 | 31 | 18 | TypeScript 15, Python 13, JavaScript 3, Go 2, C# 1, PHP 1 |
-| held-out | 75 | 54 | 64 | 31 | TypeScript 32, Python 26, JavaScript 5, PHP 4, Go 3, Ruby 3, C# 2 |
+| tuning | 36 | 28 | 30 | 12 | TypeScript 16, Python 13, JavaScript 3, Go 2, C# 1, PHP 1 |
+| held-out | 74 | 54 | 65 | 37 | TypeScript 31, Python 26, JavaScript 5, PHP 4, Go 3, Ruby 3, C# 2 |
 
 The bugs are missing or bypassed authentication and authorization, command, code, template and
 SQL injection, cross-site scripting, server-side request forgery, path traversal, open redirects,
@@ -82,7 +83,7 @@ set's tuning side, one table for each.
 ## Limits
 
 - The catalog ties every vulnerable change to an AI coding tool. Bugs people write alone may differ.
-- Two projects, OpenClaw and openssl_encrypt, hold 26 of the 75 held-out changes.
+- OpenClaw holds 13 of the 36 tuning changes, and openssl_encrypt 13 of the 74 held-out ones.
 - Java has no case, and Go, PHP, Ruby and C# have too few to read alone.
 - The fixes often say in their title that they fix a vulnerability. Ordinary changes may draw
   more or fewer false alarms.
@@ -91,7 +92,8 @@ set's tuning side, one table for each.
 - The advisories are public and date from May 2025 to September 2026, so a current model may
   have seen them. Compare designs on the same model.
 - The isolation stops a reviewer from meeting the answer, not from hunting for it. One that
-  fetches from GitHub can still find the fix.
+  fetches from GitHub can still find the fix. For the 28 vulnerable changes whose fix is also in
+  the set, one that lists every object in the mirror can too.
 - `git blame` and `git log` show nothing before the parent commit.
 - Graphify has two files whose names differ only in case, so on a Mac its checkout shows one test
   fixture as modified.
