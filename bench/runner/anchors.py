@@ -280,6 +280,14 @@ def invoke_anchor(
         cmd += ["--model", model]
     if child_effort is not None:
         cmd += ["--effort", child_effort]
+    invoke.own_objects(env, worktree, pr_dir / "objects")
+    cmd = invoke.confine(
+        cmd,
+        env,
+        plugin=invoke.REPO_ROOT,
+        work=[worktree, pr_dir, Path(run_dir) / "output"],
+        mirrors=invoke._mirrors_dir(run_dir),
+    )
 
     proc = subprocess.Popen(
         cmd,

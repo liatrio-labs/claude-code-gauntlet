@@ -359,7 +359,7 @@ const DIMENSIONS = deepFreeze([
   requiredWhenDimension: [...row.requiredWhenDimension, ...(row.admission ? [row.admission.field] : [])],
 })));
 const DISCOVERY_DISPATCHES = deepFreeze(['parallel', 'uncovered']);
-const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimension', 'dispatch', 'conditionalFlag', 'label', 'objective', 'tools', 'effort', 'color', 'modelOverride'];
+const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimension', 'dispatch', 'conditionalFlag', 'label', 'objective', 'tools', 'color', 'modelOverride'];
 function discoveryReviewer(row) {
   if (!row || Object.keys(row).length !== DISCOVERY_REVIEWER_KEYS.length
     || DISCOVERY_REVIEWER_KEYS.some((key) => !Object.hasOwn(row, key))
@@ -369,7 +369,6 @@ function discoveryReviewer(row) {
     || ![null, DEEP].includes(row.conditionalFlag)
     || !['label', 'objective'].every((key) => typeof row[key] === 'string' && row[key].trim())
     || !Array.isArray(row.tools) || !row.tools.length || row.tools.some((t) => !['Read', 'Grep', 'Glob', 'LSP'].includes(t))
-    || !['low', 'medium', 'high'].includes(row.effort)
     || !['red', 'blue', 'green', 'yellow', 'purple', 'cyan', 'magenta'].includes(row.color)
     || !(row.modelOverride === null || (typeof row.modelOverride === 'string' && row.modelOverride.trim()))) {
     throw new Error('Invalid discovery reviewer registry row');
@@ -379,8 +378,9 @@ function discoveryReviewer(row) {
 const DISCOVERY_REVIEWERS = deepFreeze([
   { agentType: 'code-gauntlet:gap-hunter', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: DEEP, label: 'Gap Hunter',
     objective: 'Focus on the supplied uncovered regions and fact cards; report any defect you find, including findings anchored outside the assignment.',
-    tools: ['Read'], effort: 'high', color: 'cyan', modelOverride: 'sonnet' },
+    tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },
 ].map(discoveryReviewer));
+const PRIMARY_AGENT_TYPES = deepFreeze([...DIMENSIONS, ...DISCOVERY_REVIEWERS.filter((row) => row.dispatch === 'parallel')].map((row) => row.agentType));
 const DISCOVERY_AGENT_TYPES = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map(row => row.agentType))]);
 const VERIFY_REFERENCE_FIELDS = deepFreeze(Object.keys(SOURCE_REFERENCE.properties));
 const VERIFY_REFERENCE_DESCRIPTORS = deepFreeze(Object.fromEntries(Object.entries(Object.assign({}, ...DIMENSIONS.map((row) => row.schemaExtra)))
@@ -594,7 +594,7 @@ const FINDING_PATH_DESCRIPTORS = deepFreeze(Object.fromEntries(Object.entries({
 }).filter(([, schema]) => JSON.stringify(schema).includes('repo-path'))));
 const FINDING_PATH_ARRAY_FIELDS = deepFreeze(Object.entries(FINDING_PATH_DESCRIPTORS)
   .filter(([, schema]) => schema.type === 'array' && schema.items.$comment === 'repo-path').map(([key]) => key));
-const FINDING_REWRITE_EXEMPT_FIELDS = deepFreeze(['id', 'consolidation_key', 'consolidation_primary', 'delivery_group', 'file', ...Object.keys(FINDING_PATH_DESCRIPTORS), ...Object.keys(ADMISSION_STAMP_PROPERTIES), 'resolved_references', 'site_requests', 'resolved_sites', 'suggested_fix_code', 'removed_test', 'anchor', 'claimed_line_start', 'claimed_line_end']);
+const FINDING_REWRITE_EXEMPT_FIELDS = deepFreeze(['id', 'challenge_finding_id', 'consolidation_key', 'consolidation_primary', 'delivery_group', 'file', ...Object.keys(FINDING_PATH_DESCRIPTORS), ...Object.keys(ADMISSION_STAMP_PROPERTIES), 'resolved_references', 'site_requests', 'resolved_sites', 'suggested_fix_code', 'removed_test', 'anchor', 'claimed_line_start', 'claimed_line_end']);
 const PIPELINE_FINDING_FIELDS = deepFreeze([
   ...Object.keys(ADMISSION_STAMP_PROPERTIES),
   'origin_dimension', 'effective_test_kind', 'reference_diagnostics',
@@ -602,7 +602,7 @@ const PIPELINE_FINDING_FIELDS = deepFreeze([
   'trace_id', 'discovery_agent', 'discovery_dimension',
   'removed_test',
   'location_status', 'claimed_line_start', 'claimed_line_end',
-  'agent', 'body', 'line', 'end_line', 'verified', 'validation', 'challenge',
+  'agent', 'body', 'line', 'end_line', 'verified', 'validation', 'challenge', 'challenge_finding_id',
   'validation_justification', 'challenge_justification', 'elimination_reason',
   'reachability',
   'verdict', 'validator_verdict', 'challenge_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_refutation_check',
@@ -673,6 +673,58 @@ function modelFor(agentType, policy, dimensions = DIMENSIONS) {
 function resolvedDispatchModels(policy) {
   const types = [...AGENTS, 'code-gauntlet:change-summarizer', ...Object.keys(STAGE_DEFAULTS).map((name) => `code-gauntlet:${name}`)];
   return Object.fromEntries(types.map((type) => [type, modelFor(type, policy)]));
+}
+const PROFILE_DEFAULTS = deepFreeze({
+  reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
+});
+const profileList = (value, allowed) => Array.isArray(value) && value.length > 0
+  && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
+function validInlineBar(bar) {
+  return bar === null || (Array.isArray(bar) && bar.length > 0 && bar.every((row) => isPlainObject(row)
+    && Object.keys(row).every((key) => ['agents', 'consequences'].includes(key))
+    && (!Object.hasOwn(row, 'agents') || (Number.isSafeInteger(row.agents) && row.agents > 0))
+    && (!Object.hasOwn(row, 'consequences') || profileList(row.consequences, CONSEQUENCE_ORDER))));
+}
+function modelProfile(row) {
+  const agents = Object.keys(resolvedDispatchModels({})).map((type) => type.split(':').pop());
+  if (!isPlainObject(row) || Object.keys(row).some((key) => key !== 'effort' && !Object.hasOwn(PROFILE_DEFAULTS, key))
+    || !isPlainObject(row.effort) || Object.entries(row.effort).some(([name, effort]) =>
+      !agents.includes(name) || !['low', 'medium', 'high'].includes(effort))) {
+    throw new Error('Invalid model profile effort or row shape');
+  }
+  const profile = { ...PROFILE_DEFAULTS, ...row };
+  if (!['finding', 'issue', 'off'].includes(profile.challenge)
+    || !validInlineBar(profile.inlineBar)
+    || !(profile.reviewers === null || (profileList(profile.reviewers, DISCOVERY_AGENT_TYPES)
+      && profile.reviewers.some((type) => PRIMARY_AGENT_TYPES.includes(type))))) {
+    throw new Error('Invalid model profile pipeline settings');
+  }
+  return profile;
+}
+const MODEL_PROFILES = deepFreeze(Object.fromEntries(Object.entries({
+  'claude-sonnet-5-5': {
+    effort: {
+      'bug-detector': 'high', 'cross-file-impact': 'high', 'test-analyzer': 'high',
+      'conventions-and-intent': 'high', 'type-design-analyzer': 'high', 'code-simplifier': 'high',
+      'gap-hunter': 'high', validator: 'medium', challenger: 'high', grouper: 'low',
+      'change-summarizer': 'medium', executor: 'low', 'artifact-writer': 'low',
+    },
+    reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
+  },
+  'claude-opus-5-5': {
+    effort: { 'security-reviewer': 'high' },
+    reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
+  },
+}).map(([id, row]) => [id, modelProfile(row)])));
+for (const [type, id] of Object.entries(resolvedDispatchModels({}))) {
+  if (!Object.hasOwn(MODEL_PROFILES[id]?.effort || {}, type.split(':').pop())) {
+    throw new Error(`Missing model profile effort for ${type} on ${id}`);
+  }
+}
+function profileFor(policy, profiles = MODEL_PROFILES) {
+  const id = modelFor('code-gauntlet:bug-detector', policy);
+  const row = [id, MODEL_IDS[id], MODEL_IDS.sonnet].find((key) => Object.hasOwn(profiles, key));
+  return { ...PROFILE_DEFAULTS, ...profiles[row] };
 }
 const REQUIRED = deepFreeze(['mode', 'repoRoot', 'outputDir', 'headShaShort', 'nonce', 'generatedAt', 'diffPath', 'changedFiles',
   'changedLines', 'riskTable', 'policy', 'limits', 'configEcho', 'pluginRoot', 'reviewScope']);
@@ -797,6 +849,12 @@ function groupEvidence(members) {
   const top = Math.max(...members.map(groupSeverityRank));
   return { agent_count: new Set(members.map((f) => f.agent)).size,
     severity_raised: members.every((f) => groupSeverityRank(f) < top || severityRaised(f)) };
+}
+function earnsInline(members, bar) {
+  if (!bar) return true;
+  const { agent_count } = groupEvidence(members);
+  return bar.some((row) => agent_count >= (row.agents ?? 1)
+    && (!row.consequences || members.some((f) => row.consequences.includes(f.verdict?.consequence))));
 }
 function rankKey(finding) {
   const consequence = CONSEQUENCE_ORDER.indexOf(finding.verdict?.consequence);
@@ -2198,10 +2256,10 @@ const TRACE_STAGES = ['discover', 'merge', 'verify', 'validate', 'filter', 'admi
 const TRACE_FINDING_FIELDS = ['trace_id', 'discovery_agent', 'discovery_dimension', 'id', 'file',
   'line_start', 'line_end', 'line', 'end_line', 'claimed_line_start', 'claimed_line_end', 'anchor', 'location_status',
   'title', 'description', 'body', 'evidence', 'severity', 'suggestion', 'suggested_fix_code', 'claude_md_rule', 'spec_text',
-  'verdict', 'validator_verdict', 'challenge_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_refutation_check',
+  'verdict', 'validator_verdict', 'challenge_finding_id', 'challenge_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_refutation_check',
   'rule_source', 'agent', 'dimension', 'confidence', 'sites', 'admission', 'disposition', 'disposition_reasons', 'report_tag', 'report_destination',
   'consolidation_key', 'consolidation_primary', 'delivery_group', 'origin_dimension', 'policy_subject', 'path_role'];
-const TRACE_REASONS = ['comment_text_fallback', 'not_found', 'duplicate_id', 'invalid_shape', 'invalid_path', 'audit_overlap', 'verify_eliminated', 'verify_unproven', 'validation_skipped', 'threshold', 'exclusion', 'injection', 'suppression', 'challenge_removed', 'challenge_downgraded_removed', 'challenge_failed', 'challenge_cap', 'delivery_cap', 'delivery_tier', 'unanchored', 'body_budget', 'post_omission', 'body_routed', 'report_only', 'held_back', 'folded', 'demoted', 'refuted', 'out_of_scope', 'scope_contradicted', 'cite_unmatched', 'cite_unavailable', 'unknown'];
+const TRACE_REASONS = ['comment_text_fallback', 'not_found', 'duplicate_id', 'invalid_shape', 'invalid_path', 'audit_overlap', 'verify_eliminated', 'verify_unproven', 'validation_skipped', 'threshold', 'exclusion', 'injection', 'suppression', 'challenge_removed', 'challenge_downgraded_removed', 'challenge_failed', 'challenge_cap', 'challenge_off', 'delivery_cap', 'delivery_tier', 'unanchored', 'body_budget', 'post_omission', 'body_routed', 'below_inline_bar', 'report_only', 'held_back', 'folded', 'demoted', 'refuted', 'out_of_scope', 'scope_contradicted', 'cite_unmatched', 'cite_unavailable', 'unknown'];
 const traceHistory = new WeakMap();
 const stageDecisions = new WeakMap();
 const decisionsFor = (output) => stageDecisions.get(output) || [];
@@ -2899,11 +2957,19 @@ async function discover(ctx, input) {
   const policy = inp.policy || {};
   const discoveryCap = limits.discoveryCap;
   const hasPlan = inp.discoveryPlanRef !== undefined || inp.discoveryPlan !== undefined;
-  const activeSpecs = agentSpecs().filter((spec) => agentActive(spec, agentFlags));
-  const specs = activeSpecs.filter((spec) => spec.dispatch === 'parallel');
+  const reviewers = profileFor(policy, ctx.modelProfiles).reviewers;
+  const roster = agentSpecs();
+  const profileSkipped = roster.filter((spec) => reviewers !== null && !reviewers.includes(spec.agentType))
+    .map((spec) => spec.agentType);
+  const listed = roster.filter((spec) => !profileSkipped.includes(spec.agentType));
+  const inScope = listed.filter((spec) => agentActive(spec, agentFlags));
+  const isPrimary = (spec) => spec.dispatch === 'parallel';
+  const activeSpecs = inScope.some(isPrimary) ? inScope : listed.filter(isPrimary);
+  const specs = activeSpecs.filter(isPrimary);
   const inventory = inp.removedTests || { status: 'unavailable', items: [], omitted: 0, reason: 'inventory not supplied' };
   const auditDispatched = specs.some((spec) => spec.agentType === AGENT_TYPE_TEST_ANALYZER);
-  let removedTestAudit = inventory.status === 'unavailable'
+  const auditExcluded = profileSkipped.includes(AGENT_TYPE_TEST_ANALYZER);
+  let removedTestAudit = auditExcluded ? { status: 'skipped_profile' } : inventory.status === 'unavailable'
     ? { status: 'unavailable', reason: inventory.reason }
     : !auditDispatched && inventory.items.length > 0
       ? { status: 'skipped_light_scope' }
@@ -3016,7 +3082,7 @@ async function discover(ctx, input) {
     decisions, coverage: gaps.length ? 'partial' : 'complete', cap: discoveryCap, cap_hit: gaps.some((gap) => gap.includes('possibly incomplete')) });
   gaps.push(...ledgerGaps, ...hunterGaps);
   if (inventory.omitted > 0) removedTestAudit.omitted = inventory.omitted;
-  if (removedTestAudit.status !== 'ran-clean') {
+  if (!auditExcluded && removedTestAudit.status !== 'ran-clean') {
     degradedDims.push('test_coverage');
     gaps.push(`removed-test audit: ${removedTestAudit.status}${removedTestAudit.reason ? ` (${removedTestAudit.reason})` : ''}${removedTestAudit.omitted ? ` (${removedTestAudit.omitted} omitted)` : ''}`);
   }
@@ -3052,6 +3118,7 @@ async function discover(ctx, input) {
     gaps,
     degraded: [...new Set(degradedDims)],
     dispatched: specs.map((spec) => spec.agentType),
+    ...(profileSkipped.length ? { profile_skipped: profileSkipped } : {}),
     removedTestAudit,
     ...(coverageExpected ? {coverageLedger:ledger,...(planned ? {coverageLedgerArtifact:planned.artifact} : {})} : {}),
   }, decisions);
@@ -3107,7 +3174,7 @@ async function checkRefutations(ctx, input, entries, label) {
 function applyValidations(findings, validations) {
   const byId = new Map();
   for (const finding of findings) {
-    for (const field of ['sites', 'verdict', 'validator_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_verdict', 'challenge_refutation_check', 'reachability',
+    for (const field of ['sites', 'verdict', 'validator_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_verdict', 'challenge_finding_id', 'challenge_refutation_check', 'reachability',
       'policy_subject', 'admission_assessments', 'admission', 'body_fix_task_eligible', 'effective_test_kind',
       'contested', 'contestation_drop', 'contestation_reason', 'validator_confidence']) delete finding[field];
     byId.set(finding.id, finding);
@@ -3755,7 +3822,7 @@ function applyChallenges(findings, challenges) {
   const active = [], eliminated = [];
   const stats = { total_input: findings.length, challenge_removed: 0, challenge_survived: 0, unchallenged: 0 };
   for (const original of findings) {
-    const entry = byId.get(original.id);
+    const entry = byId.get(original.challenge_finding_id ?? original.id);
     if (!entry) { active.push(original); stats.unchallenged += 1; continue; }
     const finding = deepClone(original);
     const { refutation_check } = entry;
@@ -3799,8 +3866,14 @@ function incompleteVetting(finding) {
   if (finding.origin === 'unknown') missing.push('verify');
   return missing;
 }
+function unverifiedReasonFor(finding, check) {
+  if (finding.challenge === 'off' && check === 'validation') {
+    return 'the validator returned no verdict on this finding and challenge was disabled';
+  }
+  return UNVERIFIED_REASONS[check];
+}
 // --- dispose.js ---
-const DELIVERABLE_CHALLENGES = ['survived'];
+const DELIVERABLE_CHALLENGES = ['survived', 'off'];
 function findingDisposition(finding, heldBack = false) {
   const reasons = incompleteVetting(finding).map((stage) => stage === 'verify' ? 'verify_unproven' : 'validation_skipped');
   if (Object.hasOwn(UNVERIFIED_REASONS.challenge, finding.challenge) && finding.challenge !== 'skipped') {
@@ -3874,11 +3947,16 @@ function disposeFindings(challenged) {
     }
   }
   const delivery = deliveryGroups(actionable);
-  const placementTradeoffs = delivery.filter(({ primary, corroborators }) => !deliveryAllows(primary, 'inline')
-    && corroborators.some((f) => deliveryAllows(f, 'inline'))).length;
   const groupedMembers = delivery.filter((g) => g.corroborators.length).reduce((n, g) => n + 1 + g.corroborators.length, 0);
   const groups = delivery.map(({ primary, corroborators }, index) => {
     const members = [primary, ...corroborators];
+    if (!earnsInline(members, input.inline_bar)) {
+      for (const member of members.filter((f) => f.disposition === 'deliver')) {
+        member.disposition = 'body';
+        member.disposition_reasons.push('below_inline_bar');
+        if (member.trace_id) decisions.push(traceDecision(member, 'below_inline_bar', 'below_inline_bar', [], 'body_routed'));
+      }
+    }
     const ids = members.map((f) => f.id);
     const issueKey = primary.consolidation_key ? `group:${grouping === 'model' ? primary.id : primary.consolidation_key}` : `issue:${primary.id || index}`;
     const stamp = { issue_key: issueKey, lead_id: primary.id, finding_ids: ids };
@@ -3886,14 +3964,17 @@ function disposeFindings(challenged) {
     if (ids.every((id) => typeof id === 'string' && id)) for (const member of members) member.delivery_group = stamp;
     return { ...stamp, sites: members.flatMap((f) => f.sites || []),
       severity: delivered.severity, tier: delivered.report_tag,
-      disposition: primary.disposition, same_challenge_verdict: new Set(members.map((f) => f.verdict_route ?? f.challenge)).size === 1 };
+      disposition: primary.disposition, same_challenge_verdict: members.every((f) => f.challenge === 'off') ? null
+        : new Set(members.map((f) => f.verdict_route ?? f.challenge)).size === 1 };
   });
+  const placementTradeoffs = delivery.filter(({ primary, corroborators }) => !deliveryAllows(primary, 'inline')
+    && corroborators.some((f) => deliveryAllows(f, 'inline'))).length;
   for (const finding of findings.filter((f) => f.consolidation_key && !f.consolidation_primary && f.trace_id)) {
     const related = findings.filter((f) => f.consolidation_key === finding.consolidation_key && f !== finding && f.trace_id).map((f) => f.trace_id);
     if (related.length) decisions.push(traceDecision(finding, 'folded', 'cross-agent consolidation', related, 'coalesced'));
   }
   return { findings, unverified, eliminated, groups, decisions, gaps,
-    ...Object.fromEntries(['grouping_reply', 'grouping_ids', 'grouping_error'].filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]])), stats: { ...input.stats,
+    ...Object.fromEntries(['grouping_reply', 'grouping_ids', 'grouping_error', 'inline_bar'].filter((key) => Object.hasOwn(input, key)).map((key) => [key, input[key]])), stats: { ...input.stats,
     skipped: unverified.filter((f) => Object.hasOwn(UNVERIFIED_REASONS.challenge, f.challenge)).length,
     held_back: unverified.length,
     grouping, grouped_members: groupedMembers, grouping_placement_tradeoffs: placementTradeoffs,
@@ -4575,7 +4656,8 @@ function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
   const dispatchedSet = new Set((Array.isArray(inp.dispatched) ? inp.dispatched : []).map(reportAsText));
   const degradedSet = new Set((Array.isArray(inp.degraded) ? inp.degraded : []).map(reportAsText));
   const owner = dimensionOwnerMap(dimensions);
-  const agents = [...new Set(dimensions.map((dimension) => dimension.agentType))];
+  const profileSkipped = new Set((Array.isArray(inp.profileSkipped) ? inp.profileSkipped : []).filter((agentType) => AGENTS.includes(agentType)));
+  const agents = [...new Set([...dimensions.map((dimension) => dimension.agentType), ...profileSkipped])];
   const byAgent = new Map(agents.map((agent) => [agent, []]));
   const unverifiedByAgent = new Map(agents.map((agent) => [agent, []]));
   const bucketFinding = (buckets, finding) => {
@@ -4598,7 +4680,10 @@ function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
     const audit = agentShort === 'test-analyzer' ? inp.removedTestAudit : null;
     let findingsCell;
     let notes;
-    if (audit && audit.status !== 'ran-clean') {
+    if (profileSkipped.has(agentType)) {
+      findingsCell = '—';
+      notes = 'Skipped — not dispatched in this run';
+    } else if (audit && audit.status !== 'ran-clean') {
       findingsCell = `${n}${m ? ` (+${m} unverified)` : ''}`;
       notes = `Degraded - removed-test audit: ${inline(audit.status)}${audit.reason ? ` (${inline(audit.reason)})` : ''}${audit.omitted ? ` (${audit.omitted} omitted)` : ''}`;
     } else if (!isDispatched) {
@@ -4893,14 +4978,14 @@ function locationUrl(finding, permalinks, displayedLocation) {
   return `${permalinks.blobBase}${path}${anchor}`;
 }
 function admissionHoldback(finding) {
-  return finding.challenge === 'admission_terminal' && incompleteVetting(finding).length === 0
+  return ['admission_terminal', 'off'].includes(finding.challenge) && incompleteVetting(finding).length === 0
     && finding.validation === 'validated' && finding.admission?.status === 'held_back'
     && Array.isArray(finding.admission.reasons);
 }
 function unverifiedReason(finding) {
   if (admissionHoldback(finding)) return `admission predicates not established: ${finding.admission.reasons
     .filter((reason) => reason.status === 'held_back').map((reason) => inline(reason.predicate)).join(', ')}`;
-  const reasons = incompleteVetting(finding).map((check) => UNVERIFIED_REASONS[check]);
+  const reasons = incompleteVetting(finding).map((check) => unverifiedReasonFor(finding, check));
   if (Object.hasOwn(UNVERIFIED_REASONS.challenge, finding.challenge)) {
     reasons.push(UNVERIFIED_REASONS.challenge[finding.challenge]);
   }
@@ -5422,6 +5507,39 @@ function renderReport(input, knobs = KNOB_REGISTRY) {
   renderMethodology(builder, { ...inp, mode: inp.mode || 'interactive' }, rawFindings, knobs);
   return builder.finish();
 }
+// --- groupFindings.js ---
+function groupingPrompt(findings) {
+  const fold = (text, limit) => {
+    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+    return limit === undefined ? value : value.slice(0, limit);
+  };
+  return 'Findings:\n' + findings.map((f) => {
+    const range = f.line_end && f.line_end !== f.line_start ? `${f.line_start}-${f.line_end}` : f.line_start;
+    const severity = severityRaised(f) ? f.original_severity : f.severity;
+    return `- ${f.id} | ${fold(f.file)}:${range} | ${fold(severity)} | ${fold(f.title)} | ${fold(f.description, 600)} | Fix: ${fold(f.suggestion, 200)}`;
+  }).join('\n');
+}
+function groupingSchema(ids) {
+  const id = { type: 'string', enum: ids };
+  return { type: 'object', properties: { groups: { type: 'array', items: {
+    type: 'object', properties: { finding_ids: { type: 'array', items: id } },
+    required: ['finding_ids'], additionalProperties: false,
+  } } }, required: ['groups'], additionalProperties: false };
+}
+const callGrouper = defineAgentCall('challenge:group', groupingSchema, () => [[['finding']]]);
+async function groupFindings(ctx, findings, policy = {}) {
+  const grouping_ids = findings.map((f) => f.id);
+  if (findings.length < 2) return { grouping_ids };
+  try {
+    const grouping_reply = await callGrouper(ctx, groupingPrompt(findings), {
+      label: 'group-findings', agentType: 'code-gauntlet:grouper',
+      model: modelFor('code-gauntlet:grouper', policy),
+    }, grouping_ids);
+    return { grouping_ids, grouping_reply: grouping_reply ?? null };
+  } catch (error) {
+    return { grouping_ids, grouping_reply: null, grouping_error: `dispatch failed: ${asText(error?.message || error) || 'unknown error'}` };
+  }
+}
 // --- reviewStages.js ---
 const VALIDATE_SCHEMA = { type: 'object', properties: { validations: { type: 'array',
   items: READER_VALIDATION_VERDICT_SCHEMA,
@@ -5494,7 +5612,8 @@ async function validateStage(ctx, input) {
       if (reasons.some((reason) => !['missing_entry', 'malformed_return'].includes(reason))) {
         problem = `returned invalid/incomplete entries (${reasons.join(', ')})`;
       }
-      gaps.push(`validate-batch-${idx}: validator ${problem} — ${unanswered.length} finding(s) unvalidated (validation=skipped, sent to blind challenge)`);
+      const next = profileFor(policy, ctx.modelProfiles).challenge === 'off' ? 'held back' : 'sent to blind challenge';
+      gaps.push(`validate-batch-${idx}: validator ${problem} — ${unanswered.length} finding(s) unvalidated (validation=skipped, ${next})`);
     }
   });
   gaps.push(...await checkRefutations(ctx, inp, [...accepted.values()], 'validate-refutations'));
@@ -5556,7 +5675,21 @@ async function challengeStage(ctx, input) {
   const findings = inp.findings || [];
   const limits = inp.limits || {};
   const policy = inp.policy || {};
-  const cap = effectiveChallengeCap(limits, findings.length);
+  const mode = profileFor(policy, ctx.modelProfiles).challenge;
+  if (mode === 'off') {
+    const active = [], unverified = [];
+    for (const original of findings) {
+      const finding = { ...original, challenge: 'off' };
+      (findingDisposition(finding).disposition === 'held_back' ? unverified : active).push(finding);
+    }
+    return {
+      findings: active, unverified, eliminated: [], gaps: [],
+      stats: { total_input: findings.length, dispatched: 0, completed: 0, skipped: 0,
+        challenge_removed: 0, challenge_survived: 0, challenge_off: findings.length,
+        unchallenged: findings.length, final_count: active.length },
+      generated_at: inp.generatedAt,
+    };
+  }
   if (findings.length === 0) {
     return {
       findings: [], unverified: [], eliminated: [], gaps: [],
@@ -5571,9 +5704,22 @@ async function challengeStage(ctx, input) {
   const model = modelFor('code-gauntlet:challenger', policy);
   const terminal = findings.filter((f) => !challengeEligible(f)).map((f) => ({ ...f, challenge: 'admission_terminal' }));
   const ranked = rankFindings(findings.filter(challengeEligible));
-  const candidates = ranked.slice(0, cap);
-  const overflow = ranked.slice(cap);
-  const thunks = candidates.map((finding, idx) => () => callChallenger(ctx, challengePrompt(finding, inp.diffPath), {
+  const grouping = mode === 'issue' ? await groupFindings(ctx, ranked, policy) : {};
+  const accepted = grouping.grouping_ids?.length >= 2
+    ? acceptGroupingReply(grouping.grouping_reply, grouping.grouping_ids, ranked) : { groups: [] };
+  const byMember = new Map(accepted.groups.flatMap(({ lead, members }) => {
+    const group = { lead, members: members.filter((f) => f === lead || f.validation !== 'skipped') };
+    return group.members.map((f) => [f.id, group]);
+  }));
+  const units = ranked.filter((f) => (byMember.get(f.id)?.lead ?? f) === f)
+    .map((lead) => byMember.get(lead.id) ?? { lead, members: [lead] });
+  const cap = effectiveChallengeCap(limits, units.length);
+  const candidates = units.slice(0, cap);
+  const overflow = units.slice(cap);
+  const stamp = ({ lead, members }, challenge) => members.map((f) => ({
+    ...f, challenge, ...(f.id === lead.id ? {} : { challenge_finding_id: lead.id }),
+  }));
+  const thunks = candidates.map(({ lead }, idx) => () => callChallenger(ctx, challengePrompt(lead, inp.diffPath), {
     label: `challenge-${idx}`,
     agentType: 'code-gauntlet:challenger',
     model,
@@ -5585,19 +5731,20 @@ async function challengeStage(ctx, input) {
   const skipped = [];
   results.forEach((result, idx) => {
     const res = result?.verdict;
-    const finding = candidates[idx];
+    const unit = candidates[idx];
+    const finding = unit.lead;
     const rejections = verdictRejections(result, CHALLENGE_SCHEMA);
     if (rejections.length) {
-      gaps.push(`challenge-${idx}: challenger returned no typed verdict (${rejections.join(', ')}) — finding ${finding.id} unchallenged`);
-      skipped.push({ ...finding, challenge: 'failed' });
+      gaps.push(`challenge-${idx}: challenger returned no typed verdict (${rejections.join(', ')}) — finding ${unit.members.map((f) => f.id).join(', ')} unchallenged`);
+      skipped.push(...stamp(unit, 'failed'));
       return;
     }
     challenges.push({ ...res, id: finding.id });
-    challenged.push({ ...finding, challenge: 'survived' });
+    challenged.push(...stamp(unit, 'survived'));
   });
-  for (const f of overflow) skipped.push({ ...f, challenge: 'capped' });
+  for (const unit of overflow) skipped.push(...stamp(unit, 'capped'));
   if (overflow.length) {
-    gaps.push(`challenge: ${overflow.length} finding(s) over challengeCap=${cap} left unchallenged (challenge=capped, pipeline-degraded)`);
+    gaps.push(`challenge: ${overflow.reduce((n, unit) => n + unit.members.length, 0)} finding(s) over challengeCap=${cap} left unchallenged (challenge=capped, pipeline-degraded)`);
   }
   gaps.push(...await checkRefutations(ctx, inp, challenges, 'challenge-refutations'));
   const applied = applyChallenges(challenged, challenges);
@@ -5606,6 +5753,7 @@ async function challengeStage(ctx, input) {
   applied.findings = applied.findings.filter((f) => f.verdict_route !== 'not-established');
   const unverified = rankFindings(skipped);
   return {
+    ...grouping,
     findings: [...applied.findings, ...terminal],
     unverified,
     eliminated: applied.eliminated,
@@ -5614,7 +5762,7 @@ async function challengeStage(ctx, input) {
       total_input: findings.length,
       ...(terminal.length ? { admission_terminal: terminal.length } : {}),
       dispatched: candidates.length,
-      completed: challenged.length,
+      completed: challenges.length,
       skipped: skipped.length,
       challenge_removed: applied.stats.challenge_removed,
       challenge_survived: applied.stats.challenge_survived,
@@ -7332,6 +7480,7 @@ const CHECKPOINT_PHASE_SHAPE_TABLE = {
     ...findingListShape('discover'),
     gaps: CHECKPOINT_ARRAY_TOLERANT,
     dispatched: CHECKPOINT_ARRAY_TOLERANT,
+    profile_skipped: CHECKPOINT_ARRAY_TOLERANT,
     degraded: CHECKPOINT_ARRAY_TOLERANT,
   },
   merge: { ...findingListShape('merge'), gaps: CHECKPOINT_ARRAY_TOLERANT },
@@ -7421,6 +7570,9 @@ function checkpointShapeErrors(resolvedCheckpoints) {
     const requiredField = CHECKPOINT_REQUIRED_CONTENT_FIELD[phase];
     if (requiredField && value[requiredField] === undefined) {
       violations.push(`checkpoint-shape: phases.${phase} is missing required field ${requiredField}`);
+    }
+    if (phase === 'challenge' && Object.hasOwn(value, 'inline_bar') && !validInlineBar(value.inline_bar)) {
+      violations.push('checkpoint-shape: phases.challenge.inline_bar is invalid');
     }
     const fields = CHECKPOINT_PHASE_SHAPE_TABLE[phase];
     for (const field of Object.keys(fields)) {
@@ -7600,39 +7752,6 @@ function applyChallengeReplayBelt(challengeOut) {
     challengeOut.stats.replay_belt_eliminated = k1 + k2;
   }
   return challengeOut.eliminated.filter((f) => f.replay_belt === true).length;
-}
-// --- groupFindings.js ---
-function groupingPrompt(findings) {
-  const fold = (text, limit) => {
-    const value = String(text ?? '').replace(/\s+/g, ' ').trim();
-    return limit === undefined ? value : value.slice(0, limit);
-  };
-  return 'Findings:\n' + findings.map((f) => {
-    const range = f.line_end && f.line_end !== f.line_start ? `${f.line_start}-${f.line_end}` : f.line_start;
-    const severity = severityRaised(f) ? f.original_severity : f.severity;
-    return `- ${f.id} | ${fold(f.file)}:${range} | ${fold(severity)} | ${fold(f.title)} | ${fold(f.description, 600)} | Fix: ${fold(f.suggestion, 200)}`;
-  }).join('\n');
-}
-function groupingSchema(ids) {
-  const id = { type: 'string', enum: ids };
-  return { type: 'object', properties: { groups: { type: 'array', items: {
-    type: 'object', properties: { finding_ids: { type: 'array', items: id } },
-    required: ['finding_ids'], additionalProperties: false,
-  } } }, required: ['groups'], additionalProperties: false };
-}
-const callGrouper = defineAgentCall('challenge:group', groupingSchema, () => [[['finding']]]);
-async function groupFindings(ctx, findings, policy = {}) {
-  const grouping_ids = findings.map((f) => f.id);
-  if (findings.length < 2) return { grouping_ids };
-  try {
-    const grouping_reply = await callGrouper(ctx, groupingPrompt(findings), {
-      label: 'group-findings', agentType: 'code-gauntlet:grouper',
-      model: modelFor('code-gauntlet:grouper', policy),
-    }, grouping_ids);
-    return { grouping_ids, grouping_reply: grouping_reply ?? null };
-  } catch (error) {
-    return { grouping_ids, grouping_reply: null, grouping_error: `dispatch failed: ${asText(error?.message || error) || 'unknown error'}` };
-  }
 }
 // --- measurementReplay.js ---
 function promptSha256(text) {
@@ -7829,7 +7948,7 @@ async function deliverFromCheckpoint(c, A, state) {
       challenge: challengeOut.stats,
       merge: compactMethodology(mergeOut.methodology),
     },
-    dimensions: { dispatched: discoverOut.dispatched || [], degraded: discoverOut.degraded || [], removedTestAudit: discoverOut.removedTestAudit || { status: 'unavailable' } },
+    dimensions: { dispatched: discoverOut.dispatched || [], profileSkipped: discoverOut.profile_skipped || [], degraded: discoverOut.degraded || [], removedTestAudit: discoverOut.removedTestAudit || { status: 'unavailable' } },
     headShaShort: A.headShaShort,
     generatedAt: A.generatedAt,
     prIdentity: (A.delivery || {}).prIdentity || null,
@@ -7969,7 +8088,13 @@ async function runWith(ctx, rawArgs) {
         ...(name === 'merge' ? { decisions: [...discoveryDecisions, ...rejected] } : rejected.length ? { decisions: rejected } : {}),
         ...(name === 'filter' || name === 'challenge' ? { decisions: [
           ...rejected, ...eliminationDecisions(out),
-          ...(name === 'challenge' ? (out.unverified || []).filter((f) => f.trace_id).map((f) => traceDecision(f, f.challenge === 'capped' ? 'challenge_cap' : 'challenge_failed', f.challenge, [], 'held_back')) : []),
+          ...(name === 'challenge' ? (out.unverified || []).filter((f) => f.trace_id).flatMap((f) => {
+            const reasons = f.challenge === 'off' ? findingDisposition(f).reasons
+              : [f.challenge === 'capped' ? 'challenge_cap' : 'challenge_failed'];
+            return reasons.map((reason) => traceDecision(f, reason, f.challenge === 'off' ? `challenge disabled: ${reason}` : f.challenge, [], 'held_back'));
+          }) : []),
+          ...(name === 'challenge' ? (out.findings || []).filter((f) => f.trace_id && f.challenge === 'off').map((f) =>
+            traceDecision(f, 'challenge_off', 'challenge disabled; validator verdict used', [], 'kept')) : []),
           ...(name === 'challenge' ? (out.findings || []).filter((f) => f.trace_id && f.challenge === 'admission_terminal').map((f) => {
             const status = f.admission?.status === 'report_only' ? 'report_only' : 'held_back';
             return traceDecision(f, status, 'intentional admission-terminal challenge skip', [], status,
@@ -8051,7 +8176,11 @@ async function runWith(ctx, rawArgs) {
         findings: admitted, limits, policy, generatedAt: A.generatedAt, diffPath: A.diffPath,
         python: A.python, repoRoot: A.repoRoot, pluginRoot: A.pluginRoot, headShaShort: A.headShaShort, targetKind: A.verify?.targetKind, incremental: A.reviewScope?.kind === 'incremental', baseBranch: A.baseBranch,
       });
-      Object.assign(out, await groupFindings(c, (out.findings || []).filter(isDeliveryCandidate), policy));
+      if (!Object.hasOwn(out, 'grouping_ids')) {
+        Object.assign(out, await groupFindings(c, (out.findings || []).filter(isDeliveryCandidate), policy));
+      }
+      const { inlineBar } = profileFor(policy, c.modelProfiles);
+      if (inlineBar !== null) out.inline_bar = inlineBar;
       out.eliminated = [...(verifyOut.eliminated || []), ...(filterOut.eliminated || []), ...(out.eliminated || [])];
       return out;
     });

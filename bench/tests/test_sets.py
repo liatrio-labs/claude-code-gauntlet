@@ -215,3 +215,15 @@ def test_only_the_code_tells_a_repaired_change_from_the_original(
         )
         mirrors.remove_worktree(mirror, tree)
     assert seen[0] == seen[1]
+
+
+def test_shards_split_the_limited_tier_once_each():
+    epoch = load_epoch(epoch_id="aacr-v1")
+    first = run._target_urls("held-out", epoch=epoch, limit=40)
+    shards = [
+        run._target_urls("held-out", epoch=epoch, limit=40, shard=(i, 6))
+        for i in range(1, 7)
+    ]
+    assert sorted(url for shard in shards for url in shard) == sorted(first)
+    with pytest.raises(SystemExit):
+        run.main(["--tier", "held-out", "--shard", "7/6"])
