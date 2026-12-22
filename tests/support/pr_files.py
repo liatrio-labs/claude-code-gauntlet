@@ -14,6 +14,28 @@ def gitlab_view(**fields):
     return payload
 
 
+def github_pull(state="open", draft=False, **fields):
+    """A REST pull request, trimmed to the fields the scripts read."""
+    return {
+        "state": "closed" if state == "merged" else state,
+        "merged": state == "merged",
+        "draft": draft,
+        "html_url": "https://github.com/upstream/project/pull/7",
+        "head": {"sha": "a" * 40},
+        "title": "Synthetic",
+        "body": "synthetic",
+        **fields,
+    }
+
+
+def fake_git_remotes(command, url="https://github.com/upstream/project.git"):
+    """Answer the two git reads that find which repository a bare number means."""
+    if command == ["git", "remote", "-v"]:
+        return f"origin\t{url} (fetch)\n", "", 0
+    assert command[:3] == ["git", "config", "--get-regexp"], command
+    return "", "", 1
+
+
 def fake_files_forge(
     monkeypatch,
     facts,
@@ -24,7 +46,7 @@ def fake_files_forge(
 ):
     calls = []
     view = (
-        ["gh", "pr", "view", "7", "--json", "state,isDraft,url,headRefOid"]
+        ["gh", "api", "--hostname", "github.com", "repos/upstream/project/pulls/7"]
         if platform == "github"
         else ["glab", "mr", "view", "7", "--output", "json"]
     )
@@ -52,6 +74,10 @@ def fake_files_forge(
     )
 
     def output(argv, **kwargs):
+        if argv[0] == "git":
+            if platform == "github":
+                return fake_git_remotes(argv)
+            return fake_git_remotes(argv, json.loads(facts[0])["web_url"])
         expected = view if not calls else files
         assert argv == expected
         assert kwargs["timeout"] == (30 if not calls else 180)
@@ -61,19 +87,10 @@ def fake_files_forge(
             raise response
         return response
 
+    monkeypatch.delenv("GH_REPO", raising=False)
     monkeypatch.setattr(proc, "output", output)
     return calls
 
 
-def github_view(state="OPEN", draft=False):
-    return (
-        json.dumps(
-            {
-                "state": state,
-                "isDraft": draft,
-                "url": "https://github.com/upstream/project/pull/7",
-            }
-        ),
-        "",
-        0,
-    )
+def github_view(state="open", draft=False, **fields):
+    return json.dumps(github_pull(state, draft, **fields)), "", 0

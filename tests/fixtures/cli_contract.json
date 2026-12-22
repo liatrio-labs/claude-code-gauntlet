@@ -77,7 +77,7 @@
   ],
   "check_eligibility/help": [
     0,
-    "usage: check_eligibility [-h] --platform {github,gitlab} --pr PR\n\noptions:\n  -h, --help            show this help message and exit\n  --platform {github,gitlab}\n  --pr PR\n"
+    "usage: check_eligibility [-h] --platform {github,gitlab} --pr PR\n\noptions:\n  -h, --help            show this help message and exit\n  --platform {github,gitlab}\n  --pr PR               PR/MR number or full URL\n"
   ],
   "check_eligibility/success": [
     0,
@@ -213,7 +213,7 @@
   ],
   "list_pr_files/help": [
     0,
-    "usage: list_pr_files [-h] (--platform {github,gitlab} | --git-range GIT_RANGE) [--pr PR]\n\noptions:\n  -h, --help            show this help message and exit\n  --platform {github,gitlab}\n  --git-range GIT_RANGE\n  --pr PR\n"
+    "usage: list_pr_files [-h] (--platform {github,gitlab} | --git-range GIT_RANGE) [--pr PR]\n\noptions:\n  -h, --help            show this help message and exit\n  --platform {github,gitlab}\n  --git-range GIT_RANGE\n  --pr PR               PR/MR number or full URL\n"
   ],
   "list_pr_files/success": [
     0,
@@ -273,7 +273,7 @@
   ],
   "pr_status/help": [
     0,
-    "usage: pr_status [-h] --platform {github,gitlab} --pr PR\n                 [--snapshot-destination SNAPSHOT_DESTINATION] [--output-dir OUTPUT_DIR]\n\nResolve validated forge head and URL fields without shell JSON tooling.\n\noptions:\n  -h, --help            show this help message and exit\n  --platform {github,gitlab}\n  --pr PR\n  --snapshot-destination SNAPSHOT_DESTINATION\n  --output-dir OUTPUT_DIR\n"
+    "usage: pr_status [-h] --platform {github,gitlab} --pr PR\n                 [--snapshot-destination SNAPSHOT_DESTINATION] [--output-dir OUTPUT_DIR]\n\nResolve validated forge head and URL fields without shell JSON tooling.\n\noptions:\n  -h, --help            show this help message and exit\n  --platform {github,gitlab}\n  --pr PR               PR/MR number or full URL\n  --snapshot-destination SNAPSHOT_DESTINATION\n  --output-dir OUTPUT_DIR\n"
   ],
   "pr_status/success": [
     0,

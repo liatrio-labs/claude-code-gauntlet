@@ -2,6 +2,9 @@
 
 import ast
 import json
+import os
+import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -967,22 +970,19 @@ def test_pr_view_and_gitlab_listing_timeouts(platform, monkeypatch):
 
     def output(command, **kwargs):
         calls.append((command, kwargs))
-        return "", "", 0
+        return "{}", "", 0
 
     monkeypatch.setattr(proc, "output", output)
     target = forge.ReviewTarget("upstream", "project", 7)
     if platform == "github":
-        adapter = forge.GitHub()
-        adapter.pr_view(7)
+        monkeypatch.setenv("GH_REPO", "upstream/project")
+        forge.GitHub().pull(7)
         assert calls == [
-            (
-                ["gh", "pr", "view", "7", "--json", "state,isDraft,url,headRefOid"],
-                {"timeout": 30},
-            ),
+            (["gh", "api", "repos/upstream/project/pulls/7"], {"timeout": 30}),
         ]
     else:
         adapter = forge.GitLab()
-        adapter.pr_view(7)
+        adapter.pull(7)
         adapter.file_names(target)
         assert calls == [
             (["glab", "mr", "view", "7", "--output", "json"], {"timeout": 30}),
@@ -1034,14 +1034,7 @@ def test_github_host_argv(call, host, monkeypatch, tracked_temp):
             "Accept: application/vnd.github+json",
             endpoint + "/reviews",
         ],
-        "diff": [
-            "gh",
-            "pr",
-            "diff",
-            "9",
-            "--repo",
-            (host + "/" if host else "") + "group/sub/repo",
-        ],
+        "diff": [*prefix, "-H", "Accept: application/vnd.github.v3.diff", endpoint],
     }[call]
     calls = []
 
@@ -1093,3 +1086,197 @@ def test_github_host_argv(call, host, monkeypatch, tracked_temp):
         "timeout": timeout,
         "errors": "replace" if call in {"poster", "review_entries"} else "strict",
     }
+
+
+FORK = {
+    "origin": "https://github.com/me/project.git",
+    "upstream": "https://github.com/up/project.git",
+}
+
+
+@pytest.mark.parametrize(
+    "remotes, resolved, gh_repo, expected",
+    [
+        (FORK, {}, None, ["--hostname", "github.com", "repos/up/project/pulls/7"]),
+        (
+            FORK,
+            {"origin": "base"},
+            None,
+            ["--hostname", "github.com", "repos/me/project/pulls/7"],
+        ),
+        (
+            FORK,
+            {"origin": "third/project"},
+            None,
+            ["--hostname", "github.com", "repos/third/project/pulls/7"],
+        ),
+        (
+            {
+                "origin": "git@gitlab.com:me/project.git",
+                "work": "git@git.example.com:me/project.git",
+            },
+            {},
+            None,
+            ["--hostname", "git.example.com", "repos/me/project/pulls/7"],
+        ),
+        (
+            {"origin": "git@work-alias:me/project.git"},
+            {},
+            None,
+            ["repos/me/project/pulls/7"],
+        ),
+        (
+            FORK,
+            {},
+            "git.example.com/env/project",
+            ["--hostname", "git.example.com", "repos/env/project/pulls/7"],
+        ),
+        (FORK, {}, "env/project", ["repos/env/project/pulls/7"]),
+        ({}, {}, None, ["repos/{owner}/{repo}/pulls/7"]),
+    ],
+)
+def test_a_bare_github_number_means_the_repository_gh_pr_would_use(
+    remotes, resolved, gh_repo, expected, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    monkeypatch.delenv("GH_REPO", raising=False)
+    if gh_repo:
+        monkeypatch.setenv("GH_REPO", gh_repo)
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    monkeypatch.chdir(tmp_path)
+    for name, url in remotes.items():
+        subprocess.run(["git", "remote", "add", name, url], check=True)
+    for name, value in resolved.items():
+        subprocess.run(
+            ["git", "config", f"remote.{name}.gh-resolved", value], check=True
+        )
+    real, requests = proc.output, []
+
+    def output(command, **kwargs):
+        if command[0] == "git":
+            return real(command, **kwargs)
+        if command[1] == "auth":
+            return "", "", int(command[-1] != "git.example.com")
+        requests.append(command[2:])
+        return "{}", "", 0
+
+    monkeypatch.setattr(proc, "output", output)
+    forge.GitHub().pull(7)
+    assert requests == [expected]
+
+
+@pytest.mark.parametrize(
+    "platform, url, command",
+    [
+        (
+            "github",
+            "https://git.example.com/group/project/pull/7",
+            "gh api --hostname git.example.com repos/group/project/pulls/7",
+        ),
+        (
+            "gitlab",
+            "https://gitlab.example.com:8443/group/sub/project/-/merge_requests/7",
+            "glab api --hostname gitlab.example.com "
+            "projects/group%2Fsub%2Fproject/merge_requests/7",
+        ),
+    ],
+)
+def test_a_url_names_its_own_repository_on_a_host_the_checkout_knows(
+    platform, url, command, monkeypatch
+):
+    calls, remotes = [], "origin\tssh://git@{}:2222/fork/project.git (fetch)\n"
+
+    def output(argv, **_):
+        if argv[0] == "git":
+            return remotes.format(known), "", 0
+        calls.append(argv)
+        return "{}", "", 0
+
+    monkeypatch.setattr(proc, "output", output)
+    for variable in ("GH_HOST", "GITLAB_HOST", "GL_HOST"):
+        monkeypatch.delenv(variable, raising=False)
+    ref = forge.parse_pull_ref(platform, url)
+    known = "elsewhere.example.com"
+    with pytest.raises(ValueError, match="not a host of this checkout"):
+        forge.make_forge(platform).pull(ref)
+    assert calls == []
+    known = ref.web_origin.removeprefix("https://").partition(":")[0]
+    forge.make_forge(platform).pull(ref)
+    # glab already asks the checkout's own host.
+    named = command if platform == "github" else re.sub(r" --hostname \S+", "", command)
+    assert calls.pop() == named.split()
+    known = "elsewhere.example.com"
+    monkeypatch.setenv(
+        "GH_HOST" if platform == "github" else "GITLAB_HOST", ref.web_origin
+    )
+    forge.make_forge(platform).pull(ref)
+    assert calls == [command.split()]
+
+
+@pytest.mark.parametrize(
+    "remote, host, known",
+    [
+        ("ssh://git@[2001:db8::1]:2222/o/r.git", "[2001:db8::1]", True),
+        ("git@gitlab.com:o/r.git", "gitlab.com", False),
+        ("git@git.example.com:o/r.git", "git.example.com", True),
+    ],
+)
+def test_a_github_token_goes_only_to_a_remote_that_may_be_github(
+    remote, host, known, monkeypatch
+):
+    requests = []
+
+    def output(argv, **_):
+        if argv[0] == "git":
+            return f"origin\t{remote} (fetch)\n", "", 0
+        requests.append(argv)
+        return "{}", "", 0
+
+    monkeypatch.setattr(proc, "output", output)
+    monkeypatch.delenv("GH_HOST", raising=False)
+    ref = forge.parse_pull_ref("github", f"https://{host}/o/r/pull/7")
+    if known:
+        forge.make_forge("github").pull(ref)
+    else:
+        with pytest.raises(ValueError, match="not a host of this checkout"):
+            forge.make_forge("github").pull(ref)
+    assert len(requests) == known
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [("007", 7), ("0" * 20 + "7", 7), ("0", "positive"), ("9" * 5000, "too large")],
+)
+def test_a_pull_number_is_read_in_full_or_refused(value, expected):
+    if isinstance(expected, int):
+        assert forge.parse_pull_ref("github", value) == expected
+    else:
+        with pytest.raises(ValueError, match=expected):
+            forge.parse_pull_ref("github", value)
+
+
+@pytest.mark.parametrize(
+    "remotes, argument",
+    [
+        (["git@gitlab.com:up/project.git"], "7"),
+        (
+            ["git@gitlab.com:me/project.git", "git@gitlab.com:up/project.git"],
+            "http://gitlab.com:8443/up/project/-/merge_requests/7",
+        ),
+    ],
+)
+def test_a_gitlab_diff_comes_from_the_named_project(remotes, argument, monkeypatch):
+    listing = "".join(f"r{i}\t{url} (fetch)\n" for i, url in enumerate(remotes))
+    calls = []
+
+    def output(argv, **_):
+        if argv[0] == "git":
+            return listing, "", 0
+        calls.append(argv)
+        return "", "", 0
+
+    monkeypatch.setattr(proc, "output", output)
+    target = forge.ReviewTarget("up", "project", 7, "http://gitlab.com:8443")
+    forge.make_forge("gitlab", "gitlab.com").diff(target)
+    assert calls == [["glab", "mr", "diff", argument]]

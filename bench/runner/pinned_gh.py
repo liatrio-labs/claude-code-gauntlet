@@ -203,12 +203,36 @@ def answer(pull: Pull, args: list[str]) -> str:
         return _git_diff(pull, *(["--name-only"] if "--name-only" in options else []))
     if args[:1] == ["api"]:
         path, options = _options(
-            args[1:], {"--paginate": False, "--jq": True, "--hostname": True}
+            args[1:],
+            {"--paginate": False, "--jq": True, "--hostname": True, "-H": True},
         )
         if options.get("--hostname", "github.com") != "github.com" or len(path) != 1:
             raise Refused
         base = "repos/{owner}/{repo}/pulls/{pr_number}".format(**pull)
+        if options.get("-H") == "Accept: application/vnd.github.v3.diff":
+            if path != [base]:
+                raise Refused
+            return _git_diff(pull)
+        if "-H" in options:
+            raise Refused
         call = path[0].partition("?")[0], options.get("--jq")
+        if call == (base, None):
+            return (
+                json.dumps(
+                    {
+                        "number": pull["pr_number"],
+                        "title": pull["title"],
+                        "body": pull["body"],
+                        "html_url": pull["url"],
+                        "state": "open",
+                        "merged": False,
+                        "draft": False,
+                        "head": {"sha": pull["head_sha"]},
+                        "base": {"sha": pull["base_sha"], "ref": pull["base_ref"]},
+                    }
+                )
+                + "\n"
+            )
         if call == (f"{base}/files", ".[].filename | @json"):
             names = _git_diff(pull, "--name-only", "-z").split("\0")
             return "".join(json.dumps(name) + "\n" for name in names if name)

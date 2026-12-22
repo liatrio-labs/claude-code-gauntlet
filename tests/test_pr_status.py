@@ -4,7 +4,13 @@ import json
 
 import pytest
 
-from tests.support.pr_files import fake_files_forge, github_view, gitlab_view
+from tests.support.pr_files import (
+    fake_files_forge,
+    fake_git_remotes,
+    github_pull,
+    github_view,
+    gitlab_view,
+)
 
 
 @pytest.mark.parametrize("platform", ["github", "gitlab"])
@@ -15,22 +21,20 @@ from tests.support.pr_files import fake_files_forge, github_view, gitlab_view
 def test_forge_status_validates_before_emitting(
     platform, outcome, monkeypatch, tmp_path, invoke
 ):
-    view = (
-        dict(json.loads(github_view()[0]), headRefOid="a" * 40)
-        if platform == "github"
-        else gitlab_view()
-    )
-    sha_key, url_key = (
-        ("headRefOid", "url") if platform == "github" else ("sha", "web_url")
-    )
+    view = github_pull() if platform == "github" else gitlab_view()
+    head = view["head"] if platform == "github" else view
+    url_key = "html_url" if platform == "github" else "web_url"
     if outcome == "sha":
-        view[sha_key] = '"' + "a" * 40 + '"'
+        head["sha"] = '"' + "a" * 40 + '"'
     elif outcome == "url":
         view[url_key] = "https://example.invalid/other"
     elif outcome == "framing":
         view[url_key] += "\npr_url=other"
     elif outcome.startswith("missing"):
-        del view[sha_key if outcome == "missing-sha" else url_key]
+        if outcome == "missing-sha":
+            del head["sha"]
+        else:
+            del view[url_key]
     facts = ("", "forbidden", 1) if outcome == "failure" else (json.dumps(view), "", 0)
     calls = fake_files_forge(monkeypatch, facts, platform=platform)
     result = invoke("pr_status", ["--platform", platform, "--pr", "7"], tmp_path)
@@ -38,7 +42,7 @@ def test_forge_status_validates_before_emitting(
     if outcome == "valid":
         assert result.returncode == 0, result.stderr
         assert result.stdout == (
-            f"head_sha={view[sha_key]}\npr_url={view[url_key]}\n".encode()
+            f"head_sha={head['sha']}\npr_url={view[url_key]}\n".encode()
         )
         assert result.stderr == b""
     else:
@@ -66,18 +70,19 @@ def test_description_capture_reuse_and_retry(platform, monkeypatch, tmp_path, in
         if platform == "github"
         else "https://gitlab.com/group/project/-/merge_requests/7"
     )
-    view = {
-        ("headRefOid" if platform == "github" else "sha"): "a" * 40,
-        ("url" if platform == "github" else "web_url"): url,
-        ("body" if platform == "github" else "description"): body,
-    }
+    view = (
+        github_pull(body=body)
+        if platform == "github"
+        else {"sha": "a" * 40, "web_url": url, "description": body}
+    )
     calls = []
 
     def fetch(argv, **kwargs):
+        if argv[0] == "git":
+            return fake_git_remotes(argv)
         calls.append(argv)
         if len(calls) == 1:
             return "", "DO_NOT_ECHO_BODY", 1
-        assert platform != "github" or argv[-1].endswith(",body")
         return json.dumps(view), "", 0
 
     monkeypatch.setattr(proc, "output", fetch)
@@ -114,9 +119,9 @@ def test_description_capture_reuse_and_retry(platform, monkeypatch, tmp_path, in
 def test_capture_body_contract(body, monkeypatch, tmp_path, invoke):
     from gauntlet import proc
 
-    view = {"headRefOid": "a" * 40, "url": "https://github.com/upstream/project/pull/7"}
-    if body != "MISSING":
-        view["body"] = body
+    view = github_pull(body=body)
+    if body == "MISSING":
+        del view["body"]
     monkeypatch.setattr(proc, "output", lambda *a, **k: (json.dumps(view), "", 0))
     path = tmp_path / "description.json"
     result = invoke(

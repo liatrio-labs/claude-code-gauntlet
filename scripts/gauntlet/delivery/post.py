@@ -1160,6 +1160,7 @@ def _target(data: ReviewInput) -> ReviewTarget:
         data["owner"],
         data["repo"],
         data["pr_number"],
+        data.get("web_origin"),
     )
 
 

@@ -823,7 +823,7 @@ def test_eligibility_shipped_producer_passes_config_as_stdin(
     ],
 )
 def test_shipped_file_producer(platform, outcome, tmp_path):
-    from tests.support.pr_files import FIXTURES, gitlab_view
+    from tests.support.pr_files import FIXTURES, github_pull, gitlab_view
 
     text = skill_text(REPO / "skills/code-gauntlet/references/phase2-preparation.md")
     commands = re.findall(
@@ -836,15 +836,10 @@ def test_shipped_file_producer(platform, outcome, tmp_path):
     assert len(commands) == 1
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    view = (
-        {
-            "state": "OPEN",
-            "isDraft": False,
-            "url": "https://github.com/upstream/project/pull/7",
-        }
-        if platform == "github"
-        else gitlab_view()
-    )
+    view = github_pull() if platform == "github" else gitlab_view()
+    if platform == "gitlab":
+        for argv in (["init", "-q"], ["remote", "add", "origin", view["web_url"]]):
+            subprocess.run(["git", *argv], cwd=tmp_path, check=True)
     if platform == "gitlab" and outcome == "incomplete":
         view["changes_count"] = "1000+"
     listing = (
@@ -858,7 +853,7 @@ def test_shipped_file_producer(platform, outcome, tmp_path):
         "import json, os, sys\n"
         "with open(os.environ['CAPTURE'], 'a', encoding='utf-8') as capture:\n"
         "    capture.write(json.dumps(sys.argv[1:]) + '\\n')\n"
-        "if sys.argv[1] in ('pr', 'mr'):\n"
+        "if sys.argv[1] == 'mr' or sys.argv[-1].endswith('/pulls/7'):\n"
         "    print(os.environ['VIEW'])\n"
         "elif os.environ['OUTCOME'] == 'failure':\n"
         "    print('forbidden', file=sys.stderr)\n"
@@ -898,7 +893,7 @@ def test_shipped_file_producer(platform, outcome, tmp_path):
     ]
     assert calls == (
         [
-            ["pr", "view", "7", "--json", "state,isDraft,url,headRefOid"],
+            ["api", "repos/{owner}/{repo}/pulls/7"],
             [
                 "api",
                 "--hostname",
@@ -1033,7 +1028,7 @@ def test_shipped_forge_status_and_url(platform, outcome, tmp_path, monkeypatch):
             REPO / "skills/code-gauntlet/references" / rel
         )
     from tests.support.git_diff import patch_repo
-    from tests.support.pr_files import gitlab_view
+    from tests.support.pr_files import github_pull, gitlab_view
 
     _, sha = patch_repo(tmp_path, monkeypatch)
     text = skill_text(
@@ -1068,11 +1063,7 @@ def test_shipped_forge_status_and_url(platform, outcome, tmp_path, monkeypatch):
             description="synthetic",
         )
         if platform == "gitlab"
-        else {
-            "headRefOid": sha,
-            "url": "https://github.com/upstream/project/pull/7",
-            "body": "synthetic",
-        }
+        else github_pull(head={"sha": sha})
     )
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -1110,7 +1101,7 @@ def test_shipped_forge_status_and_url(platform, outcome, tmp_path, monkeypatch):
         timeout=10,
     )
     assert json.loads(capture.read_text(encoding="utf-8")) == (
-        ["pr", "view", "7", "--json", "state,isDraft,url,headRefOid,body"]
+        ["api", "repos/{owner}/{repo}/pulls/7"]
         if platform == "github"
         else ["mr", "view", "7", "--output", "json"]
     )
@@ -1120,7 +1111,7 @@ def test_shipped_forge_status_and_url(platform, outcome, tmp_path, monkeypatch):
         assert "pr_status: cannot capture validated PR/MR description" in result.stderr
     else:
         assert result.returncode == 0, result.stderr
-        expected_url = view["url" if platform == "github" else "web_url"]
+        expected_url = view["html_url" if platform == "github" else "web_url"]
         assert result.stdout.endswith(f"fields={sha}|{expected_url}\n")
         assert result.stderr == ""
 
