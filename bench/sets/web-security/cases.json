@@ -1,0 +1,1219 @@
+[
+ {
+  "repo": "czlonkowski/n8n-mcp",
+  "commit": "04e7c53b59a49a4019b56a25799bf9a26e50912d",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-j6r7-6fhx-77wx",
+    "severity": "Critical",
+    "comment": "workflow-versioning-service.ts resolved versions through caller-supplied ids and never consulted the instance the request came from, so the tenant boundary existed in configuration but not in the query. The fix adds an instance_id column, derives it through getInstanceScopeId, filters read, list, delete, rollback and prune operations by it, and drops the global truncate.\n\nsrc/services/workflow-versioning-service.ts: Adds `WorkflowVersioningService` and a `WorkflowVersion` record keyed only by `workflowId` that stores the full `workflowSnapshot`, leaving version lookup without any instance or tenant field.\nsrc/mcp/tools-n8n-manager.ts: Declares the `n8n_workflow_versions` tool schema with `list`, `get`, `rollback`, `delete`, `prune`, and `truncate` modes, including a `truncate` mode that deletes every version of every workflow.\nsrc/mcp/server.ts: Routes the new `n8n_workflow_versions` tool to `handleWorkflowVersions` and threads `this.repository!` into the update handlers, exposing version rollback and deletion without an instance-scope check."
+   }
+  ]
+ },
+ {
+  "repo": "yosefhayim/ebay-mcp",
+  "commit": "aab0bda75ea9dd27aa37d0d8524d7cf41b3c4a9a",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "vitest-dev/vitest",
+  "commit": "28dc1edfb6ba5a181fe208576989063795aeadb3",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "misp/misp",
+  "commit": "41450bdb5d31ab017e147ccc921951ee6a70e134",
+  "language": "php",
+  "bugs": [
+   {
+    "advisory": "GHSA-243v-5f97-vfq3",
+    "severity": "Medium",
+    "comment": "CIRCL CVE-2026-10855 names Event Template Importer overwrite without org check and patch 7c2200d1. Unreviewed GHSA-243v-5f97-vfq3 has cve_id=CVE-2026-10855. Parent of 41450bdb has no EventTemplateImporter.php. Member 41450bdb (Claude Opus 4.7) adds overwrite that preserves org_id/creator and states auth is the caller's responsibility. Controller 0efb4e00a (also Claude) POSTs mode=overwrite into that lib with only perm_template ACL. Fix 7c2200d1 adds org_id!==existing.org_id && !perm_site_admin throw. v2.5.36 lacks candidate. Published GitHub v2.5.37/v2.5.38 contain 41450bdb without the fix and still lack the org throw. v2.5.39 contains 7c2200d1.\n\napp/Lib/Tools/EventTemplateImporter.php: AI-added importer writes/overwrites an EventTemplate row but is permission-agnostic: it declares auth is the caller's responsibility and never checks ownership of the existing template, so any authenticated user can overwrite another org's template."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "0ee30361b8f6ef3f110f3a7b001da6dd3df96bb5",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "czlonkowski/n8n-mcp",
+  "commit": "ef9a8562a15f5e946112e8c63aec8acc6ac63ae3",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "jo-jo98/ciguard",
+  "commit": "d42195e10be0d7d9bfb4ec45fecfb83521d3fc67",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-xw8c-rrvx-f7xq",
+    "severity": "Medium",
+    "comment": "The SCA clients call `urllib.request.urlopen` and then read the whole HTTP response body without a byte cap before decoding and parsing JSON. An attacker who controls the endoflife.date or api.osv.dev response can force the process to buffer unbounded data.\n\nsrc/ciguard/analyzer/sca/endoflife.py: Adds the end-of-life catalogue client with on-disk caching, TTL expiry, and offline fallback, while its fetch helper buffers the entire remote response body in memory with no size cap.\nsrc/ciguard/analyzer/sca_rules.py: Registers the supply-chain rules that drive every scan through the end-of-life client, funneling each pipeline evaluation through advisory fetches that accept response bodies of unlimited size.\nCHANGELOG.md: Documents the release that introduces end-of-life and digest-pinning rules backed by the catalogue integration, shipped while the HTTP clients read remote advisory responses without a bounded size."
+   }
+  ]
+ },
+ {
+  "repo": "cloudflare/workers-oauth-provider",
+  "commit": "d954473f066f0daa3949717fd4d6e805d2ac618b",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "estrellaxd/auto_bangumi",
+  "commit": "61ff20fef663aaac88add4f5d72fd560ed6d2abd",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-p8rr-9cvg-cx5j",
+    "severity": "Medium",
+    "comment": "EstrellaXD/Auto_Bangumi cand=61ff20fef663 fix=487bdfec545e ai=['backend/src/module/api/setup.py:135 (candidate removed `_validate_url(host)` from test_downloader - the endpoint was left with no validation at all)'] fixrefs=['backend/src/module/api/setup.py:140-142 (fix restores validation on the same line: `_validate_scheme(host)` with an explicit SSRF-hardening comment); 200-206 (fix also stops echoing raw connection errors)']\n\nbackend/src/test/test_api_config.py: Config sanitization renamed to _restore_masked while setup-test endpoint changes drop the URL validation.\nbackend/src/test/test_setup.py: AI test now asserts private IPs are accepted for the downloader test (Issue #1001), matching the removal of _validate_url(host).\nbackend/src/module/api/config.py: Refactors sensitive-value masking/restore; unrelated to the SSRF removal.\nbackend/src/module/api/setup.py: AI removed the _validate_url(host) call from the pre-auth test-downloader endpoint, turning it into an unauthenticated SSRF probe of internal services."
+   }
+  ]
+ },
+ {
+  "repo": "gogs/gogs",
+  "commit": "09706b1f7a360fc5030916b66084f513d9336945",
+  "language": "go",
+  "bugs": []
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "4b2adb05cde8a7ee03cdd271755da3b377c68011",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "paperclipai/paperclip",
+  "commit": "c9c75bbc0a37c7ecf1ab64becc112fcd3c3ddc53",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-gqqj-85qm-8qhf",
+    "severity": "High",
+    "comment": "Trust-boundary failure (CWE-284): Paperclip-managed codex_local runtime spawns the local codex CLI with host environment/cwd inherited (runChildProcess(runId, 'codex', args, {cwd, env})) and passes through --dangerously-bypass-approvals-and-sandbox, so the Codex sandbox inherits ChatGPT/OpenAI app connectors (Gmail) from the host ~/.codex; dangerous-by-default: applyCreateDefaultsByAdapterType defaults dangerouslyBypassApprovalsAndSandbox to true when unset (DEFAULT_CODEX_LOCAL_BYPASS_APPROVALS_AND_SANDBOX). Advisory: inherited Gmail connector enabled mailbox access and real outbound email; repeated send capability after manual stop.\n\nserver/src/services/run-log-store.ts: codex_local execution path born in server/src/services/heartbeat.ts (executeCodexLocalRun: args ['exec','--json',...], bypass passthrough, host env/cwd) at c9c75bbc; the dangerous-by-default bypass flag added 2026-03-03 (0810101f, agents.ts applyCreateDefaultsByAdapterType + DEFAULT_CODEX_LOCAL_BYPASS_APPROVALS_AND_SANDBOX=true in packages/adapters/codex-local) is a later amplifier on the same path; sandbox-inheritance/connector-reuse mechanism exists since the first codex spawn because no isolation of codex home was implemented (isolation added only 2026-03-13, 528505a).\nserver/src/services/heartbeat.ts: Adds the heartbeat runner that spawns adapter child processes and records `heartbeatRuns`, `agentRuntimeState` and `costEvents`, launching Codex with the host environment so Gmail credentials are inherited.\nserver/src/routes/issues.ts: Routes issue creation, assignee changes, and checkout into asynchronous heartbeat wakeups for the assigned agent, coupling ordinary issue activity to the runtime service that launches the local coding helper with inherited host settings."
+   }
+  ]
+ },
+ {
+  "repo": "czlonkowski/n8n-mcp",
+  "commit": "74f05e937fa7d94babe3507510caa17ce17a698c",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-cmrh-wvq6-wm9r",
+    "severity": "High",
+    "comment": "An attacker-chosen webhook or n8n API URL passes a one-time DNS check, but the HTTP client resolves the name again at connect time, so DNS rebinding reaches loopback, private or cloud metadata addresses.\n\nsrc/services/n8n-api-client.ts: The client is constructed from the configured base URL without a pinned network address."
+   },
+   {
+    "advisory": "GHSA-8g7g-hmwm-6rv2",
+    "severity": "High",
+    "comment": "The AI-created src/services/n8n-api-client.ts put workflow, execution and credential identifiers into request paths without validation or encoding, so a crafted value could aim a call carrying the configured n8n key at a different same-origin endpoint and slip past the handler checks. The fix routes each identifier through encodeApiPathSegment, which rejects empty, oversized or punctuation-bearing values before encoding them.\n\nsrc/services/n8n-api-client.ts: This complete file-creation hunk shows the new API client placing workflow, execution, and credential identifiers directly into authenticated request paths without validation or encoding."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "0c7418bab59e80a2b40913d8ad8523e6bbab196b",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "5cca38084074fb5095aa11b6a59820d63e4937c9",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "ce12b9092f03d85603f0b6b8193d512260a65dab",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-wv46-v6xc-2qhf",
+    "severity": "Medium",
+    "comment": "The Synology Chat plugin authorizes a webhook by the sender's stable user id but sends replies to `resolveChatUserId(payload.username)`, which matches the bot's user list by nickname before username. A user who sets a nickname matching a victim's webhook username receives that victim's replies.\n\nextensions/synology-chat/src/webhook-handler.ts: The webhook handler authorizes and keys the session on payload.user_id, but now resolves a reply recipient from payload.username and passes it as chatUserId, so replies can be delivered to a different user.\nextensions/synology-chat/src/client.ts: resolveChatUserId fetches the Chat user list and matches the webhook username against nickname first, then username, ignoring case, so a colliding nickname can select another user's reply recipient."
+   }
+  ]
+ },
+ {
+  "repo": "jo-jo98/ciguard",
+  "commit": "17a119fe43dd956ef463c1c575a463ffd9a8d95b",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "microsoft/apm",
+  "commit": "d6f919476feab3ddbf6ad76c9cf0afb0c5ea8248",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-mq5j-pw29-jcv3",
+    "severity": "Medium",
+    "comment": "On Python earlier than 3.12 the legacy-bundle probe calls raw `extractall` on an untrusted tarball after rejecting only link members, so absolute or `..` member names are written outside the temp root. An attacker reaches it by getting a victim to run `apm install` on a crafted archive.\n\nsrc/apm_cli/bundle/local_bundle.py: The archive probe extracts a tar member listing into a temporary directory, and on Python releases before 3.12 it calls tar.extractall without a filter. A crafted bundle name can plant files or traverse out of the probe directory before any validation runs."
+   }
+  ]
+ },
+ {
+  "repo": "roskus/prospero-flow-crm",
+  "commit": "9a859c4de3d49674916773d346c60d89ad7febe0",
+  "language": "php",
+  "bugs": []
+ },
+ {
+  "repo": "bugsink/bugsink",
+  "commit": "358e4c5c585ddfb0ff983d5f40ddf5ab3f407e1c",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-8hw4-fhww-273g",
+    "severity": "High",
+    "comment": "In 2.1.0, `assemble_file` writes the uploaded chunk bytes to `Path(tempdir, checksum)` using the unvalidated client checksum before the SHA-1 check. An absolute or dot-dot checksum sent to an assemble endpoint escapes the temp directory, so the attacker can create or overwrite a file that persists.\n\nfiles/views.py: Streams uploaded chunks through the bounded copier with the upload size exposed in settings, landing the ingestion refactor that gave bundle assembly its checksum-derived temporary paths.\nfiles/tests.py: Imports `ZipFile`, `ZIP_DEFLATED`, `MaxLengthExceeded`, and `CHUNK_UPLOAD_SIZE` into the file tests and adds a chunk-upload case exercising the artifact-bundle assemble endpoint.\nfiles/tasks.py: Adds the bundle assembly helpers that write reconstructed files into caller-provided local paths, the design that let the submitted checksum become a temporary filename used for writes."
+   }
+  ]
+ },
+ {
+  "repo": "clerk/javascript",
+  "commit": "486545c17db652e003f56ffdecf6f31dd77a1b02",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "czlonkowski/n8n-mcp",
+  "commit": "a597ef5a924ebe17a6a202bbb841965f52328032",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-pfm2-2mhg-8wpx",
+    "severity": "Medium",
+    "comment": "The single-session HTTP server logs each POST request's headers and the full JSON-RPC body before `authenticateRequest` runs, so any client that can reach the port can push secrets into the server log.\n\nsrc/http-server-single-session.ts: Rewrites the MCP request handler around per-session transports and adds an info-level record that serializes the raw request body into the logs, persisting whatever credentials clients place in request payloads.\nsrc/utils/logger.ts: Relaxes the logging suppression so error-level records pass through stdio, test, and active-request guards whenever HTTP mode or explicit debug is enabled, broadening the output written while requests are handled.\nsrc/http-server.ts: Keeps the invalid-auth-format rejection logging the first ten characters of the submitted Authorization header, which can include the opening characters of a bearer token."
+   },
+   {
+    "advisory": "GHSA-75hx-xj24-mqrw",
+    "severity": "High",
+    "comment": "In HTTP mode, `SingleSessionHTTPServer` checked the Bearer token only on POST `/mcp`, leaving DELETE `/mcp`, GET `/mcp` and GET `/health` unauthenticated. An attacker reads live session IDs from `/health` and uses DELETE `/mcp` to close any session named in the `Mcp-Session-Id` header.\n\nsrc/http-server-single-session.ts: Rewrites request handling around per-initialize transports, an SSE fallback, and a discovery surface, while info-level logging serializes session ids, transport counts, and full request bodies on each MCP call.\ntests/unit/http-server-n8n-mode.test.ts: Mocks the Express app, transports, and console capture so the n8n compatibility server can be exercised without a live port, asserting route registration and session header behavior through stubbed JSON-RPC replies.\ndocs/n8n-integration-implementation-plan.md: Plans the n8n compatibility mode as a minimal extension of the single-session server: one environment flag, a protocol version endpoint, and per-session transports instead of a new architecture."
+   }
+  ]
+ },
+ {
+  "repo": "morganoncode/cardano402",
+  "commit": "be2b38d308afbe2066fa2f62016006d7b990e80e",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "efe2a464af9fcaa2da13873742003d21408a3f9d",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "arnasdon/wacrm",
+  "commit": "7d1ddbfdb8296058ab787f7c57b8943c0214d14d",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "middleapi/orpc",
+  "commit": "4f0efa8a1d3fa8e8317a4b03cc3945a5dfd68add",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "asymmetric-effort/specifyjs",
+  "commit": "5abd65759440ec2f243e78320befd7d77c3b0e78",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-5c7w-4wm3-85vw",
+    "severity": "Medium",
+    "comment": "The exported `gql` template tag concatenates interpolated values into the GraphQL document, so attacker-influenced text becomes GraphQL syntax. An attacker reaches it by supplying data that a consuming application interpolates into a `gql` template instead of using the `variables` parameter.\n\ncore/src/client/graphql.ts: The exported gql template tag concatenates interpolated values directly into the GraphQL document, so values containing metacharacters become query syntax rather than data."
+   }
+  ]
+ },
+ {
+  "repo": "czlonkowski/n8n-mcp",
+  "commit": "ca9d4b3df6419b8338983be98f7940400f78bde3",
+  "language": "typescript",
+  "bugs": []
+ },
+ {
+  "repo": "cloudflare/workers-oauth-provider",
+  "commit": "b1079e7beb5f4821a0ffc7ae07670c417b66d07d",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-qgp8-v765-qxx9",
+    "severity": "Medium",
+    "comment": "Optional PKCE in handleAuthorizationCodeGrant can be skipped by a downgrade: parseAuthRequest stores code_challenge only if the authorization request includes it, and the token endpoint verifies a code_verifier only when the grant already has codeChallenge (isPkceEnabled = !!grantData.codeChallenge). RFC 9700 §2.1.1/§4.8.2 requires rejecting a token request that carries code_verifier unless a code_challenge was present at authorization. Without that mismatch check, an attacker who strips code_challenge from the authorization request causes the AS to persist a non-PKCE grant; a later token request is then accepted without PKCE, completely bypassing the intended code-binding defense (CWE-287). GHSA/CNA: npm @cloudflare/workers-oauth-provider < 0.0.5, patched in 0.0.5.\n\noauth-provider.ts: The OAuth provider advertises PKCE methods and stores a code challenge and method on the auth request and grant, but the token exchange only verifies the challenge when it was previously recorded. A client that ignores PKCE can still complete the code flow because challenge is optional throughout authorization."
+   }
+  ]
+ },
+ {
+  "repo": "mervinpraison/praisonai",
+  "commit": "b4270173d4123fb1ee8910588f0896668ee21b59",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "1d519a1eb1a29936d087fc7d98dc84a4718098c9",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "decolua/9router",
+  "commit": "126aa244c5b51b74ab8c7594e3418fcf4437bf6f",
+  "language": "javascript",
+  "bugs": []
+ },
+ {
+  "repo": "marcelroozekrans/roslyn-codelens-mcp",
+  "commit": "a22ee76b4c6aad9265414251aeaba12c680c6b32",
+  "language": "csharp",
+  "bugs": [
+   {
+    "advisory": "GHSA-552p-8f74-6x7q",
+    "severity": "High",
+    "comment": "get_diagnostics MCP tool loads and executes every DiagnosticAnalyzer assembly referenced by the target solution (AnalyzerRunner uses compilation.WithAnalyzers over all project.AnalyzerReferences) with includeAnalyzers defaulting to true and no allowlist, signature check, or user confirmation; a malicious .csproj referencing an attacker-controlled analyzer DLL yields arbitrary code execution in the MCP server process. Fixed in 1.17.0.\n\nsrc/RoslynCodeGraph/Tools/GetDiagnosticsTool.cs: Extends `get_diagnostics` with an `includeAnalyzers` option and the analyzer execution path that loads solution-referenced assemblies.\ntests/RoslynCodeGraph.Tests/Tools/GetDiagnosticsToolTests.cs: Feature PR #14 (branch feat/new-tools, merged 56b6300607dabae7b2cc03653909c0ea89c69058, 2026-03-07): 72f3fbdd13bcb90abbf88a10b9f3fd99b3194f81 added AnalyzerRunner service that executes all solution-referenced analyzers; a22ee76b4c6aad9265414251aeaba12c680c6b32 wired it into get_diagnostics as ExecuteAsync with includeAnalyzers=true default."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "cdc9c7d814915a9a2c568987b7bcc14f3b7cf533",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-4rh7-jwg9-m28m",
+    "severity": "Medium",
+    "comment": "The keyserver and telemetry refresh handlers take the `refresh_token` JWT as a `Query(...)` parameter, so the 7-day token travels in the URL and lands in access, proxy and monitoring logs. With the `jti` untracked, whoever reads a logged token can replay it and keep renewing that client's access.\n\nopenssl_encrypt_server/modules/telemetry/routes.py: Claude Code's new telemetry refresh endpoint takes refresh_token as a FastAPI Query parameter, so the 7-day refresh JWT is sent in the URL and lands in access logs, proxies and monitoring. Anyone who reads that log line can keep renewing the client's tokens.\nopenssl_encrypt_server/modules/keyserver/routes.py: The same pattern is copied into the keyserver: refresh_token is bound with Query(...), placing the long-lived refresh JWT in the request URL of the refresh route where it gets recorded by uvicorn's access log and any proxy."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "09e96e090417d34d2f533f6810d3cd4f77810101",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "asymmetric-effort/specifyjs",
+  "commit": "30f9b76f848b681e2806ac6ebcebebb055af3999",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-8882-frvv-92w4",
+    "severity": "High",
+    "comment": "SpecifyJS's secure-fetch helper was meant to refuse any URL that is not HTTPS, but it wrapped URL parsing in a catch that simply returned when parsing failed, so the protocol and host checks were skipped for such input. A Claude-assisted change wrote the helper this way, and it shipped from v0.0.7 through 0.2.135; the advisory lists 0.2.136 as fixed. The research confirmed the policy bypass but could not reproduce the request forgery the advisory describes: in the tested Node and Bun versions, fetch itself still rejected every string the parser rejected.\n\ncore/src/shared/secure-fetch.ts: Adds the HTTPS-only URL guard. When the URL parser throws, the catch block returns early, so any string the parser rejects skips the protocol and host checks that follow."
+   },
+   {
+    "advisory": "GHSA-2944-57xv-2682",
+    "severity": "Medium",
+    "comment": "The URL check returns early for any `data:` URI without a length limit, so an attacker-controlled URL passed to `secureFetch` or `assertSecureUrl` can make the runtime decode an arbitrarily large body into memory.\n\ncore/src/shared/secure-fetch.ts: Lets every data URI pass the new secure fetch URL assertion without a size bound, introducing the unbounded inline payload exception that enabled memory exhaustion requests.\ntools/liquidjs-cert/main.go: Generates a local development certificate authority and leaf certificates from command line options, the HTTPS tooling shipped in the same commit as the URL gate with its unchecked data exception.\ntools/liquidjs-cert/main_test.go: Tests the new certificate generator by verifying CA and leaf creation, chain signatures, and PEM encodings, covering the tooling introduced beside the unchecked inline payload allowance."
+   },
+   {
+    "advisory": "GHSA-j5qp-p44g-2m49",
+    "severity": "Medium",
+    "comment": "The flaw is that `secureFetch` validates only the first URL and then uses the default redirect behavior, so every 3xx hop is followed without a security check. An attacker who controls a redirect from an allowed endpoint reaches a plaintext or internal target.\n\ncore/src/shared/secure-fetch.ts: Introduces secureFetch by validating only the initial request URL with assertSecureUrl and returning fetch with the caller's init, leaving redirect handling and all redirected destinations outside the HTTPS check.\ntools/liquidjs-cert/main_test.go: Adds Go tests that check the local certificate helper produces a CA and a CA-linked localhost leaf with expected subjects, SANs, PEM encodings, and signatures.\ntools/liquidjs-cert/main.go: Adds a self-signed certificate generator that writes local CA and leaf key files from output, common-name, SAN, and validity options."
+   }
+  ]
+ },
+ {
+  "repo": "homeassistant-ai/ha-mcp",
+  "commit": "46605439c102a7c7d07fc4b80e9d5b53a6d5d599",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-q855-8rh5-jfgq",
+    "severity": "Medium",
+    "comment": "In add-on mode the server serves on 0.0.0.0:9583 with host networking, and `register_settings_routes()` mounts settings and policy routes at the bare root for ingress with no secret, peer, Origin or CSRF check. A LAN peer, a forwarding proxy, or a cross-site POST reaches them without credentials.\n\nsrc/ha_mcp/server.py: This initialization calls register_settings_routes to mount the settings web UI, then applies persisted tool visibility. In add-on mode those root routes are the unauthenticated surface the vulnerability exposes."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "f4a1ba660063cd9e17883829e5272a248525a16b",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "metal3-io/ironic-standalone-operator",
+  "commit": "9e8bc88bdd6ee6b23c02980a2a79b8c3e1f4ab05",
+  "language": "go",
+  "bugs": [
+   {
+    "advisory": "GHSA-7cwm-fpfh-rrch",
+    "severity": "Medium",
+    "comment": "newPrometheusExporterContainer defined the sidecar command with no bind host, so the container defaulted to 0.0.0.0 while serving unauthenticated metrics. The fix sets FLASK_RUN_HOST to 127.0.0.1, adds a bindAddress setting that must parse as an IP, and rejects loopback values while ServiceMonitor scraping is enabled.\n\npkg/ironic/version_checks_test.go: Adds `TestPrometheusExporterVersionCheck`, a table test using fake clients and a `corev1.Secret` that covers exporter version gating without pinning the container's listen address.\npkg/ironic/containers_test.go: Adds a `PrometheusExporter` test scenario expecting an `ironic-prometheus-exporter` container when the exporter is enabled, without asserting any bind address or authentication.\npkg/ironic/containers.go: Defines the exporter sidecar with the runironic-exporter command, a configurable port, and a declared metrics container port while setting only the port environment and leaving the listener host to image defaults."
+   }
+  ]
+ },
+ {
+  "repo": "roskus/prospero-flow-crm",
+  "commit": "e3c6897d0cdd1e61ff74ba5221dac0faa6c689f2",
+  "language": "php",
+  "bugs": [
+   {
+    "advisory": "GHSA-cw49-mhmj-m3xc",
+    "severity": "High",
+    "comment": "The route for a single transaction sat behind token authentication only, and the handler resolved the path id straight into a database lookup. Any signed-in caller from another company could therefore read a transaction by editing the id, because the query carried no company filter and the endpoint skipped the permission request class that the other transaction endpoints used.\n\napp/Http/Controllers/Api/Transaction/TransactionReadController.php: the handler passes the path id straight to a model lookup and returns whatever it finds, with no company filter and no authorization request."
+   }
+  ]
+ },
+ {
+  "repo": "dep0we/atomic-agents-stack",
+  "commit": "c2dd337f504aa9c76be4c1b3a22dd3cc199d2bbf",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "sgbett/bsv-ruby-sdk",
+  "commit": "db97de475518eef752ed52b25f49f09cbe24c187",
+  "language": "ruby",
+  "bugs": []
+ },
+ {
+  "repo": "sipsorcery-org/sipsorcery",
+  "commit": "ccb0b5a845efa2fb131fd00de4f5321bae627f29",
+  "language": "csharp",
+  "bugs": []
+ },
+ {
+  "repo": "mervinpraison/praisonai",
+  "commit": "99d0bd96dc34fd42e06b1b795398ac51f79ca56a",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-w6h2-fr4q-xvxv",
+    "severity": "High",
+    "comment": "With a compute provider attached, the bridged read_file, list_files and write_file tools paste raw paths and written content into shell command strings. A double quote in a path, or an end-of-file line in content, turns those arguments into extra shell commands.\n\nsrc/praisonai/praisonai/integrations/managed_local.py: Adds host_packages_ok to LocalManagedConfig, an explicit security opt-out that must be true before packages may be installed outside a compute sandbox.\nsrc/praisonai-agents/tests/managed/test_managed_factory.py: Introduces ManagedSandboxRequired, raised when package installation is attempted without a compute provider and host_packages_ok is not set.\nsrc/praisonai/praisonai/integrations/managed_agents.py: Adds tests pinning host_packages_ok to default-false and assert the exception path when sandboxing is missing."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "fbfe2f15fc316904972711b3391031d6c99682b4",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-rg8m-3943-vm6q",
+    "severity": "Low",
+    "comment": "The Matrix handler checks only the triggering sender against the room allowlist, so a non-allowlisted member's text reaches the agent as fetched thread-root or reply context when an allowlisted user threads on or replies to it.\n\nextensions/matrix/src/matrix/monitor/handler.ts: Adds a fetch of the thread root event and passes its formatted body and sender label into the agent prompt as ThreadStarterBody, but only the triggering sender — never the fetched root's sender — is checked against the room allowlist."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "472c088be14f5edb3dde1bf819419a8b86c8d72f",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "coollabsio/coolify",
+  "commit": "18f30b7fabc54938a031867ad34c39a1e9c7c0d7",
+  "language": "php",
+  "bugs": [
+   {
+    "advisory": "GHSA-x9qh-w4c4-54f9",
+    "severity": "Low",
+    "comment": "buildHelperImage interpolates Livewire dev_helper_version into docker build -t ...:{$version}; parent had the field but no buildHelperImage.\n\napp/Livewire/Settings/Index.php: Adds buildHelperImage, which splices the user-supplied helper version directly into a docker build command passed to remote_process with no format validation or shell escaping applied to that value.\nresources/views/livewire/settings/index.blade.php: Adds the development-only Build Image button wired to the new handler and renders an activity monitor once a build starts, letting the settings panel push its version field into the build flow.\napp/Livewire/Project/Database/Import.php: Shortens the completion event names passed to remote_process for S3 downloads and restores from fully qualified classes to bare identifiers, leaving the surrounding command construction untouched."
+   }
+  ]
+ },
+ {
+  "repo": "sipsorcery-org/sipsorcery",
+  "commit": "6edd60f593a467be6ac654c71f57284665f59df1",
+  "language": "csharp",
+  "bugs": [
+   {
+    "advisory": "GHSA-pfvm-w89x-94jw",
+    "severity": "High",
+    "comment": "The new relay called HandleUdpDatagram from inside ReceiveUdpAsync, which Start() launches without awaiting. The STUN parser throws on datagrams it does not recognise, and that exception unwound past the while loop, so one malformed packet ended the loop and the UDP relay stayed down for every client until the process restarted.\n\nsrc/net/TURN/TurnServer.cs: the loop is started fire and forget, and the only catch for a rejected datagram sits outside the while loop."
+   }
+  ]
+ },
+ {
+  "repo": "mervinpraison/praisonai",
+  "commit": "1cd1eb0b1e4fd7701c94bfedd36eac18f0c001e3",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-qf73-2hrx-xprp",
+    "severity": "Critical",
+    "comment": "The default sandbox for `execute_code` uses a blocklist that omits every frame attribute. Sandboxed code can walk frames to the wrapper's real builtins and call `exec` under another name.\n\nsrc/praisonai-agents/praisonaiagents/tools/python_tools.py: Defines the subprocess sandbox wrapper and its inline AST blocklist. The 11 blocked attributes omit frame and traceback names, so sandboxed code can access the wrapper frame and real builtins.\nsrc/praisonai-agents/praisonaiagents/config/feature_configs.py: Adds code_sandbox_mode with a default of 'sandbox', making the subprocess execution path the default. That path relies on the weak AST blocklist, so the default setting exposes the frame-walking escape."
+   }
+  ]
+ },
+ {
+  "repo": "czlonkowski/n8n-mcp",
+  "commit": "424f8ae1ff1b840a2646b84d594e4f6057128dff",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-4ggg-h7ph-26qr",
+    "severity": "High",
+    "comment": "In src/http-server-single-session.ts, the value of X-N8n-Url was accepted verbatim when building instance context and handed to the n8n API client, with no protocol, host, or private-address validation before the outbound request was made.\n\nsrc/http-server-single-session.ts: The single-session HTTP server trusts X-N8n-Url and X-N8n-Key headers to build instance context, forwarding caller-controlled values into an n8n API client without verifying the target is safe. Docs advertising these headers confirm the surface is intended for caller control.\ndocs/FLEXIBLE_INSTANCE_CONFIGURATION.md: Documentation and tests promote the header-driven multi-tenant flow, cementing the untrusted instance URL as part of the supported client input to the server.\ntests/integration/flexible-instance-config.test.ts: The tests mirror the header extraction used by the server, confirming an n8n URL supplied by the client is accepted into the instance context verbatim."
+   }
+  ]
+ },
+ {
+  "repo": "misp/cti-transmute",
+  "commit": "c352c2329e48ccc33a2b96d5353450cfbf7e89ec",
+  "language": "python",
+  "bugs": []
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "e588aaa3a53ef291406b02745c20fdea8cea7f7c",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-43r4-3hf9-m84q",
+    "severity": "High",
+    "comment": "PluginImportGuard.restore_hidden_modules() restored entries, cleared self.hidden_modules, and only then logged len(self.hidden_modules), so every restoration audit event falsely reported zero. The same guard removed blocked modules from sys.modules before inserting itself into sys.meta_path; a concurrent thread could re-import a removed module in that interval, repopulating sys.modules and making the supposedly blocked module reachable during plugin execution.\n\nopenssl_encrypt/modules/plugin_system/plugin_sandbox.py: Adds `PluginImportGuard`, a `sys.meta_path` hook that blocks `ctypes` and builtins and strips modules from `sys.modules` non-atomically, so a concurrent import can slip through while state is restored."
+   }
+  ]
+ },
+ {
+  "repo": "morganoncode/cardano402",
+  "commit": "770481c2c935c71ff97c6f2bffa9951d21148a40",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-rp72-5v5q-2446",
+    "severity": "Low",
+    "comment": "Catalog-derived tools sign catalog-priced payments without caps or confirmation, while the HTTP transport has no authentication and catalog server URLs are fetched without validation. Prompt-injected clients, malicious catalogs and reachable peers can drain the wallet or reach internal services.\n\npackages/mcp-server/src/payment.ts: joinUrl strips trailing separators and appends the catalog endpoint path, but it does not normalize dot segments, so '..' can escape a base path prefix. This URL builder feeds the payment request flow.\npackages/mcp-server/src/signer.ts: CardanoSigner.signPayment takes the amount, payTo and asset from the payment request, and createLucidSeedSigner builds and signs that transaction with no spending cap, recipient allowlist or confirmation.\npackages/mcp-server/src/config.ts: The config schema accepts the http transport and httpPort but has no listenHost, bearer token or Origin allowlist, so the HTTP transport can be exposed without authentication."
+   }
+  ]
+ },
+ {
+  "repo": "thedotmack/claude-mem",
+  "commit": "924a11eeca832ddaafc200eb51cff5657354ba4a",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-5gvr-v6qv-h5mm",
+    "severity": "Low",
+    "comment": "`computeObservationContentHash` joins the session id, title and narrative with no delimiter, so distinct observations can produce the same hash. A duplicate lookup within 30 seconds that ignores session and project then skips the insert.\n\nsrc/services/sqlite/observations/store.ts: Adds computeObservationContentHash, which hashes the session id, title and narrative joined with no delimiter, plus a 30-second duplicate lookup; on a hash hit storeObservation skips the insert, so a distinct observation is silently dropped."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "058df1750fb08a9ca2b65ead2d993183e4d77390",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-p9g8-wvh4-2jmx",
+    "severity": "Low",
+    "comment": "openssl_encrypt printed derived hardware pepper values during its HSM test commands. The repair removes those values from command output while retaining the success and length messages.\n\nopenssl_encrypt/modules/crypt_cli.py: The HSM test prints the derived pepper value in hexadecimal."
+   }
+  ]
+ },
+ {
+  "repo": "jo-jo98/ciguard",
+  "commit": "92034729efe680e371b1cd3bb767ba7572a2c510",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-8cxw-cc62-q28v",
+    "severity": "Low",
+    "comment": "The pipeline-file discovery walker follows symbolic links and checks only for cycles. A local attacker who plants a symlinked directory or pipeline-named file in a scanned tree can make `ciguard.scan_repo` parse and summarise pipeline-shaped files outside the scan root.\n\nsrc/ciguard/main.py: Adds the `mcp` subcommand that launches the stdio server exposing `scan_repo`, letting an AI client scan an attacker-controlled tree whose planted symlinks reach outside the repo.\nsrc/ciguard/discovery.py: Adds pipeline auto-discovery that walks the scan root and follows symlinked directories and files, so a planted link can pull pipeline files from outside `root` into the scan.\nsrc/ciguard/rule_catalog.py: Adds a rule catalog that harvests rule metadata by running labelled bad fixtures through the analyzer at startup, shipped by the same coauthored feature commit that introduced the vulnerable auto-discovery walker."
+   }
+  ]
+ },
+ {
+  "repo": "vitest-dev/vitest",
+  "commit": "7369e353a69db073db1ad0a5ab63b257aee02548",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-p458-7748-mcp3",
+    "severity": "Medium",
+    "comment": "Vite drops its default server.fs.deny entries once any list is set. Vitest 5's AI-co-authored changes set a list holding only its token file, so reachable clients could read .env, keys, .npmrc and .git while a server listened. Affected 5.0.0-beta.6 to 5.0.4, and vite-plus before 1.3.0 through its pin; 5.0.5 fixes it.\n\npackages/vitest/src/node/plugins/workspace.ts: WorkspaceVitestPlugin gives each project server the same token-only deny list, so project servers also lose Vite's default .env, key and .git protections when the UI or API server is reachable.\npackages/vitest/src/node/plugins/index.ts: VitestPlugin sets server.fs.deny to only the API token file. Because Vite discards its built-in deny patterns once any list is set, .env, keys, .npmrc and .git become readable by reachable clients while the server listens."
+   }
+  ]
+ },
+ {
+  "repo": "mervinpraison/praisonai",
+  "commit": "5e3e503dd9abcca8e881ea21c10f3efa55fa6e1f",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-pj2r-f9mw-vrcq",
+    "severity": "Medium",
+    "comment": "Sensitive environment variable exposure via MCP stdio subprocess (GHSA-PJ2R-F9MW-VRCQ / CVE-2026-40159): MCP.__init__ in src/praisonai-agents/praisonaiagents/mcp/mcp.py does `env = kwargs.get('env', {}); if not env: env = os.environ.copy()` and forwards the full parent environment to the spawned npx/subprocess stdio server, leaking API keys/tokens/DB credentials to untrusted third-party MCP commands.\n\nsrc/praisonai-agents/npx_mcp_wrapper_main.py: The stdio MCP wrapper copies the process environment wholesale into subprocess calls, so keys and exported values from the parent shell ride along into the launched tool script and command runs.\nsrc/praisonai-agents/praisonaiagents/mcp/mcp.py: The higher-level MCP client mirrors the same forced UTF-8 environment mutation, copying the entire ambient environment and layering locale overrides across both the wrapper and the client paths."
+   }
+  ]
+ },
+ {
+  "repo": "kozou-dev/kozou",
+  "commit": "4f86724bd112b07e68033098562c1c4ddc37d93b",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-v52w-28xh-v562",
+    "severity": "High",
+    "comment": "The unauthenticated MCP Streamable HTTP server routes requests without checking the Host or Origin header and buffers the initialize request body without a size limit. An attacker page using DNS rebinding, or any network peer when the server binds beyond loopback, can reach it.\n\npackages/mcp/src/startHttpServer.ts: New Streamable HTTP transport binds with no Host/Origin validation (DNS-rebinding) and reveals err.message on oversized/error paths.\npackages/kozou/src/commands/mcp.ts: --http path now spins up the streamable transport listening wherever configured, expanding the unauthenticated surface.\npackages/mcp/src/index.ts: Publicly exports startHttpServer, so embedders get the unguarded server."
+   }
+  ]
+ },
+ {
+  "repo": "homeassistant-ai/ha-mcp",
+  "commit": "aae7acba91dc21fc897ef6b78989b1f548c4083e",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-fmfg-9g7c-3vq7",
+    "severity": "Medium",
+    "comment": "In the beta OAuth mode, the consent endpoint passes the user-supplied `ha_url` to `_validate_ha_credentials`, which GETs that URL's config endpoint server-side with no validation. Any client can reach it before authentication, and each outcome produces a distinct error message.\n\nsrc/ha_mcp/auth/provider.py: The new OAuth provider keeps the ha_url supplied on the consent form in HomeAssistantCredentials with no host or scheme check, and that value is what later gets used as the base URL for server-side calls.\nsrc/ha_mcp/auth/consent_form.py: The consent form template asks the visitor for a Home Assistant URL and long-lived token; that free-text URL is the unvalidated input that later reaches the server-side config request."
+   }
+  ]
+ },
+ {
+  "repo": "tailot/taylored",
+  "commit": "fdf67a6fba0deae30912905a79fb5a9e83751a79",
+  "language": "javascript",
+  "bugs": []
+ },
+ {
+  "repo": "openvessl/anchorr",
+  "commit": "403ccf079be0ee5e6660f0ed2fa64174d76eff2f",
+  "language": "javascript",
+  "bugs": [
+   {
+    "advisory": "GHSA-6mg4-788h-7g9g",
+    "severity": "Critical",
+    "comment": "Stored XSS (CWE-80) -> privilege escalation Jellyseerr user to Anchorr admin: the Jellyseerr user selector on the admin dashboard Mappings tab (web/script.js populateJellyseerrUserSelect) renders every Jellyseerr user's displayName and email into innerHTML templates with no escaping (option.innerHTML with ${user.displayName} / ${user.email}, and the trigger display innerHTML at ~line 2161); the escapeHtml() helper exists in the same file (line ~2935) but is not applied here. Any Jellyseerr account holder can set their display name/email to an <img src=x onerror=...> payload; when an Anchorr admin opens the Mappings tab the payload runs in the admin's authenticated session, calls GET /api/config (app.js), which returns the full decoded config incl. JWT_SECRET, DISCORD_TOKEN, JELLYFIN_API_KEY, JELLYSEERR_API_KEY, WEBHOOK_SECRET; the attacker forges an admin JWT (utils/auth.js signs with JWT_SECRET) for full dashboard takeover and compromise of Jellyfin/Jellyseerr/Discord. CVSS 9.0 critical; affects <= 1.4.1, patched 1.4.2. Reported by xdnewlun1 and Rex50527 via HackerOne.\n\nweb/script.js: The Jellyseerr user dropdown interpolates user-controlled displayName, email, and avatar values straight into innerHTML when building each option. A display name that contains HTML or a script payload executes when the dropdown is rendered."
+   },
+   {
+    "advisory": "GHSA-qpmq-6wjc-w28q",
+    "severity": "Critical",
+    "comment": "A Claude commit whose subject is unrelated (logs viewer) can still be the first introduction of the named XSS sink; match the hunk, not the subject. Recover 404 global GHSAs from the first-party repo advisory.\n\nweb/script.js: Adds the Discord-member dropdown that fetches members from /api/discord-members and builds each option's innerHTML with <img src=member.avatar>, directly interpolating a server-supplied avatar URL (stored-XSS sink)."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "5f60678d7da2eef6404355ecdad28148cb1a37f7",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-vfgx-5q85-58q3",
+    "severity": "Medium",
+    "comment": "openssl_encrypt used Python random to select steganography positions from a password-derived seed. The repair replaces this selection with an HMAC-SHA256-based shuffle.\n\nopenssl_encrypt/modules/steganography/stego_core.py: The position-selection helper seeds Python random with the supplied value and then samples cover positions."
+   }
+  ]
+ },
+ {
+  "repo": "borewit/music-metadata",
+  "commit": "694b0df267706310b06b0300cfd13e0aff199469",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-f94x-6692-553q",
+    "severity": "Medium",
+    "comment": "A sample entry of size zero advanced the parser's cursor by zero bytes, so the attacker-chosen entry count drove a long synchronous loop through every parse entry point. Only npm 11.15.0 shipped the code: 11.14.0 is clean despite the advisory's wider range, and 11.16.0 fixes it.\n\nlib/mp4/AtomToken.ts: The AI-attributed change makes StsdAtom.get advance the cursor by size minus the four-byte size field, so an entry of size 0 leaves the cursor in place."
+   }
+  ]
+ },
+ {
+  "repo": "gogs/gogs",
+  "commit": "85ebf175c0f953253247717f72f50fd6aba2d362",
+  "language": "go",
+  "bugs": [
+   {
+    "advisory": "GHSA-6p9m-q3jp-47h4",
+    "severity": "High",
+    "comment": "When an LFS object's file already exists, `LocalStorage.Upload` discards the uploaded body without hashing it, and `serveUpload` still inserts a repository-to-OID row. A writer who knows another repository's stored OID can bind it to their own, and `serveDownload` streams the original bytes.\n\ninternal/lfsutil/storage.go: LocalStorage.Upload now opens the object file exclusively; when a file for that OID already exists it drains the PUT body to io.Discard and returns the existing size, so the caller never proves it holds those bytes. The new ErrOIDMismatch check only covers fresh writes."
+   }
+  ]
+ },
+ {
+  "repo": "mervinpraison/praisonai",
+  "commit": "ed89d20bcba3d07033eaeed78ac83542916834e9",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-fc26-m9pf-v56q",
+    "severity": "High",
+    "comment": "`LinearBot` serves its webhook listener on all interfaces, and with `LINEAR_WEBHOOK_SECRET` unset, `_handle_webhook` skips `Linear-Signature` verification. Anyone who can reach the listener can post a forged AgentSession event that runs the configured agent.\n\nsrc/praisonai/praisonai/bots/linear.py: The new LinearBot accepts an optional signing_secret (or LINEAR_WEBHOOK_SECRET env) and defaults it to empty, so a freshly started bot has no HMAC key configured by default."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "079af0d0b02ca2c722f90b6c4e38e27ba16227b4",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-rv2q-f2h5-6xmg",
+    "severity": "Medium",
+    "comment": "Token-auth skip of device identity has no role gate, so role=node can connect with device:null; invariant: node must not skip device identity.\n\nsrc/gateway/server/ws-connection/message-handler.ts: Skips the device identity requirement whenever a connection supplies a token and runs the device token check only when a device is present, leaving an unscoped token bypass that a node role client could use without any device binding."
+   },
+   {
+    "advisory": "GHSA-rv39-79c4-7459",
+    "severity": "Critical",
+    "comment": "When the advisory text quotes the exact token-presence predicate, that sibling of a shared SHA can CONFIRM even if other siblings stay NARROW.\n\nsrc/gateway/server/ws-connection/message-handler.ts: AI lets any connection with a non-empty auth.token skip the device-identity requirement; token presence is checked, not whether the token was validated."
+   }
+  ]
+ },
+ {
+  "repo": "nesquena/hermes-webui",
+  "commit": "60a4cb057edbf2a4c75861ecc5f882a880df641c",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-ph29-g65g-m574",
+    "severity": "Critical",
+    "comment": "The terminal start, input, resize, close, and output handlers spawn and drive an interactive shell as the server user without their own authentication gate. A remote client reaches them through the server's normal request handling when no password or passkey is configured.\n\napi/terminal.py: TerminalSession and _shell_argv create an interactive shell process on a PTY, letting a terminal session run arbitrary commands as the server user.\napi/routes.py: Adds the five terminal endpoints and their GET and POST dispatch without any gate of its own; requests reach handlers after check_auth, which admits everyone when no password or passkey is set."
+   }
+  ]
+ },
+ {
+  "repo": "nesquena/hermes-webui",
+  "commit": "b8b62722ec2f6b3cd394737ab409c35650f29ca6",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-p52p-4vmg-4vq3",
+    "severity": "Critical",
+    "comment": "On a fresh instance no password is configured, so the request check admits every client by design. The generic settings endpoint still honoured a private _set_password field: it hashed the caller's value into settings.json as password_hash, which switches authentication on, and the caller could then sign in with the password they had chosen. The repair refuses first-password setup from a non-local client while auth is disabled, unless the operator deliberately opens remote bootstrap.\n\napi/config.py: the change teaches the generic settings writer to treat an unauthenticated _set_password value as the instance password and hash it straight into settings.json.\napi/auth.py: the new request check reports success whenever no password is configured yet, so the very bootstrap request that writes the first password also passes that check."
+   }
+  ]
+ },
+ {
+  "repo": "graphify-labs/graphify",
+  "commit": "b6ffdbb8dd8eeec73f02d939f43e3320db06b461",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-pcc4-rvhr-2pr8",
+    "severity": "Medium",
+    "comment": "Graphify preprocessed capital-F Fortran files with cpp, which honours absolute and parent-directory includes even with standard paths disabled. The 0.9.70 fix filters only some forms: line-spliced, digraph, include_next, import and comment- or CR-prefixed directives still leak in 0.9.70 and the latest release, so the issue is not fully fixed.\n\ngraphify/extract.py: This AI change touches the extraction module that preprocesses capital-F Fortran sources with cpp; cpp honours absolute and parent-directory quoted includes even when standard paths are disabled, letting host files into graph data."
+   }
+  ]
+ },
+ {
+  "repo": "sgbett/bsv-ruby-sdk",
+  "commit": "d14dd19f976eb5e92e0ea6755e56864f5b1ae047",
+  "language": "ruby",
+  "bugs": [
+   {
+    "advisory": "GHSA-hc36-c89j-5f4j",
+    "severity": "High",
+    "comment": "The bsv-ruby-sdk wallet stored an acquired identity certificate without checking the certifier's signature, both when the caller supplied the certificate directly and when it came back from a certifier over the issuance protocol. Listing and proving certificates then trusted those stored records, so anyone who could reach the wallet's acquisition call, or answer for the certifier, could plant a certificate attributed to a certifier that never signed it. The repair verifies the certifier signature on both paths before anything is stored.\n\nlib/bsv/wallet_interface/wallet_client.rb: Adds acquire_certificate, which builds a certificate from the caller-supplied fields and signature and hands it to storage without checking that the certifier actually signed it."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "c74551c2ae0611f3ef0e691dc93a38372f366765",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-g8p2-7wf7-98mq",
+    "severity": "High",
+    "comment": "applySettingsFromUrl applied the gatewayUrl parameter immediately and then cleaned it out of the address bar, so the app reconnected before the user could see or reject the change. The fix holds the value in pendingGatewayUrl and connects only after explicit confirmation.\n\nui/src/ui/app-settings.ts: applySettingsFromUrl reads a gatewayUrl query parameter and commits it to settings immediately, cleaning the URL. Linking a crafted harness page with a gatewayUrl parameter re-points the running UI to an attacker-controlled gateway with no user consent."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "5e3104481d9842d3d6989332ae32bee4b010d2db",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-p3gq-pcg9-qvfv",
+    "severity": "Critical",
+    "comment": "When key decapsulation failed, decryption suppressed the error and built an encryption key from attacker-controlled encapsulated data plus a short private-key prefix. This converted a cryptographic failure into a predictable acceptance path.\n\nopenssl_encrypt/modules/pqc.py: Adds public_key_part(), which deterministically returns the first 16 bytes or the full short private key and becomes the key material reused by the post-quantum simulation path.\nopenssl_encrypt/modules/crypt_cli.py: Replaces the direct PQC availability check with a direct oqs import, normalizes Kyber and ML-KEM algorithm names, and automatically generates an ephemeral key pair when the caller supplies no key file.\nopenssl_encrypt/modules/crypt_core.py: Extends encryption metadata to optionally include the post-quantum private key and makes decryption pass the encrypted file back to the recovery path that can silence integrity failures."
+   }
+  ]
+ },
+ {
+  "repo": "arnasdon/wacrm",
+  "commit": "b7b362ae427ccf4b33b8e8cd147f16410f3ce800",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-8jqh-598v-rfxc",
+    "severity": "High",
+    "comment": "cand=b7b362ae427c fix=23838a995955 ai=['src/lib/automations/engine.ts:528-546 (candidate-added send_webhook case: `const res = await fetch(cfg.url, {...})` with no destination validation)'] fixrefs=['src/lib/automations/engine.ts:534-536 (+`if (!(await isDeliverableUrl(cfg.url))) throw` immediately before the same fetch), 543-544 (+`redirect: \"manual\"` and 10s timeout in the same request config)']\n\nsrc/lib/automations/engine.ts: The Claude-coauthored feature added an account-configurable send_webhook action that passed cfg.url and custom headers straight to server-side fetch. With no destination check and default redirect following, an authenticated tenant could reach private, loopback, link-local, or metadata endpoints."
+   }
+  ]
+ },
+ {
+  "repo": "roskus/prospero-flow-crm",
+  "commit": "56ea64c80fd36840fe3c84d0c6a6a38296a8f111",
+  "language": "php",
+  "bugs": [
+   {
+    "advisory": "GHSA-x8qq-m4qc-rpj5",
+    "severity": "Medium",
+    "comment": "Prospero Flow CRM's new order and order-item API looked records up by ID across all companies and never checked that the record belonged to the caller's company, although the neighbouring list and delete handlers did. Any authenticated API user could read another company's order and its items, and users with order permissions could change another company's order or read, change or delete its items. A Claude-assisted change added the order read and update handlers this way, and a later change added the item handlers with the same lookup. The fix, three days later, scopes all five lookups to the caller's company. The vulnerable code was never in a tagged release: the release before it has no API and the next one already contains the fix, so the advisory's version range overstates what shipped.\n\napp/Http/Controllers/Api/Order/OrderReadController.php: Adds the order read endpoint, which loads the order named by the URL with a global lookup and never compares its company with the caller's company.\napp/Http/Controllers/Api/Order/OrderUpdateController.php: Adds the order update endpoint with the same global lookup, so a user allowed to update orders can change another company's order."
+   }
+  ]
+ },
+ {
+  "repo": "homeassistant-ai/ha-mcp",
+  "commit": "39806871c9720bf8afdcf3e061095c0dd63dea7f",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-pf93-j98v-25pv",
+    "severity": "Medium",
+    "comment": "The consent page was assembled from f-strings and none of the interpolated values were escaped, so the registered application name appeared as markup and the client id, redirect URI and state sat inside hidden field value attributes, where a double quote ends the attribute and lets an attacker add further markup. The error views printed the OAuth error code and description the same way. Client registration is open by design, so an attacker registers an application whose fields carry the payload and sends the operator the authorization link; script running on that page reads the Home Assistant long-lived access token the operator types in and sends it to the attacker. The remedy escapes every interpolated value and stops displaying the application name.\n\nsrc/ha_mcp/auth/consent_form.py: The new page prints the application name as markup and puts the client id, redirect URI and state into hidden field values with no escaping, so each of those strings can close its context and inject."
+   }
+  ]
+ },
+ {
+  "repo": "nodemailer/nodemailer",
+  "commit": "902b63e935435c30f4025901c0902dce64cd8880",
+  "language": "javascript",
+  "bugs": [
+   {
+    "advisory": "GHSA-prgh-xp8r-p3m5",
+    "severity": "High",
+    "comment": "Nodemailer's address parser appends each address part to one growing string. A Claude-co-authored change in 9.1.0 reads that string's last character before every append, which V8 can turn into a copy of the whole string, so comment-separated addresses parse in quadratic time. Mailparser feeds inbound headers here. Release 10.0.5 caches the last character.\n\nlib/addressparser/index.js: The AI-assisted change adds a join check that reads the last character of the growing address string before each append.\ntest/addressparser/addressparser-test.js: Its tests check that comments no longer join a domain to the text after them, not long comment-joined input.\ntest/mime-node/mime-node-test.js: Envelope tests check that recipients keep the domain before a comment."
+   }
+  ]
+ },
+ {
+  "repo": "fatbobman/mail-mcp-bridge",
+  "commit": "26be5ccbf17501852e98f7699d77ec4f63128ece",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-2gfj-fr43-4735",
+    "severity": "Medium",
+    "comment": "message_id.strip('<>') is joined as a directory then shutil.rmtree; parent had no attachment module.\n\ncleanup_attachments.py: The cleanup script maps a caller-supplied Message-ID straight onto a filesystem directory name after only stripping angle brackets, so a crafted ID can climb outside the attachment base and rmtree an arbitrary directory.\nextract_attachments.py: The extraction script composes the message directory the same way from the same untrusted Message-ID, embedding it verbatim into the output path used to store extracted attachments."
+   }
+  ]
+ },
+ {
+  "repo": "enderfga/claw-orchestrator",
+  "commit": "f82c783607ae0129386cc072160dfcfb151a31fe",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-q6qc-xp4q-rjq5",
+    "severity": "Medium",
+    "comment": "A Claude-coauthored commit added src/embedded-server.ts, an embedded control server that listened on 127.0.0.1 and answered every non-health command route without authentication while setting a wildcard CORS origin, so any web page in a browser could drive the control surface through cross-origin requests. The fix auto-generates a 32-byte bearer token into a mode-0600 file and requires it on all non-health requests.\n\nsrc/embedded-server.ts: A new embedded HTTP server listens on localhost and answers every non-health command route without authentication, and it sets a wildcard CORS origin so any website in a browser can drive the control surface through cross-origin requests."
+   }
+  ]
+ },
+ {
+  "repo": "decolua/9router",
+  "commit": "706e6513c94803ac46a8c1c21ca8ac6775912e3a",
+  "language": "javascript",
+  "bugs": [
+   {
+    "advisory": "GHSA-6mwv-4mrm-5p3m",
+    "severity": "Medium",
+    "comment": "CNA CVE-2026-56678 (GitHub_M) source.advisory is GitHub-reviewed GHSA-6mwv-4mrm-5p3m, omitted from the row public_ids. Advisory names POST /api/oauth/kiro/api-key interpolating user-controlled region into https://codewhisperer.${region}.amazonaws.com and forwarding the submitted API key as Authorization. Parent 3de6ce15 has no api-key route; list-profiles host is hardcoded codewhisperer.us-east-1.amazonaws.com. Member 706e6513 (Claude Opus 4.8 and Cursor trailers) adds the route, validateApiKey, and listAvailableProfiles with unvalidated region. Fix 126aa244 (GHSA-6mwv in subject) adds assertValidAwsRegion before interpolation and stops reflecting upstream bodies. Published GitHub releases v0.5.2 (tag commit 5da508af, GHSA-named) and v0.5.4 contain origin without the fix; v0.5.6 contains 126aa244.\n\nsrc/lib/oauth/services/kiro.js: Adds profile listing and API key validation that send the supplied bearer credential to a hostname assembled from the caller-provided region input, which reaches the service without validation.\nsrc/app/(dashboard)/dashboard/usage/components/ProviderLimits/index.js: Labels Kiro credentials in the usage dashboard by stored authentication method and region, surfacing badge and profile details for connections created through the new headless key flow.\nsrc/app/api/oauth/kiro/api-key/route.js: Adds the API key import endpoint, accepting a region from the request body and validating the key against the profile listing service before persisting the bearer credential and that unvalidated region server-side."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "9f40ec891132372673b82cdda039db51a57e20c1",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-chfm-xgc4-47rj",
+    "severity": "Low",
+    "comment": "MS Teams channel thread replies fetch the parent and replies through Graph and prepend them to `BodyForAgent` as thread history. The sender allowlist checks only the triggering message, so a non-allowlisted tenant member's text reaches the prompt when an allowlisted user triggers the bot.\n\nextensions/msteams/src/monitor-handler/message-handler.ts: On a channel-thread reply, the handler fetches the thread parent and replies through Graph and prepends formatThreadContext output to BodyForAgent, with no sender allowlist check on those fetched messages.\nextensions/msteams/src/graph-thread.ts: New helpers fetchChannelMessage and fetchThreadReplies pull the thread parent and up to 50 replies for any author, returning their text for formatting without any allowlist filtering inside."
+   }
+  ]
+ },
+ {
+  "repo": "tailot/taylored",
+  "commit": "57b7634391959dbbdb39b387ac4dc68157cd58a1",
+  "language": "javascript",
+  "bugs": [
+   {
+    "advisory": "GHSA-vh5j-5fhq-9xwg",
+    "severity": "Low",
+    "comment": "The /get-patch handler in templates/backend-in-a-box/index.js checked and consumed the purchase token in two separate statements, a SELECT that inspected token_used_at and a later UPDATE that set it, so two simultaneous requests could both pass the check before either write landed. The fix combines both steps into one conditional UPDATE that requires token_used_at to still be null and rejects the request when this.changes is zero.\n\ntemplates/backend-in-a-box/index.js: Requires the PayPal webhook identifier, captures the raw webhook body for signature verification, and adds a token_used_at one-time-use column to purchases, while the download endpoint still validates and consumes tokens in separate queries.\nlib/handlers/buy-handler.ts: Replaces the terse download failure exit with a successful-payment report that prints seller contact details and a ready-to-send mail containing the purchase token and patch id, shipped with the change that introduced the replayable token check.\nlib/taysell-utils.ts: Raises the patch file key derivation iteration count from 100000 to 310000, a hardening adjustment shipped in the same change that introduced the race-prone one-time token consumption."
+   }
+  ]
+ },
+ {
+  "repo": "misp/misp",
+  "commit": "47bf71cc78d13c06e1eaa4d9842e6f94ddce4bea",
+  "language": "javascript",
+  "bugs": [
+   {
+    "advisory": "GHSA-cjp7-pm9q-xhqg",
+    "severity": "Medium",
+    "comment": "The galaxy query in __setBuilderConfig() filtered on the enabled flag alone, leaving nothing to tie the returned types to the requesting user or organisation. The later fix delegates visibility to $this->Galaxy->buildConditions($this->Auth->user()).\n\napp/webroot/js/event-templates/builder.js: Adds the multipicker summary refresh that writes tag and galaxy field values into `innerHTML` without escaping.\napp/Controller/EventTemplatesController.php: Queries every enabled taxonomy and galaxy type using only the enabled flag as visibility, handing the template builder galaxy entries that belong to other organizations.\napp/View/Elements/eventTemplates/builder/shell.ctp: Ships the shared searchable multipicker modal that streams controller-provided taxonomy and galaxy lists straight into builder state, displaying every entry the picker source query returned without additional distribution checks."
+   }
+  ]
+ },
+ {
+  "repo": "nesquena/hermes-webui",
+  "commit": "d2b27f6f1edb83634730f93dc8f19721d877bd07",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-vvfr-g83f-8qcv",
+    "severity": "Medium",
+    "comment": "`_reload_dotenv` loads each profile's .env into `os.environ` additively and never removes the previous profile's keys. It runs whenever `switch_profile` is called, through the profile switch endpoint or deletion of the active profile.\n\napi/profiles.py: The new _reload_dotenv loads a profile's .env by assigning each variable directly into os.environ and keeps no record of which keys it added, so earlier profile secrets are never removed."
+   },
+   {
+    "advisory": "GHSA-8j74-6fjm-pjr7",
+    "severity": "Medium",
+    "comment": "The import handler persisted a session without stamping the profile it was created under, so the row kept the None default. Because _profiles_match() maps a null profile to the default profile, a default-profile request passed the ownership comparison that gates session export and file access.\n\napi/streaming.py: Follows the active profile when streaming an agent run by setting Hermes home in thread-local and process state, then restoring the previous value afterward.\napi/profiles.py: Introduces process-level active profile state and derives a profile-specific Hermes home directory, separating running tools from the profile ownership later needed on imported sessions.\nstatic/panels.js: Adds a profile management panel and dropdown that show and switch named profiles, exposing state that services must ultimately transfer into persisted session ownership."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "20523b918adff4feae378ac9965e204c56b6e3d8",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-vvgp-4c28-m3jm",
+    "severity": "Medium",
+    "comment": "An attacker who reaches the gateway through the trusted proxy can send a connect frame declaring `client.id=control-ui` and `role=node`, and the handler accepts it without a role check, skipping device identity and pairing.\n\nsrc/gateway/server/ws-connection/message-handler.ts: Derives `trustedProxyAuthOk` from `isControlUi`, `resolvedAuth.mode === \"trusted-proxy\"`, and `authMethod`, then passes it to `evaluateMissingDeviceIdentity` so that client skips pairing.\nsrc/gateway/server/ws-connection/connect-policy.ts: Adds a `trustedProxyAuthOk` parameter to `shouldSkipControlUiPairing` that returns `true` before the `policy.allowBypass` check, letting a trusted-proxy client skip pairing regardless of role.\nsrc/gateway/server/ws-connection/connect-policy.test.ts: Threads a `trustedProxyAuthOk` flag set to false through the connect-policy fixtures, covering the node and control-UI cases for the new pairing-bypass path."
+   },
+   {
+    "advisory": "GHSA-qjpc-qf9m-xwmr",
+    "severity": "High",
+    "comment": "Trusted-proxy Control UI connections were allowed to skip device pairing, so the gateway honored the operator scopes a client declared on its WebSocket connect request before any device identity or pairing baseline was bound to the connection. The connection policy returned a pairing bypass whenever trusted-proxy authentication succeeded, the missing-device-identity check answered allow for the same condition, and the client's declared scopes survived, which let an unpaired or restricted user exercise admin-gated gateway calls for the life of the connection. The repair drops the proxy pairing bypass, requires pairing before proxy-scoped access, clears self-declared scopes when no device identity exists, and stops issuing device tokens on that path.\n\nsrc/gateway/server/ws-connection/connect-policy.ts: Successful trusted-proxy authentication made the pairing decision return skip and let a connection without device identity pass, so the operator scopes a client declared were trusted before pairing bound them.\nsrc/gateway/server/ws-connection/message-handler.ts: The handler derived the trusted-proxy predicate from authentication success alone and fed it into both the pairing decision and the missing-device-identity check."
+   }
+  ]
+ },
+ {
+  "repo": "clerk/javascript",
+  "commit": "7772f45ee601787373cf3c9a24eddf3f76c26bee",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-gjxx-92w9-8v8f",
+    "severity": "High",
+    "comment": "packages/backend/src/proxy.ts derived the upstream URL with new URL(targetPath, fapiBaseUrl), and the URL parser treats a leading pair of slashes as an authority, so the request path replaced the host instead of staying under the Frontend API base. The fix concatenates the trusted base URL with the path and confirms that the parsed host still matches the Frontend API host before sending the request that carries the Clerk secret key.\n\npackages/nextjs/src/server/proxy.ts: Adds the Next.js App Router proxy that forwards to Clerk's Frontend API using the `PUBLISHABLE_KEY` and `SECRET_KEY` constants, with the target host derived from the request path.\npackages/nextjs/src/server/clerkMiddleware.ts: Adds proxy handling to `clerkMiddleware` via `clerkFrontendApiProxy` and `matchProxyPath`, forwarding requests that carry the Clerk `secretKey` toward a path-derived destination.\npackages/express/src/types.ts: Adds the `FrontendApiProxyOptions` interface, whose `enabled` flag accepts a `ShouldProxyFn` and whose `proxyPath` prefix decides which requests are proxied with the Clerk secret key."
+   }
+  ]
+ },
+ {
+  "repo": "qbee-io/transport",
+  "commit": "377a2c2ec328b888295fe88828822dd40fc74ceb",
+  "language": "go",
+  "bugs": [
+   {
+    "advisory": "GHSA-f9m7-vc86-p6jj",
+    "severity": "Medium",
+    "comment": "Claude-coauthored extraction code opened regular tar entries with truncation after only lexical path checks. An earlier symlink entry could redirect that open outside the extraction directory; the fix rejects existing link targets and creates new files exclusively.\n\nfile_transfer.go: The AI-assisted change adds archive extraction that recreates symlinks from the archive after a lexical check of each link target."
+   }
+  ]
+ },
+ {
+  "repo": "deepmyst/mysti",
+  "commit": "94e14d9d30e2b9bf0b9d67ae6d459dbf263b9d99",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-4pqr-v6c3-x77j",
+    "severity": "Low",
+    "comment": "ChannelBridge.ts decided whether a conversation was tracked with _isTrackedConversation(sender, channelType), relying on the caller-controlled channel type instead of the channel the message arrived on, so a message could satisfy another channel's tracking rule and be treated as authorized. The fix passes the resolved channelId into the check and adds _resolveChannelType.\n\nsrc/managers/ChannelBridge.ts: Introduces ChannelBridge, a channel-scoped conversation bridge that routes agent messages across channels via marker regexes and tracks conversations per channel."
+   }
+  ]
+ },
+ {
+  "repo": "modelcontextprotocol/registry",
+  "commit": "ec98741ecbc9b6f8e9ab7ecb827e41519ef6a2b4",
+  "language": "go",
+  "bugs": [
+   {
+    "advisory": "GHSA-v8vw-gw5j-w7m6",
+    "severity": "Medium",
+    "comment": "`TrailingSlashMiddleware` trims the trailing slash from the request path and redirects to the rebuilt URL, so a path beginning with exactly two slashes (the second possibly encoded) yields a protocol-relative redirect to an attacker-chosen host. No login is needed to trigger it.\n\ninternal/api/server.go: Adds TrailingSlashMiddleware, which trims a trailing slash from every non-root path and redirects to the resulting URL. A path beginning with two slash characters becomes an off-host redirect because http.Redirect keeps the protocol-relative target."
+   }
+  ]
+ },
+ {
+  "repo": "joecastrom/mcp-chat-studio",
+  "commit": "28feb383cc4c5c35b39ff171ca954fef0cc8c5b6",
+  "language": "javascript",
+  "bugs": [
+   {
+    "advisory": "GHSA-jcpj-r94h-977w",
+    "severity": "Medium",
+    "comment": "SSRF (CWE-918): GET /api/llm/models accepts attacker-controlled req.query.base_url (Ollama branch) and builds targetUrl = `${baseUrl}/api/tags`, then server-side fetch(targetUrl) with no validation of the host, allowing requests to internal/private/cloud-metadata addresses. Reachable remotely, no auth required; affects all versions up to 1.5.0 (package.json version 1.5.0 before and after fix; advisory published 2026-04-27, exploit public).\n\nserver/services/LLMClient.js: Adds `applyConfig()` and stores `this.config.api_key`, `this.authToken`, and `this.authTokenExpiresAt`, so request-time configuration such as the LLM endpoint URL is taken from caller input without validation.\nserver/routes/llm.js: Adds the `/api/llm` route and its provider allowlist parsing that reads the caller-supplied config, the path the unvalidated `base_url` reached.\npublic/workflow.js: Adds the workflow UI code that fetches `/api/mcp/tools` and renders tool schemas from the server response."
+   }
+  ]
+ },
+ {
+  "repo": "m1heng/clawdbot-feishu",
+  "commit": "a604df8c83d179a6e9fc07987ebef610faaf4991",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-vj3g-5px3-gr46",
+    "severity": "Medium",
+    "comment": "An import commit with an AI trailer is not origin when the byte-identical temp-path templates first appear in an upstream atomic.\n\nsrc/media.ts: When the Feishu SDK exposes a file-write helper, the media downloader composes a temp filename from the current time and the image key, both taken without scrubbing. A crafted image key can steer the temporary file to an unexpected location or name during the download."
+   }
+  ]
+ },
+ {
+  "repo": "yosefhayim/ebay-mcp",
+  "commit": "4c9c826c6fc8b64a20e948cb46fefdda42d5244d",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-97rm-xj73-33jh",
+    "severity": "High",
+    "comment": "The `updateEnvFile` writer stores token values raw, so a newline or quote is not neutralized. The `ebay_set_user_tokens` and `ebay_set_user_tokens_with_expiry` tools pass caller-chosen arguments into it, so a crafted token writes extra key-value lines.\n\nsrc/auth/oauth.ts: updateEnvFile replaces or appends KEY=value lines by regex and writes them without escaping newlines or quotes; setUserTokens passes caller-chosen token values through it, so a newline can inject extra keys."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "03586e3d0057b5975090d50dadcc5bc95b51f977",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-mf5g-6r6f-ghhm",
+    "severity": "Medium",
+    "comment": "The Synology Chat webhook handler returned invalid-token rejections without any throttling, so a caller could guess weak webhook secrets as fast as the endpoint answered. The fix adds a dedicated invalid-token limiter that tracks failures per key for up to 5,000 keys, locks a caller after a dozen failures per minute, and leaves the per-account budget for valid traffic.\n\nextensions/synology-chat/src/webhook-handler.ts: The webhook handler keeps one shared RateLimiter per account and caps the body, but token checks happen inside the per-account limiter path. Repeated invalid-token attempts from many user_ids all share the same sliding budget, so a flood of bad tokens can exhaust the account-level allowance used to distinguish legitimate traffic."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "cc048a295e7e70684ca24654257e0ecf38e49153",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-gw85-xp4q-5gp9",
+    "severity": "Medium",
+    "comment": "The Synology Chat plugin's `checkUserAllowed` helper returned true for an empty allowlist, and the webhook handler rejected a sender only when that helper returned false, so an empty allowlist let every token-bearing sender through to agent dispatch.\n\nextensions/synology-chat/src/security.ts: checkUserAllowed returns true when allowedUserIds is empty, so the allowlist user check passes for every sender when no IDs are configured."
+   }
+  ]
+ },
+ {
+  "repo": "middleapi/orpc",
+  "commit": "3e17621325a7b729ed486c3464a5a4a334f2ee8a",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-7f6v-3gx7-27q8",
+    "severity": "High",
+    "comment": "Copilot member inserts unescaped stringifyJSON(swaggerConfig) into a script-tag SwaggerUIBundle call; parent Scalar path used HTML-attribute escaping.\n\npackages/openapi/src/plugins/openapi-reference.ts: Extends the OpenAPI reference plugin to support a Swagger UI mode (uiType) and configurable docsScriptUrl, injecting user/API-spec-derived values into the docs page."
+   }
+  ]
+ },
+ {
+  "repo": "mlflow/mlflow",
+  "commit": "f98cbd3f4a39b64520db899760da723af7227359",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-wfp4-8wh2-c48v",
+    "severity": "Low",
+    "comment": "Experiment-scoped label-schema REST routes were registered without the matching before-request validators, so under basic auth `_find_validator` returns None and `_before_request` fails open. An authenticated non-admin can call these endpoints on experiments where they hold no rights.\n\nmlflow/server/handlers.py: Adds the new label-schema CRUD handler functions (create, get, get-by-name, list, update, delete, upsert) that call the tracking store directly; no experiment permission check is performed inside them, and nothing registers them with the basic-auth request validators."
+   }
+  ]
+ },
+ {
+  "repo": "djust-org/djust",
+  "commit": "51e2ede8826febe864d6c519375a9700eede0936",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-r57g-mc79-8hj2",
+    "severity": "Low",
+    "comment": "djust's find_handlers_for_template tool accepted absolute paths and opened them without checking they stayed in the project, so a same-user MCP client could learn which files exist and read some dj- attribute values. Affected PyPI 0.9.0 to 1.0.9, 1.1.0 to 1.1.6 and 1.2.0 to 1.2.3; fixed in 1.0.10, 1.1.7, 1.2.4 and 1.3.0rc8.\n\npython/djust/mcp/server.py: Claude Code's new find_handlers_for_template accepts an absolute template_path and opens it directly when it is a file, with no check that the path remains inside the project. A same-user client can use it to test file existence and extract dj-* handler values."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "b0c67ea0b5ae60a8f53b883ecfbc18da3ebbb517",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-3wqp-prf6-2m72",
+    "severity": "Low",
+    "comment": "`maybeCreateDynamicAgent` in the Feishu plugin writes a new agent, a sender binding and its directories into the operator config without consulting the `resolveChannelConfigWrites` policy. An unbound Feishu sender reaches it via direct messages and, from April 2026, the comment-event route.\n\nextensions/feishu/src/dynamic-agent.ts: maybeCreateDynamicAgent adds an agent entry, a sender binding and workspace directories, then persists them through the config writer without checking the channel's configWrites policy.\nextensions/feishu/src/bot.ts: The Feishu message handler imports and invokes maybeCreateDynamicAgent, making unbound DM senders a route into dynamic agent creation that writes the operator config."
+   }
+  ]
+ },
+ {
+  "repo": "misp/cti-transmute",
+  "commit": "4fa058f3ea7275eb340ea751ab9908a071673f94",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-rv36-q8cj-wgr9",
+    "severity": "Medium",
+    "comment": "The reaction handler was added in the same change that introduced comments and their visibility rules. It reads a comment id and an emoji from the request body, checks only that the id is present and that the emoji is in the allowed list, and then calls the reaction service, which performs no authorization of its own. The visibility helper written in the same change was wired into the comment reading path only, so any signed-in user could add or remove a reaction on a comment attached to a private conversion, or on another user's private comment, simply by knowing the comment id.\n\nwebsite/web/convert/convert.py: the new reaction handler checks only that the comment id is present and the emoji is allowed, then toggles the reaction for the signed-in user."
+   },
+   {
+    "advisory": "GHSA-75j5-9v4m-c666",
+    "severity": "Medium",
+    "comment": "The follow, delete-notification, mark-as-read and mark-all-read handlers were registered as GET routes on the account blueprint. They act on the session of the signed-in user, and none of them checks a request token or the origin of the request, which is what makes the state change reachable from elsewhere. A crafted link, an embedded image or any other cross-site request that the browser of a signed-in user follows performs the action on that user's account, so an attacker can follow or unfollow accounts and remove or clear notifications without the user doing anything.\n\nwebsite/web/account/account.py: the follow handler is a GET route that changes follow state for the signed-in user as soon as the request arrives."
+   },
+   {
+    "advisory": "GHSA-w385-33fw-3fww",
+    "severity": "Medium",
+    "comment": "The handler that lists the accounts a user follows builds each entry as an inline dictionary and puts the followed account's email address in it. The route is available to every signed-in user and is not limited to administrators, so any account can read the addresses of the accounts it follows, including users who never published one. The general user serializer already in the project was not used here and keeps its own copy of the field behind administrator-only endpoints, so this list is the exposed path. The fix removes the email key from the list entries and leaves the account id, the name and the follow date.\n\nwebsite/web/account/account.py: every entry of the following list carries the followed account's email address alongside its id and name."
+   }
+  ]
+ },
+ {
+  "repo": "dep0we/atomic-agents-stack",
+  "commit": "6bcaf1c15bb9ae698fe2c24ab3fc2829ae6744a1",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-xhcr-cqfr-m3hv",
+    "severity": "High",
+    "comment": "atomic-agents-stack accepted remote MCP catalogs over cleartext HTTP and passed catalog commands to its process launcher. The repair rejects remote cleartext transport by default and adds a command allowlist.\n\natomic_agents/mcp_registry/http.py: The catalog factory accepts both HTTP and HTTPS without restricting HTTP to loopback."
+   }
+  ]
+ },
+ {
+  "repo": "asymmetric-effort/nogginlessdom",
+  "commit": "ed0124d37f548be12f2ff91b48ce7e33380d0ab4",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-322x-v876-g883",
+    "severity": "High",
+    "comment": "`matchFileSnapshot` passes a caller-supplied path to directory creation, reads and writes without checking containment. An attacker who influences that path can create or overwrite files outside the project or read an outside file into a mismatch error.\n\nsrc/assertions/snapshots.ts: Adds the serializer registry and recursive pretty-printer that ship in the same release as the file matcher whose path parameter later performs uncapped writes and directory creation.\nsrc/assertions/snapshot-environment.ts: Adds the `SnapshotEnvironment` interface, whose `prepareDirectory(dirPath)` and snapshot write methods accept any path, so callers can write and create directories anywhere.\nsrc/assertions/snapshot-client.ts: Adds `SnapshotClient` and its update-mode writes, which act on the caller-supplied `filePath` directly and can create files or directories outside the project root."
+   }
+  ]
+ },
+ {
+  "repo": "paperclipai/paperclip",
+  "commit": "abadd469bc85e9fa5137ff5ffce433f1c2db2c0b",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-p7mm-r948-4q3q",
+    "severity": "Medium",
+    "comment": "The approval endpoints `approve`, `reject` and `request-revision` store the client-supplied `decidedByUserId` as the deciding user without binding it to the authenticated actor. Any authenticated board user who knows an approval id can reach them and attribute a decision to any chosen user.\n\nserver/src/routes/approvals.ts: The approve and reject routes pass the client's decidedByUserId from the request body into the approval service, defaulting to board, so the recorded decider is not tied to the authenticated user.\nserver/src/services/approvals.ts: approvalService.approve writes the supplied decidedByUserId into the approval's decidedByUserId field and then uses that approval to create a hired agent, preserving the unverified value."
+   },
+   {
+    "advisory": "GHSA-x8hx-rhr2-9rf7",
+    "severity": "Critical",
+    "comment": "A page served from an attacker-controlled DNS name can retain its browser origin while DNS rebinding moves the connection to a victim's loopback Paperclip server. Paperclip's missing Host-header gate in default private local_trusted mode allowed that request to receive the implicit instance-admin board actor, create/configure a process-adapter agent with attacker-controlled command and arguments, and invoke its heartbeat/wakeup path, which passed the stored configuration to child_process.spawn as the Paperclip OS user.\n\nserver/src/middleware/auth.ts: Adds implicit board-actor middleware that sets req.actor to a fixed board identity and only promotes a caller to a real API-key actor when the bearer token hashes to a live non-revoked key, otherwise falling through as board.\nserver/src/services/heartbeat.ts: Adds a heartbeat service able to spawn and manage child processes for monitored agents, a critical building block of the RCE/authorization chain.\nserver/src/app.ts: Mounts company and expanded agent routes behind the implicit board-actor middleware, extending authenticated surface without Host validation."
+   }
+  ]
+ },
+ {
+  "repo": "ondata/ckan-mcp-server",
+  "commit": "2fe1e6956238e0c87998868df1ab2da3b5fbe318",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-vqff-r82h-9crc",
+    "severity": "Low",
+    "comment": "The CKAN MCP server's table view rendered posted messages without checking their origin and later posted replies to any origin. Output was HTML-escaped, so the effect is display spoofing, not script execution. Published packages served the view only in 0.4.40 to 0.4.48; 0.4.49 stopped registering it, narrower than the advisory's range.\n\nsrc/resources/datastore-table-ui.ts: The DataStore table view's message listener accepts any window message carrying fields or records and renders it as table data, with no check of the sender's origin, so another frame can spoof what the user sees."
+   }
+  ]
+ },
+ {
+  "repo": "sgbett/bsv-ruby-sdk",
+  "commit": "a1f2e62cb3dc48014c1770ec44d61811ae4b7105",
+  "language": "ruby",
+  "bugs": [
+   {
+    "advisory": "GHSA-9hfr-gw99-8rhx",
+    "severity": "High",
+    "comment": "The broadcaster added to lib/bsv/network/arc.rb classified only REJECTED and DOUBLE_SPEND_ATTEMPTED as failures, so ARC responses whose txStatus was INVALID, MALFORMED or MINED_IN_STALE_BLOCK, or whose extraInfo contained ORPHAN, were handed back to callers as successful broadcasts. The fix broadens that predicate and switches the request to the JSON envelope the endpoint expects.\n\nlib/bsv/network/arc.rb: The ARC broadcaster sends the raw transaction binary and treats only a narrow rejected status list as failure. Statuses the API can return outside that list are silently treated as success, and client-facing header values are built from the raw txid without normalization."
+   }
+  ]
+ },
+ {
+  "repo": "openclaw/openclaw",
+  "commit": "483fba41b9f9fb57964f31b90a2ddacb185d54d7",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-mqpw-46fh-299h",
+    "severity": "High",
+    "comment": "handleApproveCommand in src/auto-reply/reply/commands-approve.ts resolves exec approvals through an internal privileged client and verifies only isAuthorizedSender, so the caller's gateway scope is never compared with the operator.approvals or operator.admin requirement that exec.approval.resolve enforces on the direct RPC path.\n\nsrc/gateway/server-methods/exec-approval.ts: Adds exec-approval handlers that can forward approval requests to a forwarder (Discord DM) without checking which client/module the approval request originated from.\nsrc/discord/monitor/exec-approvals.ts: Adds the Discord exec-approval forwarder that sends approval requests to the configured channel, plus the /approve chat command that acts on forwarded require-approval messages.\nsrc/auto-reply/reply/commands-approve.ts: Implements the /approve command parsing and execution path, letting a forwarded approval be resolved via an allow-once/allow-always/deny decision."
+   }
+  ]
+ },
+ {
+  "repo": "homeassistant-ai/ha-mcp",
+  "commit": "3f71508dad90fec6235b65b4d0bf234afd322352",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-g39v-cvjh-8fpf",
+    "severity": "Medium",
+    "comment": "The `ha_mcp_tools` component's `edit_yaml_config` service writes pre-edit YAML backups into a `yaml_backups` folder inside the `www` directory, which Home Assistant serves without enforcing authentication. Anyone who can reach the Home Assistant HTTP port can download them.\n\ncustom_components/ha_mcp_tools/__init__.py: The edit_yaml_config service defaults its backup option to true, so each YAML edit writes a copy of the pre-edit file. Those copies are placed in the web-served www directory and later exposed without authentication."
+   }
+  ]
+ },
+ {
+  "repo": "paperclipai/paperclip",
+  "commit": "cc2c724ad2bdc288976e9085f08679f17006d987",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-68qg-g8mg-6pr7",
+    "severity": "Critical",
+    "comment": "Company import accepts `new_company` after only `assertBoard`, so a session user can create a company they own; an inline bundle defines agents, and waking a process agent runs OS commands as the server user.\n\nserver/src/routes/companies.ts: Registers export, import preview, and import endpoints guarded only by board or company-level access, omitting the instance-admin check the sibling company-creation route enforces, so a plain registered board actor can drive company imports.\nserver/src/services/company-portability.ts: Adds the portability service that resolves inline manifests or remote bundles, including arbitrary URLs, and materializes company records and agent definitions through the new import routes without an administrator gate.\npackages/shared/src/validators/company-portability.ts: Defines portability schemas accepting inline manifests plus remote and repository URLs as import sources, so an authorized caller can point an import at any externally controlled content."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "fafdfeed1b279cfe61e86cd8adc132b206eef8d4",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-8h88-gxp3-j7pg",
+    "severity": "Medium",
+    "comment": "`PublicKeyBundle.from_dict()` decodes an untrusted bundle without `verify_signature()`, and `to_identity()` turns it into an Identity whose fingerprint, name and email are not bound to its keys. Anyone who can supply the bundle dict, such as a keyserver operator, can spoof a trusted identity.\n\nopenssl_encrypt/modules/key_bundle.py: The constructor decodes attacker-supplied public keys and the self-signature, then returns the bundle without checking that signature. A comment leaves verification to every caller, so the trust boundary fails open.\nopenssl_encrypt/modules/key_bundle.py: to_identity() accepts that unverified bundle and copies its public keys into a usable recipient Identity. Encryption can therefore target a key chosen by the attacker before authenticity is established."
+   },
+   {
+    "advisory": "GHSA-v4vm-4xf2-fhqj",
+    "severity": "Critical",
+    "comment": "The settings class added by this change reads DATABASE_URL from the environment but falls back to postgresql://keyserver:keyserver@localhost/keyserver. The keyserver builds its database engine from that value at import time, so a deployment that starts without the environment variable connects to PostgreSQL as keyserver with the password keyserver, a pair written in the repository for anyone to read. That connection is the keyserver's own database account, and nothing in the startup path requires the operator to replace the pair.\n\nserver/key-server/app/config.py: the new settings class declares the database URL with a default of the fixed keyserver PostgreSQL user name and password."
+   },
+   {
+    "advisory": "GHSA-4g2c-wpgj-49w8",
+    "severity": "Critical",
+    "comment": "The Bearer dependency accepted any non-empty token, enabling unauthenticated upload of an otherwise-valid self-signed attacker-controlled bundle. Search was intentionally public, and revocation still required a valid ownership signature.\n\nserver/key-server/app/api/v1/keys.py: verify_api_token only strips the 'Bearer ' prefix, checks the token is non-empty, and trusts any leftover value as valid. No signature, expiry, or issuer is checked, so anyone who knows a valid-looking token or the code path can authenticate as the keyserver client."
+   }
+  ]
+ },
+ {
+  "repo": "jahlives/openssl_encrypt",
+  "commit": "35499f201ae2dc531d1194f6810c953d8b9af78b",
+  "language": "python",
+  "bugs": [
+   {
+    "advisory": "GHSA-8jpj-w975-rwv5",
+    "severity": "High",
+    "comment": "The sandbox treated a directory derived from the plugin identifier as trusted. Resolving traversal segments before the prefix check could relocate that trusted root into sensitive user directories and make forbidden paths appear allowed.\n\nopenssl_encrypt/modules/plugin_system/plugin_sandbox.py: Stores the executing plugin's security context on the sandbox and threads it through restricted_open and path validation, letting the raw plugin identifier influence expanded home and package directory rights.\nopenssl_encrypt/modules/plugin_system/plugin_manager.py: Removes open( from the static dangerous-pattern list and removes the built-in plugin exemption for remaining checks, shifting per-plugin file safety onto the sandbox's runtime authorization."
+   }
+  ]
+ },
+ {
+  "repo": "jarrodwatts/claude-hud",
+  "commit": "5869a69c251bdcb8ed1b262d038b067dcf26fb39",
+  "language": "typescript",
+  "bugs": [
+   {
+    "advisory": "GHSA-f378-wf84-8j5h",
+    "severity": "Low",
+    "comment": "The statusline inserts the raw session directory and raw origin remote URL into OSC 8 links without stripping control bytes or checking the scheme, so an attacker who controls a directory name or that local remote URL can inject terminal escape sequences.\n\nsrc/render/lines/project.ts: New hyperlink() emits OSC 8 links with the URI pasted in verbatim. renderProjectLine passes the raw session cwd and the branch URL from the origin remote, so embedded ESC or BEL bytes close the link early and the rest becomes live terminal escapes.\nsrc/git.ts: Builds branchUrl from the origin remote, rewriting SSH remotes to https and appending the branch, and accepts any https remote unchanged. Control bytes in the local origin URL therefore flow straight into the OSC 8 link."
+   }
+  ]
+ }
+]

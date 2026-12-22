@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -28,23 +27,24 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from bench.runner.epochs import SETS_ROOT, read_json  # noqa: E402
-from bench.runner.mirrors import built_mirror  # noqa: E402
-from bench.sets.builder import (  # noqa: E402
+from bench.runner.epochs import SETS_ROOT
+from bench.sets.builder import (
+    MIRRORS,
     Item,
+    fetch_commits,
+    git,
     rank,
+    record,
     split,
     write_golden,
     write_json,
 )
-from bench.sets.detectable import Spread, table  # noqa: E402
+from bench.sets.detectable import Spread, table
 
 SEED = "secprbench-v1"
 OUT = SETS_ROOT / "secprbench"
-MIRRORS = REPO_ROOT / "bench/workspace/mirrors"
 REVISION = "b05050d1a67d2f45bf9a6a649432ef8d34d7b8d7"
 SOURCE = f"https://raw.githubusercontent.com/secprbench/secprbench/{REVISION}/"
 CASES = "instances/secprbench.jsonl"
@@ -148,23 +148,11 @@ def _download(name: str) -> bytes:
     return content
 
 
-def _git(
-    mirror: Path, *args: str, text: str = "", env: dict[str, str] | None = None
-) -> str:
-    return subprocess.run(
-        ["git", "-C", str(mirror), *args],
-        input=text.encode("utf-8", "surrogateescape"),
-        env={**os.environ, **(env or {})},
-        capture_output=True,
-        check=True,
-    ).stdout.decode("utf-8", "surrogateescape")
-
-
 def _repair(mirror: Path, change: Change, parent: str) -> str:
     """Commit the repaired version, signed and dated as the introducing commit is."""
     assert change.repaired
     form = "%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%B"
-    *who, message = _git(mirror, "log", "-1", f"--format={form}", change.commit).split(
+    *who, message = git(mirror, "log", "-1", f"--format={form}", change.commit).split(
         "\0"
     )
     names = [
@@ -177,8 +165,8 @@ def _repair(mirror: Path, change: Change, parent: str) -> str:
             "GIT_INDEX_FILE": f"{scratch}/index",
             **dict(zip(names, who, strict=True)),
         }
-        _git(mirror, "read-tree", parent, env=env)
-        _git(
+        git(mirror, "read-tree", parent, env=env)
+        git(
             mirror,
             "apply",
             "--cached",
@@ -186,33 +174,17 @@ def _repair(mirror: Path, change: Change, parent: str) -> str:
             text=change.repaired["full_diff"],
             env=env,
         )
-        tree = _git(mirror, "write-tree", "--missing-ok", env=env).strip()
+        tree = git(mirror, "write-tree", "--missing-ok", env=env).strip()
         commit = ("-c", "commit.gpgsign=false", "commit-tree", tree, "-p", parent)
-        return _git(mirror, *commit, text=message.rstrip("\n") + "\n", env=env).strip()
+        return git(mirror, *commit, text=message.rstrip("\n") + "\n", env=env).strip()
 
 
 def mirror_changes(clone_url: str, own: Sequence[Change], mirrors: Path) -> list[dict]:
-    """Put one repository's changes in its mirror; return each one's head and base.
-
-    The mirror is given each change and its parent and no refs, so a reviewer who lists the
-    history does not meet the other changes or the fix.
-    """
-    mirror = built_mirror(clone_url, mirrors)
-    mirror.mkdir(parents=True, exist_ok=True)
-    _git(mirror, "init", "--bare", "--quiet")
-    for name, value in (
-        ("remote.origin.url", clone_url),
-        ("gc.auto", "0"),
-        ("maintenance.auto", "false"),
-    ):
-        _git(mirror, "config", name, value)
-    commits = sorted({c.commit for c in own})
-    fetch = ("fetch", "--quiet", "--no-tags", "--depth=2", "--filter=blob:none")
-    _git(mirror, *fetch, "origin", *commits)
-    (mirror / "FETCH_HEAD").unlink(missing_ok=True)
+    """Put one repository's changes in its mirror; return each one's head and base."""
+    mirror = fetch_commits(clone_url, {c.commit for c in own}, mirrors)
     pins = []
     for change in own:
-        parent = _git(mirror, "rev-parse", f"{change.commit}^1").strip()
+        parent = git(mirror, "rev-parse", f"{change.commit}^1").strip()
         head = _repair(mirror, change, parent) if change.repaired else change.commit
         pins.append({"head_sha": head, "base_sha": parent})
     return pins
@@ -232,14 +204,6 @@ def _spread(change: Change, results: dict) -> Spread:
         for key in reviewers
     ]
     return {"bugs": len(cases), "found": found}
-
-
-def _record(name: str, value: dict) -> None:
-    """Write a file the repository holds, or refuse one that differs from it."""
-    path = OUT / name
-    if path.is_file() and read_json(path) != value:
-        raise ValueError(f"the set built here is not the one {path} records")
-    write_json(path, value)
 
 
 def _pins(every: Sequence[Change], mirrors: Path) -> Iterator[tuple[Change, dict]]:
@@ -277,9 +241,10 @@ def main() -> None:
         for c, url in urls.items()
     )
     sides = split(items, SEED, by_known_bugs=True)
-    _record("subsets.json", sides)
+    record(OUT, "subsets.json", sides)
     golden_sha256 = write_golden(OUT, golden)
-    _record(
+    record(
+        OUT,
         "epoch.json",
         {"epoch_id": SEED, "upstream_sha": REVISION, "golden_sha256": golden_sha256},
     )

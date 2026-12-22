@@ -14,7 +14,13 @@ from bench.runner.epochs import (
     load_epoch,
     read_json,
 )
-from bench.sets import build_aacr, build_secprbench, builder, detectable
+from bench.sets import (
+    build_aacr,
+    build_secprbench,
+    build_web_security,
+    builder,
+    detectable,
+)
 
 SET = load_epoch("aacr-v1")
 SPLITS = {name: list(urls) for name, urls in SET.subsets.items()}
@@ -23,9 +29,9 @@ SECURITY = "secprbench-v1"
 
 def test_every_set_is_scored_by_the_same_judges_and_scorer():
     default = load_epoch()
-    for epoch_id in epoch_roots():
-        if epoch_id == SECURITY and not (SETS_ROOT / "secprbench/shas.json").is_file():
-            continue
+    for epoch_id, root in epoch_roots().items():
+        if root and not (root / "shas.json").is_file():
+            continue  # a set each machine builds
         epoch = load_epoch(epoch_id)
         assert epoch.epoch_id == epoch_id
         for field in ("scorer_tree", "evaluator_pins", "primary_profile"):
@@ -126,6 +132,47 @@ def test_the_security_split_separates_projects_and_mixes_in_repaired_changes():
         for size in range(1, len(urls) + 1):
             repaired = sum(int(url.split("/")[1]) % 4 == 0 for url in urls[:size])
             assert abs(repaired - size / 4) < 1.5
+
+
+def test_the_web_split_is_the_one_the_builder_makes_and_shares_no_project():
+    root = SETS_ROOT / "web-security"
+    cases = build_web_security.numbered(read_json(root / "cases.json"))
+    items = [
+        builder.Item(url, c["repo"], c["language"], len(c["bugs"]))
+        for url, c in cases.items()
+    ]
+    subsets = read_json(root / "subsets.json")
+    sides = builder.split(items, build_web_security.SEED, by_known_bugs=True)
+    assert sides == subsets
+    assert {name: len(urls) for name, urls in subsets.items()} == {
+        "tuning": 35,
+        "held-out": 75,
+    }
+    tuning, held_out = (
+        {cases[url]["repo"] for url in urls} for urls in subsets.values()
+    )
+    others = {
+        "{owner}/{repo}".format(**pin).lower()
+        for epoch in (load_epoch(), SET)
+        for pin in epoch.shas.values()
+    }
+    assert not tuning & held_out and not (tuning | held_out) & others
+
+
+def test_a_web_change_is_its_own_commit_and_message(git_repo, tmp_path):
+    root, git = git_repo
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("commit", "-q", "--allow-empty", "-m", "Add export", "-m", "Closes #1")
+    head, base = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^1")
+    assert build_web_security.pins(str(root), [head], tmp_path / "mirrors") == [
+        {
+            "head_sha": head,
+            "base_sha": base,
+            "base_ref": "main",
+            "checkout": "built",
+            "description": {"title": "Add export", "body": "Closes #1"},
+        }
+    ]
 
 
 def test_a_run_on_a_set_that_is_not_built_says_how_to_build_it(

@@ -1,18 +1,25 @@
-"""What every borrowed bug set's builder shares: the split and the files it writes."""
+"""What the borrowed bug sets' builders share: the split, the files and the git mirrors."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import combinations
 from pathlib import Path
 
-from bench.runner.epochs import digest
+from bench.runner.epochs import digest, read_json
+from bench.runner.mirrors import built_mirror
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MIRRORS = REPO_ROOT / "bench/workspace/mirrors"
 TUNING_SHARE = 1 / 3
+# Trying every combination of more repositories than this takes minutes.
+MOST_TO_COMBINE = 14
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +48,12 @@ def _tuning_repos(items: list[Item], seed: str) -> set[str]:
         share = len(inside) / total[0], sum(i.bugs for i in inside) / total[1]
         return sum(abs(s - TUNING_SHARE) for s in share)
 
+    if len(repos) > MOST_TO_COMBINE:
+        chosen: list[str] = []
+        for repo in repos:
+            if miss([*chosen, repo]) < miss(chosen):
+                chosen.append(repo)
+        return set(chosen)
     options = [c for n in range(1, len(repos)) for c in combinations(repos, n)]
     return set(min(options, key=miss, default=()))
 
@@ -84,6 +97,46 @@ def write_json(path: Path, value: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(value, indent=1, ensure_ascii=False)
     path.write_text(text + "\n", encoding="utf-8")
+
+
+def record(root: Path, name: str, value: dict) -> None:
+    """Write a file the repository holds, or refuse one that differs from it."""
+    path = root / name
+    if path.is_file() and read_json(path) != value:
+        raise ValueError(f"the set built here is not the one {path} records")
+    write_json(path, value)
+
+
+def git(
+    mirror: Path, *args: str, text: str = "", env: dict[str, str] | None = None
+) -> str:
+    return subprocess.run(
+        ["git", "-C", str(mirror), *args],
+        input=text.encode("utf-8", "surrogateescape"),
+        env={**os.environ, **(env or {})},
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8", "surrogateescape")
+
+
+def fetch_commits(clone_url: str, commits: Iterable[str], mirrors: Path) -> Path:
+    """The repository's mirror, holding each commit and its parent and no refs.
+
+    A reviewer who lists the history then does not meet the other changes or the fix.
+    """
+    mirror: Path = built_mirror(clone_url, mirrors)
+    mirror.mkdir(parents=True, exist_ok=True)
+    git(mirror, "init", "--bare", "--quiet")
+    for name, value in (
+        ("remote.origin.url", clone_url),
+        ("gc.auto", "0"),
+        ("maintenance.auto", "false"),
+    ):
+        git(mirror, "config", name, value)
+    fetch = ("fetch", "--quiet", "--no-tags", "--depth=2", "--filter=blob:none")
+    git(mirror, *fetch, "origin", *sorted(set(commits)))
+    (mirror / "FETCH_HEAD").unlink(missing_ok=True)
+    return mirror
 
 
 def write_golden(root: Path, golden: Mapping[str, list[dict]]) -> str:
