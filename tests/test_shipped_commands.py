@@ -837,6 +837,9 @@ def test_shipped_file_producer(platform, outcome, tmp_path):
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     view = github_pull() if platform == "github" else gitlab_view()
+    if platform == "gitlab":
+        for argv in (["init", "-q"], ["remote", "add", "origin", view["web_url"]]):
+            subprocess.run(["git", *argv], cwd=tmp_path, check=True)
     if platform == "gitlab" and outcome == "incomplete":
         view["changes_count"] = "1000+"
     listing = (

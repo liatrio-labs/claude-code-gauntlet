@@ -28,10 +28,10 @@ def github_pull(state="open", draft=False, **fields):
     }
 
 
-def fake_git_remotes(command):
+def fake_git_remotes(command, url="https://github.com/upstream/project.git"):
     """Answer the two git reads that find which repository a bare number means."""
     if command == ["git", "remote", "-v"]:
-        return "origin\thttps://github.com/upstream/project.git (fetch)\n", "", 0
+        return f"origin\t{url} (fetch)\n", "", 0
     assert command[:3] == ["git", "config", "--get-regexp"], command
     return "", "", 1
 
@@ -75,7 +75,9 @@ def fake_files_forge(
 
     def output(argv, **kwargs):
         if argv[0] == "git":
-            return fake_git_remotes(argv)
+            if platform == "github":
+                return fake_git_remotes(argv)
+            return fake_git_remotes(argv, json.loads(facts[0])["web_url"])
         expected = view if not calls else files
         assert argv == expected
         assert kwargs["timeout"] == (30 if not calls else 180)

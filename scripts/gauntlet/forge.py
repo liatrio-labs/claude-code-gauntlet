@@ -468,6 +468,48 @@ def _submit(
         os.unlink(path)
 
 
+def _git_remotes() -> dict[str, Remote]:
+    listing, _, status = proc.output(["git", "remote", "-v"], errors="replace")
+    remotes: dict[str, Remote] = {}
+    for line in listing.splitlines() if status == 0 else ():
+        name, _, rest = line.partition("\t")
+        remote = parse_remote(rest.removesuffix(" (fetch)"))
+        if rest.endswith(" (fetch)") and remote is not None:
+            remotes[name] = remote
+    return remotes
+
+
+def _bare_host(remote: Remote) -> str:
+    """The host as the CLIs name it, which is without a port."""
+    return re.sub(r":[0-9]+$", "", remote.hostname or "")
+
+
+def _require_known_host(platform: Platform, web_origin: str) -> str:
+    """Refuse a URL whose host this machine has no reason to send a token to.
+
+    Both CLIs send a token from the environment to whatever host they are given, and
+    the URL can come from whoever asked for the review.
+    """
+    host = gh_hostname(web_origin)
+    default, variables = (
+        ("github.com", ("GH_HOST",))
+        if platform == "github"
+        else ("gitlab.com", ("GITLAB_HOST", "GL_HOST"))
+    )
+    known = {default}
+    for variable in variables:
+        value = os.environ.get(variable, "")
+        known.add(urlsplit(value if "//" in value else f"//{value}").hostname or "")
+    if host not in known:
+        known.update(_bare_host(remote) for remote in _git_remotes().values())
+    if host not in known:
+        raise ValueError(
+            f"{host} is not a host of this checkout's git remotes; "
+            f"set {variables[0]} to allow it"
+        )
+    return host
+
+
 _GH_REMOTE_ORDER = {"upstream": 0, "github": 1, "origin": 2}
 
 
@@ -496,29 +538,22 @@ def _gh_repository() -> tuple[str, str | None]:
         parts = os.environ["GH_REPO"].split("/")
         return ("/".join(parts[1:]), parts[0]) if len(parts) == 3 else fallback
     try:
-        listing, _, listed = proc.output(["git", "remote", "-v"], errors="replace")
+        remotes = _git_remotes()
         config, _, _ = proc.output(
             ["git", "config", "--get-regexp", r"^remote\..*\.gh-resolved$"],
             errors="replace",
         )
     except OSError:
         return fallback
-    if listed != 0:
-        return fallback
-    urls: dict[str, str] = {}
-    for line in listing.splitlines():
-        name, _, rest = line.partition("\t")
-        if rest.endswith(" (fetch)"):
-            urls[name] = rest.removesuffix(" (fetch)")
     chosen = {
         key.removeprefix("remote.").removesuffix(".gh-resolved"): value
         for key, _, value in (line.partition(" ") for line in config.splitlines())
     }
     usable: list[tuple[str, str, str | None]] = []
-    for name in sorted(urls, key=lambda name: _GH_REMOTE_ORDER.get(name, 3)):
-        remote = parse_remote(urls[name])
+    for name in sorted(remotes, key=lambda name: _GH_REMOTE_ORDER.get(name, 3)):
+        remote = remotes[name]
         slug = remote_slug(remote)
-        if remote is None or slug is None or "/" in slug.repo:
+        if slug is None or "/" in slug.repo:
             continue
         works, host = _gh_api_host(remote.hostname)
         if works:
@@ -533,9 +568,10 @@ class _ForgeAdapter:
     platform: ClassVar[Platform]
     _tool: ClassVar[str]
     _header_flag: ClassVar[str]
+    host: str | None
 
     def _api_prefix(self) -> list[str]:
-        return [self._tool, "api"]
+        raise NotImplementedError
 
     def poster(self) -> Poster:
         pin = os.environ.get("CODE_GAUNTLET_POSTER")
@@ -595,7 +631,10 @@ class GitHub(_ForgeAdapter):
             repository, host = _gh_repository()
             number = ref
         else:
-            repository, host = f"{ref.owner}/{ref.repo}", gh_hostname(ref.web_origin)
+            repository, host = (
+                f"{ref.owner}/{ref.repo}",
+                _require_known_host("github", ref.web_origin),
+            )
             number = ref.number
         payload = _fetch_object(
             [
@@ -652,21 +691,28 @@ class GitHub(_ForgeAdapter):
         )
 
 
+@dataclass(kw_only=True)
 class GitLab(_ForgeAdapter):
+    host: str | None = None
+    # Only a checkout that does not already point glab at the host needs --hostname:
+    # glab may keep its login under a name with a port, which --hostname refuses.
+    name_host: bool = False
     platform: ClassVar[Platform] = "gitlab"
     _tool: ClassVar[str] = "glab"
     _header_flag: ClassVar[str] = "--header"
+
+    def _api_prefix(self) -> list[str]:
+        named = ["--hostname", self.host] if self.name_host and self.host else []
+        return [self._tool, "api", *named]
 
     def pull(self, ref: int | ParsedPrUrl) -> PullView:
         if isinstance(ref, int):
             command = [self._tool, "mr", "view", str(ref), "--output", "json"]
         else:
+            host = _require_known_host("gitlab", ref.web_origin)
             project = gitlab_project_id(ref.owner, ref.repo)
             command = [
-                self._tool,
-                "api",
-                "--hostname",
-                urlsplit(ref.web_origin).netloc,
+                *make_forge("gitlab", host)._api_prefix(),
                 f"projects/{project}/merge_requests/{ref.number}",
             ]
         payload = _fetch_object(command)
@@ -690,8 +736,7 @@ class GitLab(_ForgeAdapter):
     def file_names(self, target: ReviewTarget) -> tuple[str, str, int]:
         return proc.output(
             [
-                self._tool,
-                "api",
+                *self._api_prefix(),
                 f"projects/{gitlab_project_id(target.owner, target.repo)}/merge_requests/{target.number}/diffs?per_page=100",
                 "--paginate",
                 "--output",
@@ -703,7 +748,18 @@ class GitLab(_ForgeAdapter):
     def diff(self, target: ReviewTarget) -> tuple[str, str, int]:
         # Plain glab mr diff, never --raw or --repo: tests/fixtures/glab_diff/
         # records both output shapes, which parse_diff distinguishes per file.
-        return proc.output([self._tool, "mr", "diff", str(target.number)])
+        # A bare number means whichever remote glab picks, so name the project in full
+        # unless the checkout has only that one.
+        merge_request = str(target.number)
+        if self.host and {
+            (_bare_host(remote), remote.path.strip("/"))
+            for remote in _git_remotes().values()
+        } != {(self.host, f"{target.owner}/{target.repo}")}:
+            merge_request = (
+                f"https://{self.host}/{target.owner}/{target.repo}"
+                f"/-/merge_requests/{target.number}"
+            )
+        return proc.output([self._tool, "mr", "diff", merge_request])
 
     def review_entries(self, target: ReviewTarget) -> JsonFetch:
         # GitLab pages notes at 20 and the summary is posted first, so an
@@ -711,8 +767,7 @@ class GitLab(_ForgeAdapter):
         project = gitlab_project_id(target.owner, target.repo)
         return _review_entries(
             [
-                self._tool,
-                "api",
+                *self._api_prefix(),
                 "--paginate",
                 f"projects/{project}/merge_requests/{target.number}/notes",
             ],
@@ -723,8 +778,7 @@ class GitLab(_ForgeAdapter):
         project = gitlab_project_id(target.owner, target.repo)
         stdout, stderr, status = proc.output(
             [
-                self._tool,
-                "api",
+                *self._api_prefix(),
                 f"projects/{project}/merge_requests/{target.number}/versions",
             ]
         )
@@ -744,4 +798,10 @@ class GitLab(_ForgeAdapter):
 
 
 def make_forge(platform: Platform, host: str | None = None) -> GitHub | GitLab:
-    return GitHub(host=host) if platform == "github" else GitLab()
+    if platform == "github":
+        return GitHub(host=host)
+    return GitLab(
+        host=host,
+        name_host=host is not None
+        and {_bare_host(remote) for remote in _git_remotes().values()} != {host},
+    )
