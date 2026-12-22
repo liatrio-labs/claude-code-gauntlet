@@ -5,6 +5,7 @@ import subprocess
 
 import pytest
 
+from bench.runner.epochs import load_epoch
 from bench.runner.top_comments import main
 
 URL = "https://github.com/o/r/pull/"
@@ -35,10 +36,11 @@ def finding(name, severity, consequence):
 
 @pytest.fixture
 def scored_run(tmp_path):
-    def build(name, reviews):
+    def build(name, reviews, judge=None):
         """Each review is (PR number, posted findings, names that matched, has evidence)."""
         run = tmp_path / name
-        packet = run / "scores" / "epoch" / "score"
+        judge = judge or load_epoch().judge_pin
+        packet = run / "scores" / "epoch" / judge
         packet.mkdir(parents=True)
         candidates, observations, bindings = [], [], {}
         for number, posted, matched, evidence in reviews:
@@ -81,8 +83,11 @@ def scored_run(tmp_path):
                     "trace_path": f"{number}-trace.json",
                 }
         score = {
-            "metadata": {"profile": "core"},
-            "manifest": {"requested_pr_urls": [f"{URL}{r[0]}" for r in reviews]},
+            "metadata": {"profile": "core", "ts": "2026-12-22"},
+            "manifest": {
+                "requested_pr_urls": [f"{URL}{r[0]}" for r in reviews],
+                "evaluator": {"judge_pin": judge},
+            },
             "candidates": candidates,
             "observations": observations,
         }
@@ -143,6 +148,16 @@ def test_a_ranking_failure_shows_what_node_reported(scored_run, capfd):
     assert "TypeError" in capfd.readouterr().err
 
 
+def test_each_judge_is_counted_apart(scored_run, capsys):
+    row = [finding("a", "low", "latent")]
+    scored_run("run", [(1, row, ["a"], True)])
+    run = scored_run("run", [(1, row, [], True)], judge="second")
+    assert report(capsys, run)["as_posted"]["known_bugs"] == 1
+    assert report(capsys, run, "--judge", "second")["as_posted"]["known_bugs"] == 0
+    with pytest.raises(ValueError, match="no third score"):
+        main([run, "--judge", "third"])
+
+
 def test_a_run_with_no_score_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="expected one score"):
+    with pytest.raises(ValueError, match=r"no .* score"):
         main([str(tmp_path)])

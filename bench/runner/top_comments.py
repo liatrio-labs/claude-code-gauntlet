@@ -11,7 +11,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from bench.runner.epochs import in_profile, read_json
+from bench.runner.epochs import in_profile, load_epoch, read_json
+from bench.runner.observations import judge_score_dir
 from bench.runner.provenance import ROOT
 from bench.runner.score import _severity_of
 
@@ -65,15 +66,8 @@ def _leads(packet: Path, binding: dict[str, Any]):
     return tuple(findings), leads
 
 
-def load_reviews(run: Path) -> dict[str, Review]:
-    packets = [p.parent for p in run.glob("scores/*/*/complete.json")]
-    latest = run / "latest-score.json"
-    if latest.exists():
-        ref = read_json(latest)
-        packets = [run / "scores" / ref["epoch_id"] / ref["score_id"]]
-    if len(packets) != 1:
-        raise ValueError(f"{run.name}: expected one score, found {len(packets)}")
-    packet = packets[0]
+def load_reviews(run: Path, judge: str) -> dict[str, Review]:
+    packet = judge_score_dir(run, judge)
     score = read_json(packet / "scores.json")
     bindings = read_json(packet / "stage_trace_bindings.json")
     profile = score["metadata"]["profile"]
@@ -167,15 +161,20 @@ def main(argv=None):
         help="scored run directories; within a lane a later run replaces the PRs it reviewed again",
     )
     parser.add_argument("--json", action="store_true", help="print JSON")
+    parser.add_argument(
+        "--judge", help="whose scores to read; defaults to the epoch's main judge"
+    )
     args = parser.parse_args(argv)
+    judge = args.judge or load_epoch().judge_pin
     posted: list[Review] = []
     for lane in args.lanes:
         merged: dict[str, Review] = {}
         for run in lane.split(","):
-            merged |= load_reviews(Path(run))
+            merged |= load_reviews(Path(run), judge)
         posted += merged.values()
     unlinked = sum(bool(r.comments) and r.findings is None for r in posted)
     result = {
+        "judge": judge,
         "as_posted": summarize(posted),
         "this_checkout": summarize(rerank(posted)),
         "reviews_not_reranked": unlinked,
@@ -183,6 +182,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(result, indent=2))
         return 0
+    print(f"judge: {judge}")
     for name in ("as_posted", "this_checkout"):
         row = result[name]
         print(f"{name}: {row['reviews']} reviews, {row['known_bugs']} known bugs")

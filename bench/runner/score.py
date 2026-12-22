@@ -23,6 +23,7 @@ from bench.runner.contracts import (
     selected_attempt_path,
 )
 from bench.runner.costs import parse_costs
+from bench.runner.decode import decode
 from bench.runner.epochs import (
     DEFAULT_ROOT,
     digest,
@@ -31,6 +32,7 @@ from bench.runner.epochs import (
     load_epoch,
     read_json,
 )
+from bench.runner.judges import key_names, route_for
 from bench.runner.ledger import manifest_auth_mode, replay_packet, review_attempt_costs
 from bench.runner.observations import (
     Adjudication,
@@ -66,24 +68,18 @@ def _write_json(path, data):
         f.write("\n")
 
 
-def _judge_api_key(env=None):
-    """Resolve the judge API key: BENCH_JUDGE_API_KEY, else ANTHROPIC_API_KEY.
+def _judge_route(pin, env=None):
+    """Resolve how to reach ``pin`` from the first of its keys that is set.
 
-    Falls back to ``bench/.env`` for whichever is not already in the environment
-    (the owner runs single-key: the judge uses the ANTHROPIC_API_KEY fallback).
+    Each key is looked for in the environment and then in ``bench/.env``.
     Delegates to :func:`io._load_dotenv_key` — the single dotenv parser — so
     prereqs, build_env, and the judge can never disagree on an edge case.
     """
     env = os.environ if env is None else env
-    for name in ("BENCH_JUDGE_API_KEY", "ANTHROPIC_API_KEY"):
-        value = env.get(name)
-        if value:
-            return value
-    for name in ("BENCH_JUDGE_API_KEY", "ANTHROPIC_API_KEY"):
-        value = io._load_dotenv_key(BENCH_DIR / ".env", name)
-        if value:
-            return value
-    return None
+    return route_for(
+        pin,
+        lambda name: env.get(name) or io._load_dotenv_key(BENCH_DIR / ".env", name),
+    )
 
 
 def _pull_number(url):
@@ -125,6 +121,26 @@ def _anchor(run_dir, recorded):
     if run_dir.name not in parts:
         return recorded
     return str(run_dir.joinpath(*parts[parts.index(run_dir.name) + 1 :]))
+
+
+def _recorded_failures(run_dir):
+    """``{url: attempt_id}`` for the reviews the run's latest score counted as failed.
+
+    Scoring again asks another judge about the same reviews, so which of them failed is
+    already decided and an attempt that is still invalid does not block it.
+    """
+    pointer = Path(run_dir) / "latest-score.json"
+    if not pointer.is_file():
+        return {}
+    ref = decode(ScoreRef, read_json(pointer))
+    packet = observations.load_packet(
+        Path(run_dir) / "scores" / ref.epoch_id / ref.score_id
+    )
+    return {
+        o.pr_url: o.attempt_id
+        for o in packet.observations
+        if o.outcome == "operational_failure"
+    }
 
 
 def _resolve_pr_dir(run_dir, url, payload_hint=None):
@@ -375,6 +391,7 @@ def evaluator_for(epoch, pin, adjudicator_pin):
             "observations",
             "profiles",
             "epochs",
+            "judges",
             "decode",
             "stages",
             "provenance",
@@ -392,7 +409,7 @@ def evaluator_for(epoch, pin, adjudicator_pin):
         "harness_scoring_sha256": digest(
             [(str(p.relative_to(BENCH_DIR)), file_hash(p)) for p in paths]
         ),
-        "temperature": 0.0,
+        "temperature": None,
     }
     return Evaluator(**fields)
 
@@ -418,7 +435,7 @@ def _candidate_context(info, candidate):
     return hunk, ctx, status, False
 
 
-def _capture_adjudications(request, matched, per_pr, api_key, adjudicator):
+def _capture_adjudications(request, matched, per_pr, route, adjudicator):
     contexts, verdicts, usage = [], [], []
     pin = request.evaluator.adjudicator_pin
     for c in request.candidates:
@@ -427,7 +444,7 @@ def _capture_adjudications(request, matched, per_pr, api_key, adjudicator):
         hunk, ctx, status, truncated = _candidate_context(per_pr[c.pr_url], asdict(c))
         context = AdjudicationContext(c.candidate_id, hunk, ctx, status, truncated)
         contexts.append(context)
-        verdict = adjudicator(c.text, hunk, ctx, pin, api_key)
+        verdict = adjudicator(c.text, hunk, ctx, pin, route)
         if verdict.get("bucket") not in ("valid_extra", "noise") or verdict.get(
             "error"
         ):
@@ -490,7 +507,7 @@ def score_surface_view(
     inline_bugs,
     per_pr,
     failures,
-    api_key,
+    route,
     env,
     run_scorer,
     adjudicator,
@@ -552,23 +569,25 @@ def score_surface_view(
     )
     if run_scorer is None:
         scorer.execute(
-            request.epoch, request.evaluator.judge_pin, api_key, model, env=env
+            request.epoch, request.evaluator.judge_pin, route, model, env=env
         )
     else:
-        run_scorer(request.evaluator.judge_pin, api_key, model)
+        run_scorer(request.evaluator.judge_pin, route, model)
     for name in ("candidates.json", "dedup_groups.json", "evaluations.json"):
         copy_exclusive(model / name, root / name)
     groups = observations.dedup_groups(
         read_json(root / "dedup_groups.json"), candidates
     )
     gids = {cid: g.group_id for g in groups for cid in g.candidate_ids}
-    candidates = tuple(
-        replace(c, dedup_group_id=gids[c.candidate_id]) for c in candidates
+    evaluations = read_json(root / "evaluations.json")
+    candidates = observations.with_scorer_matches(
+        (replace(c, dedup_group_id=gids[c.candidate_id]) for c in candidates),
+        evaluations,
     )
     surface_request = replace(request, work_dir=root, candidates=candidates)
     bugs = observations.build_observations(
         surface_request,
-        read_json(root / "evaluations.json"),
+        evaluations,
         groups,
         failures=frozenset(failures),
     )
@@ -577,9 +596,9 @@ def score_surface_view(
     )
     verdicts, contexts, cost = _capture_adjudications(
         surface_request,
-        observations.bucket_candidate_ids(bugs),
+        observations.bucket_candidate_ids(bugs, candidates),
         surface_prs,
-        api_key,
+        route,
         adjudicator,
     )
     view = observations.SurfaceScoreView(
@@ -609,14 +628,21 @@ def score_run(
     attempt_selection=None,
     attribution=False,
     surface_views=False,
+    judge=None,
 ):
-    """Execute a fresh score; failures retain a pending diagnostic packet."""
+    """Execute a fresh score; failures retain a pending diagnostic packet.
+
+    ``judge`` names one of the epoch's judges and defaults to the headline one.
+    """
     run_dir = Path(run_dir).resolve()
     env = os.environ if env is None else env
     epoch = load_epoch(epoch_id, root=DEFAULT_ROOT)
-    pin, adjudicator_pin = epoch.judge_pin, epoch.adjudicator_pin
+    pin = judge or epoch.judge_pin
+    if pin not in epoch.evaluator_pins:
+        raise ValueError(f"judge {pin!r} is not one of the epoch's judges")
+    adjudicator_pin = epoch.evaluator_pins[pin]
     if env.get("MARTIAN_MODEL") and env["MARTIAN_MODEL"] != pin:
-        raise RuntimeError("MARTIAN_MODEL disagrees with epoch judge_pin")
+        raise RuntimeError("MARTIAN_MODEL disagrees with the selected judge")
     records = _run_pr_records(run_dir)
     if not records:
         raise RuntimeError(
@@ -646,6 +672,7 @@ def score_run(
         ):
             raise ValueError("attempt selection must cover the requested PR matrix")
         records = []
+        recorded_failures = _recorded_failures(run_dir)
         for url in urls:
             aid = checkpoint_attempts[url]
             path = selected_attempt_path(run_dir, aid)
@@ -659,6 +686,8 @@ def score_run(
             if record.validity.state == "operational_failure":
                 if not record.validity.retry_of:
                     raise ValueError("unconfirmed operational failure")
+                failures.add(url)
+            elif recorded_failures.get(url) == aid:
                 failures.add(url)
             elif record.checkpoint_status != "ok" or record.validity.state != "valid":
                 raise ValueError("selected attempt is invalid; retry before scoring")
@@ -911,19 +940,17 @@ def score_run(
         info["pr_dir"] = str(
             pending / "sources" / Path(info["pr_dir"]).relative_to(run_dir)
         )
-    api_key = (
-        _judge_api_key(env)
-        if run_scorer is None
-        or env.get("BENCH_JUDGE_API_KEY")
-        or env.get("ANTHROPIC_API_KEY")
+    route = (
+        _judge_route(pin, env)
+        if run_scorer is None or any(env.get(k) for k in key_names(pin))
         else None
     )
     discovery = stages.discovery_inputs(traces, trace_errors) if attribution else {}
     model_dir = scorer.stage_inputs(epoch, candidates, pin, pending / "work/delivered")
     if run_scorer is None:
-        scorer.execute(epoch, pin, api_key, model_dir, env=env)
+        scorer.execute(epoch, pin, route, model_dir, env=env)
     else:
-        run_scorer(pin, api_key, model_dir)
+        run_scorer(pin, route, model_dir)
     for name in ("candidates.json", "dedup_groups.json", "evaluations.json"):
         copy_exclusive(model_dir / name, pending / name)
     evaluations = read_json(pending / "evaluations.json")
@@ -931,16 +958,17 @@ def score_run(
         read_json(pending / "dedup_groups.json"), candidate_map
     )
     group_ids = {cid: group.group_id for group in groups for cid in group.candidate_ids}
-    candidate_map = tuple(
-        replace(c, dedup_group_id=group_ids[c.candidate_id]) for c in candidate_map
+    candidate_map = observations.with_scorer_matches(
+        (replace(c, dedup_group_id=group_ids[c.candidate_id]) for c in candidate_map),
+        evaluations,
     )
     request = replace(request, candidates=candidate_map)
     bugs = observations.build_observations(
         request, evaluations, groups, failures=frozenset(failures)
     )
-    matched = observations.bucket_candidate_ids(bugs)
+    matched = observations.bucket_candidate_ids(bugs, candidate_map)
     adjudications, contexts, adjudicator_cost = _capture_adjudications(
-        request, matched, per_pr, api_key, adjudicator or _adjudicate
+        request, matched, per_pr, route, adjudicator or _adjudicate
     )
     surface_view = None
     if surface_unavailable is None:
@@ -951,7 +979,7 @@ def score_run(
                 bugs,
                 per_pr,
                 failures,
-                api_key,
+                route,
                 env,
                 run_scorer,
                 adjudicator or _adjudicate,
@@ -967,9 +995,9 @@ def score_run(
         )
         try:
             if run_scorer is None:
-                scorer.execute(epoch, pin, api_key, attribution_dir, env=env)
+                scorer.execute(epoch, pin, route, attribution_dir, env=env)
             else:
-                run_scorer(pin, api_key, attribution_dir)
+                run_scorer(pin, route, attribution_dir)
             stage_evaluations = read_json(attribution_dir / "evaluations.json")
             stage_groups = read_json(attribution_dir / "dedup_groups.json")
         except (RuntimeError, ValueError, OSError) as exc:
@@ -1099,8 +1127,10 @@ def score_run(
         surface_view=surface_view,
         surface_unavailable_reason=surface_unavailable,
     )
-    pointer = run_dir / (".latest-score-" + sid + ".json")
-    exclusive_json(pointer, asdict(ref))
-    pointer.replace(run_dir / "latest-score.json")
+    # Readers of the pointer expect the headline judge, so a cross-check never moves it.
+    if pin == epoch.judge_pin:
+        pointer = run_dir / (".latest-score-" + sid + ".json")
+        exclusive_json(pointer, asdict(ref))
+        pointer.replace(run_dir / "latest-score.json")
     replay_packet(ledger_path or LEDGER_PATH, packet_dir)
     return observations.load_packet(packet_dir).projection()

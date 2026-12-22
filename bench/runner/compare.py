@@ -380,7 +380,7 @@ def packet_precision(packet, population, *, surface="inline"):
             )
             for b in view.observations
         )
-        matched = observations.bucket_candidate_ids(view.observations)
+        matched = observations.bucket_candidate_ids(view.observations, view.candidates)
         groups = observations.dedup_groups(
             read_json(packet.root / "surface-all/dedup_groups.json"), view.candidates
         )
