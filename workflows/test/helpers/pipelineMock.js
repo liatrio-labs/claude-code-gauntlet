@@ -2,12 +2,12 @@ import { hostResult } from './hostBoundary.js';
 // Shared host-contract assertions keep tests aligned with actual dispatch shapes.
 import { parseWriterPayload } from '../../src/persist.js';
 import { plannedArtifactPaths } from '../../src/outputPaths.js';
-import { AGENTS } from '../../src/registry.js';
+import { DISCOVERY_AGENT_TYPES } from '../../src/registry.js';
 import { deltaEnvelope, sliceInputRecorder, dispatchedFindings } from './verifyDelta.js';
 import { routeVerdict } from '../../src/verdict.js';
 import { evaluateAdmission } from '../../src/admission.js';
 
-const DISCOVERY_AGENT_TYPES = new Set(AGENTS);
+const discoveryAgents = new Set(DISCOVERY_AGENT_TYPES);
 
 // --- Platform-contract assertions (shared by every mock) --------------------
 
@@ -189,7 +189,7 @@ export function makeCtx(args, opts = {}) {
       return { artifactPaths: plannedArtifactPaths(A.outputDir, A.headShaShort) };
     }
     // Discovery: label IS the agentType. Only bug-detector yields findings.
-    if (DISCOVERY_AGENT_TYPES.has(dispatch.agentType)) {
+    if (discoveryAgents.has(dispatch.agentType)) {
       const disc = seedFindings();
       return dispatch.agentType === 'code-gauntlet:bug-detector'
         ? { findings: disc, complete: true, total_seen: disc.length }

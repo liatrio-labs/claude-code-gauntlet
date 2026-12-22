@@ -736,10 +736,20 @@ EXPECTED_BODIES = {
 }
 
 
-@pytest.mark.parametrize("symbol", gen.DISCOVERY_SHARED)
-def test_shared_guidance_updates_agent_contracts(monkeypatch, symbol):
+@pytest.mark.parametrize(
+    ("symbol", "consumers"),
+    [
+        ("context", 9),
+        ("investigation", 8),
+        ("changed-anchor", 3),
+        ("quality", 3),
+        ("coverage", 1),
+        ("lanes", 1),
+        ("rules", 1),
+    ],
+)
+def test_shared_guidance_updates_agent_contracts(monkeypatch, symbol, consumers):
     original = gen.DISCOVERY_SHARED[symbol]
-    marker = f"<!-- generated-from-discovery:{symbol} -->"
     replacement = "Updated shared investigation guidance."
     monkeypatch.setitem(gen.DISCOVERY_SHARED, symbol, replacement)
     registry = gen.load_registry(str(ROOT))
@@ -747,14 +757,15 @@ def test_shared_guidance_updates_agent_contracts(monkeypatch, symbol):
     updated = []
     for rel in gen.discovery_targets(registry):
         text = (ROOT / rel).read_text(encoding="utf-8")
-        if marker not in text:
+        if original not in text:
             continue
-        rendered = targets[rel](text)
+        target = targets[rel]
+        rendered = target if isinstance(target, str) else target(text)
         assert original not in rendered
         assert rendered.count(replacement) == 1
-        assert targets[rel](rendered) == rendered
+        assert isinstance(target, str) or target(rendered) == rendered
         updated.append(rel)
-    assert len(updated) == (2 if symbol in {"quality", "changed-anchor"} else 7)
+    assert len(updated) == consumers
 
 
 @pytest.mark.parametrize("symbol", gen.VERIFICATION_SHARED)
@@ -1240,7 +1251,7 @@ def test_supplemental_reviewer_registration_generates_agent_manifest_and_dispatc
 ):
     source = registry_tree / "workflows/src/registry.js"
     original = source.read_text(encoding="utf-8")
-    row = "  { agentType: 'code-gauntlet:probe-reader', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: 'deep', label: 'Probe', objective: 'Inspect assigned regions.', tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },\n"
+    row = "  { agentType: 'code-gauntlet:probe-reader', dimensions: ['bug'], dispatch: 'uncovered', optIn: false, conditionalFlag: 'deep', label: 'Probe', objective: 'Inspect assigned regions.', guidance: ['context'], tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },\n"
     source.write_text(
         original.replace(
             "export const DISCOVERY_REVIEWERS = deepFreeze([\n",
@@ -1386,6 +1397,11 @@ def test_reader_contracts_name_every_confirmed_consequence():
     for rel in gen.VERIFICATION_TARGETS:
         tokens = set(re.findall(r"\b\w+\b", (ROOT / rel).read_text(encoding="utf-8")))
         assert set(registry["confirmedVerdictRoutes"]) <= tokens
+
+
+def test_unknown_reviewer_guidance_names_the_choices():
+    with pytest.raises(CliError, match=r"\['typo'\] is not one of .*investigation"):
+        gen.role_guidance(["context", "typo"], reporting="every_issue")
 
 
 def test_an_unknown_reporting_mode_names_the_choices():

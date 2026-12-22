@@ -258,14 +258,19 @@ export const DIMENSIONS = deepFreeze([
 })));
 
 
+const closedList = (value, allowed) => Array.isArray(value) && value.length > 0
+  && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
+
 export const DISCOVERY_DISPATCHES = deepFreeze(['parallel', 'uncovered']);
-const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimension', 'dispatch', 'conditionalFlag', 'label', 'objective', 'tools', 'color', 'modelOverride'];
+const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimensions', 'dispatch', 'optIn', 'conditionalFlag', 'label', 'objective', 'guidance', 'tools', 'color', 'modelOverride'];
 export function discoveryReviewer(row) {
   if (!row || Object.keys(row).length !== DISCOVERY_REVIEWER_KEYS.length
     || DISCOVERY_REVIEWER_KEYS.some((key) => !Object.hasOwn(row, key))
     || !/^code-gauntlet:[a-z][a-z0-9-]*$/.test(row.agentType)
-    || !DIMENSIONS.some((d) => d.dimension === row.dimension)
+    || !closedList(row.dimensions, DIMENSIONS.map((d) => d.dimension))
     || !DISCOVERY_DISPATCHES.includes(row.dispatch)
+    || typeof row.optIn !== 'boolean'
+    || !Array.isArray(row.guidance) || row.guidance.some((name) => typeof name !== 'string' || !name)
     || ![null, DEEP].includes(row.conditionalFlag)
     || !['label', 'objective'].every((key) => typeof row[key] === 'string' && row[key].trim())
     || !Array.isArray(row.tools) || !row.tools.length || row.tools.some((t) => !['Read', 'Grep', 'Glob', 'LSP'].includes(t))
@@ -277,11 +282,17 @@ export function discoveryReviewer(row) {
 }
 
 // One row owns a supplemental role's scheduling, contract, tools and presentation.
+// An optIn reviewer runs only when a model profile lists it. guidance names contract_gen prompts, in order.
 export const DISCOVERY_REVIEWERS = deepFreeze([
-  { agentType: 'code-gauntlet:gap-hunter', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: DEEP, label: 'Gap Hunter',
+  { agentType: 'code-gauntlet:gap-hunter', dimensions: ['bug'], dispatch: 'uncovered', optIn: false, conditionalFlag: DEEP, label: 'Gap Hunter',
     objective: 'Focus on the supplied uncovered regions and fact cards; report any defect you find, including findings anchored outside the assignment.',
-    tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },
+    guidance: ['context', 'reporting'], tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },
+  { agentType: 'code-gauntlet:general-reviewer', dimensions: DIMENSIONS.map((d) => d.dimension), dispatch: 'parallel', optIn: true, conditionalFlag: null, label: 'General Review',
+    objective: 'Review the whole change for correctness, error handling, security, effects on consumers, tests, project conventions, documented intent, comment accuracy, type design and simplification.',
+    guidance: ['context', 'coverage', 'investigation', 'reporting', 'changed-anchor', 'lanes', 'rules', 'quality'],
+    tools: ['Read', 'Grep', 'Glob', 'LSP'], color: 'green', modelOverride: 'opus' },
 ].map(discoveryReviewer));
+export const OPT_IN_REVIEWERS = deepFreeze(DISCOVERY_REVIEWERS.filter((row) => row.optIn));
 export const DISCOVERY_AGENT_TYPES = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map(row => row.agentType))]);
 
 export const VERIFY_REFERENCE_FIELDS = deepFreeze(Object.keys(SOURCE_REFERENCE.properties));
@@ -546,7 +557,8 @@ export const FINDING_TEXT_FIELD_NAMES = deepFreeze([...new Set([
   ...PIPELINE_FINDING_FIELDS,
 ])]);
 
-export const AGENTS = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map((d) => d.agentType))]);
+// The roster of a review whose model profile lists no reviewers.
+export const AGENTS = deepFreeze(DISCOVERY_AGENT_TYPES.filter((type) => !OPT_IN_REVIEWERS.some((row) => row.agentType === type)));
 
 // Key display labels by agent because a shared dispatch contributes one aggregate row, not one row per dimension.
 export const AGENT_LABELS = deepFreeze({
@@ -613,7 +625,7 @@ export function modelFor(agentType, policy, dimensions = DIMENSIONS) {
 }
 
 export function resolvedDispatchModels(policy) {
-  const types = [...AGENTS, 'code-gauntlet:change-summarizer', ...Object.keys(STAGE_DEFAULTS).map((name) => `code-gauntlet:${name}`)];
+  const types = [...DISCOVERY_AGENT_TYPES, 'code-gauntlet:change-summarizer', ...Object.keys(STAGE_DEFAULTS).map((name) => `code-gauntlet:${name}`)];
   return Object.fromEntries(types.map((type) => [type, modelFor(type, policy)]));
 }
 
@@ -621,14 +633,11 @@ const PROFILE_DEFAULTS = deepFreeze({
   reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
 });
 
-const profileList = (value, allowed) => Array.isArray(value) && value.length > 0
-  && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
-
 export function validInlineBar(bar) {
   return bar === null || (Array.isArray(bar) && bar.length > 0 && bar.every((row) => isPlainObject(row)
     && Object.keys(row).every((key) => ['agents', 'consequences'].includes(key))
     && (!Object.hasOwn(row, 'agents') || (Number.isSafeInteger(row.agents) && row.agents > 0))
-    && (!Object.hasOwn(row, 'consequences') || profileList(row.consequences, CONSEQUENCE_ORDER))));
+    && (!Object.hasOwn(row, 'consequences') || closedList(row.consequences, CONSEQUENCE_ORDER))));
 }
 
 export function modelProfile(row) {
@@ -641,7 +650,7 @@ export function modelProfile(row) {
   const profile = { ...PROFILE_DEFAULTS, ...row };
   if (!['finding', 'issue', 'off'].includes(profile.challenge)
     || !validInlineBar(profile.inlineBar)
-    || !(profile.reviewers === null || profileList(profile.reviewers, DISCOVERY_AGENT_TYPES))) {
+    || !(profile.reviewers === null || closedList(profile.reviewers, DISCOVERY_AGENT_TYPES))) {
     throw new Error('Invalid model profile pipeline settings');
   }
   return profile;
@@ -660,7 +669,7 @@ export const MODEL_PROFILES = deepFreeze(Object.fromEntries(Object.entries({
     reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
   },
   'claude-opus-5-5': {
-    effort: { 'security-reviewer': 'high' },
+    effort: { 'security-reviewer': 'high', 'general-reviewer': 'high' },
     reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
   },
 }).map(([id, row]) => [id, modelProfile(row)])));

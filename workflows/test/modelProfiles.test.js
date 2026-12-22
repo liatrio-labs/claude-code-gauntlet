@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MODEL_PROFILES } from '../src/registry.js';
+import { DIMENSIONS, MODEL_PROFILES } from '../src/registry.js';
 import { runWith } from '../src/run.js';
 import { makeCtx, makeFinding } from './helpers/pipelineMock.js';
 import { validArgs, prIdentity } from './helpers/argsFixtures.js';
@@ -174,4 +174,57 @@ test('the model reviewer roster excludes undispatched agents from degradation', 
   assert.match(payload.report, /\| Test Coverage \| test-analyzer \| — \| Skipped — not dispatched in this run \|/);
   assert.match(payload.report, /\| Gap Hunter \| gap-hunter \| — \| Skipped — not dispatched in this run \|/);
   await replay(result, profiles);
+});
+
+test('a profile can hand the whole review to the general reviewer, whose lanes route like the specialists', async () => {
+  const profiles = profile({ reviewers: ['code-gauntlet:general-reviewer'] });
+  const lane = (dimension, extra) => ({ ...makeFinding(dimension, { dimension, ...extra }), id: undefined });
+  const result = await review({ profiles, args: validArgs({ measurementTrace: true }),
+    other: { agentType: 'code-gauntlet:general-reviewer', findings: [
+      lane('bug', { test_kind: 'production_defect' }),
+      lane('security', { attack_vector: 'A crafted request' }),
+      lane('security'),
+      lane('test_coverage', { test_kind: 'additional_case', criticality: 2, failure_scenario: 'An odd input' }),
+    ] } });
+  const { calls, out, payload } = result;
+  const reviewers = calls.filter((c) => c.label.startsWith('code-gauntlet:'));
+  assert.deepEqual(reviewers.map((c) => [c.agentType, c.model]), [['code-gauntlet:general-reviewer', opus]]);
+  assert.deepEqual(out.stats.degraded, []);
+  assert.deepEqual(payload.findings.map((f) => [f.id, f.dimension, f.disposition]).sort(), [
+    ['general-reviewer-1', 'bug', 'deliver'], ['general-reviewer-2', 'security', 'deliver'],
+    ['general-reviewer-4', 'test_coverage', 'report_only']]);
+  assert.equal(payload.findings.find((f) => f.dimension === 'bug').test_kind, undefined);
+  assert.match(payload.report, /\| General Review \| general-reviewer \| 3 \| /);
+  assert.match(payload.report, /\| Correctness & Error Handling \| bug-detector \| — \| Skipped/);
+  assert.match(payload.report, /general-reviewer=claude-opus-5-5/);
+  const trace = decodeMeasurement(out.measurement);
+  assert.deepEqual([...new Set(trace.versions.map((v) => v.discovery_agent))], ['general-reviewer']);
+  await replay(result, profiles);
+});
+
+test('the general reviewer schema closes its lanes and requires what each lane needs', async () => {
+  const { calls } = await review({ profiles: profile({ reviewers: ['code-gauntlet:general-reviewer'] }) });
+  const item = calls.find((c) => c.agentType === 'code-gauntlet:general-reviewer').schema.properties.findings.items;
+  assert.deepEqual(item.properties.dimension.enum, DIMENSIONS.map((row) => row.dimension));
+  for (const row of DIMENSIONS) {
+    const required = item.allOf.filter((rule) => rule.if.required.length === 1 && rule.if.properties.dimension.const === row.dimension)
+      .flatMap((rule) => rule.then.required);
+    assert.deepEqual(required, [...row.requiredExtra, ...row.requiredWhenDimension].sort(), row.dimension);
+  }
+});
+
+test('a review without a reviewer list neither runs nor reports the general reviewer', async () => {
+  const { calls, payload } = await review();
+  assert.ok(!calls.some((c) => c.agentType === 'code-gauntlet:general-reviewer'));
+  assert.doesNotMatch(payload.report, /general-reviewer/);
+});
+
+test('losing the general reviewer fails the review', async () => {
+  const args = validArgs();
+  const ctx = makeCtx(args);
+  ctx.modelProfiles = profile({ reviewers: ['code-gauntlet:general-reviewer'] });
+  const agent = ctx.agent;
+  ctx.agent = (prompt, options) => options.agentType === 'code-gauntlet:general-reviewer' ? null : agent(prompt, options);
+  const out = await runWith(ctx, args);
+  assert.equal(out.ok, false, JSON.stringify(out));
 });

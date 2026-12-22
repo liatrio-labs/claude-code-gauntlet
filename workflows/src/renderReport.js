@@ -6,7 +6,7 @@ import { incompleteVetting, unverifiedReasonFor, UNVERIFIED_REASONS } from './ve
 import { PERMALINK_TEMPLATES, identityCheck, CODE_OWNED_HEADINGS, FINDING_PROP_TYPES } from './registry.js';
 import { groupDelivery, groupEvidence, rankFindings } from './groupRanking.js';
 import { deliveryGroups } from './dispose.js';
-import { DIMENSIONS, AGENTS, AGENT_LABELS, BRAND_MARK, BRAND_NAME, SEVERITY_EMOJI } from './registry.js';
+import { DIMENSIONS, AGENTS, OPT_IN_REVIEWERS, AGENT_LABELS, BRAND_MARK, BRAND_NAME, SEVERITY_EMOJI } from './registry.js';
 import { RULE_SOURCE_LABELS, RULE_SOURCE_LABEL_FALLBACK, conditionalSchemaActive, pinsModelIds, resolvePolicy } from './registry.js';
 import { SEVERITY_ORDER, REPORT_FOLD_LIMITS, PUBLIC_SUMMARY } from './registry.js';
 import { REPORT_PLACED_FIELDS, STAGE_DEFAULTS, FINDING_PATH_ARRAY_FIELDS } from './registry.js';
@@ -68,13 +68,15 @@ export function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
   const degradedSet = new Set((Array.isArray(inp.degraded) ? inp.degraded : []).map(reportAsText));
   const owner = dimensionOwnerMap(dimensions);
   const profileSkipped = new Set((Array.isArray(inp.profileSkipped) ? inp.profileSkipped : []).filter((agentType) => AGENTS.includes(agentType)));
-  const agents = [...new Set([...dimensions.map((dimension) => dimension.agentType), ...profileSkipped])];
+  const optIn = OPT_IN_REVIEWERS.filter((row) => dispatchedSet.has(row.agentType));
+  const agents = [...new Set([...dimensions.map((dimension) => dimension.agentType), ...profileSkipped, ...optIn.map((row) => row.agentType)])];
 
   const byAgent = new Map(agents.map((agent) => [agent, []]));
   const unverifiedByAgent = new Map(agents.map((agent) => [agent, []]));
   const bucketFinding = (buckets, finding) => {
-    const dimension = safeReportField(finding, 'dimension');
-    const agentType = owner[dimension];
+    const agent = safeReportField(finding, 'agent');
+    const agentType = optIn.find((row) => row.agentType.split(':').pop() === agent)?.agentType
+      || owner[safeReportField(finding, 'dimension')];
     if (agentType && buckets.has(agentType)) buckets.get(agentType).push(finding);
   };
   for (const finding of (inp.findings || [])) bucketFinding(byAgent, finding);
@@ -85,7 +87,8 @@ export function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
     const rowUnverified = unverifiedByAgent.get(agentType);
     const n = rowFindings.length;
     const m = rowUnverified.length;
-    const dims = dimensions.filter((d) => d.agentType === agentType).map((d) => d.dimension);
+    const dims = optIn.find((row) => row.agentType === agentType)?.dimensions
+      || dimensions.filter((d) => d.agentType === agentType).map((d) => d.dimension);
     const isDegraded = dims.some((d) => degradedSet.has(d));
     const isDispatched = dispatchedSet.has(agentType);
     const label = AGENT_LABELS[agentType] || agentType;
@@ -822,8 +825,9 @@ function methodologyRows(input, rawFindings) {
   if (pinsModelIds(provider) && policy.mappedAliases?.length) {
     rows.push(['User tier mapping', policy.mappedAliases.map((alias) => inline(alias)).join(', ')]);
   }
+  const optIn = OPT_IN_REVIEWERS.map((row) => row.agentType).filter((type) => input.dimensions?.dispatched?.includes?.(type));
   const stageTypes = [
-    'change-summarizer', ...AGENTS.map((agentType) => agentType.split(':').pop()),
+    'change-summarizer', ...[...AGENTS, ...optIn].map((agentType) => agentType.split(':').pop()),
     ...Object.keys(STAGE_DEFAULTS),
   ];
   const models = stageTypes.map((agentType) => {

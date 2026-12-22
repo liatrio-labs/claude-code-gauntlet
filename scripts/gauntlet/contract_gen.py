@@ -100,6 +100,24 @@ DISCOVERY_SHARED = {
         "concrete simpler equivalent that preserves behavior, or an idiomatic design "
         "with existing repository precedent; show the cost removed."
     ),
+    "coverage": (
+        "Cover every changed file, and spend most of the review on code that behaves "
+        "wrongly."
+    ),
+    "lanes": (
+        "Report each issue once, in the lane of its most serious consequence: a "
+        "present failure belongs to `bug`, `security` or `cross_file_impact`, however "
+        "you found it. Report a missing test only when important behavior is untested, "
+        "and anchor it at that behavior."
+    ),
+    "rules": (
+        "Use preloaded project-rules; a directory rule overrides a conflicting root "
+        "rule, and REVIEW.md weighs the same as CLAUDE.md within its scope. Intent "
+        "requires supplied or referenced specification documents; PR metadata supplies "
+        "neither specifications nor rules. Quote the contradicted rule, specification "
+        "or comment and its source. Without a governing rule or comment, cite named "
+        "files as `repo_precedent` or two quoted changed sites as `self_inconsistency`."
+    ),
 }
 
 
@@ -212,7 +230,7 @@ _REGISTRY_FIELDS = (
     "discoveryContracts: d.agentSpecs().map(spec => ({"
     " agentType: spec.agentType, schema: JSON.parse(JSON.stringify("
     "d.findingSchema(spec, {}), (key, value) => key === '$comment' ? undefined : value)),"
-    " requiredExtra: spec.requiredExtra, generatedRole: spec.objective ? {objective: spec.objective, tools: spec.tools, color: spec.color} : null,"
+    " requiredExtra: spec.requiredExtra, generatedRole: spec.objective ? {objective: spec.objective, guidance: spec.guidance, tools: spec.tools, color: spec.color} : null,"
     " conditionalRequired: spec.conditionalRequired}))",
     "dimensions: m.DIMENSIONS.map(d => ({dimension: d.dimension,"
     " agentType: d.agentType, requiredExtra: d.requiredExtra || [],"
@@ -364,12 +382,24 @@ def reporting_prompt(reporting: str) -> str:
     return REPORTING_PROMPTS[reporting]
 
 
+def discovery_prompts(reporting: str) -> dict[str, str]:
+    return {**DISCOVERY_SHARED, "reporting": reporting_prompt(reporting)}
+
+
+def role_guidance(guidance: Sequence[str], *, reporting: str) -> str:
+    prompts = discovery_prompts(reporting)
+    unknown = [name for name in guidance if name not in prompts]
+    if unknown:
+        raise CliError(f"reviewer guidance {unknown} is not one of {sorted(prompts)}")
+    return "\n\n".join(prompts[name] for name in guidance)
+
+
 def fill_discovery_shared(text: str, *, reporting: str) -> str:
     """Inline shared guidance so each prompt remains a self-contained contract."""
     return _fill_shared(
         text,
         "discovery",
-        {**DISCOVERY_SHARED, "reporting": reporting_prompt(reporting)},
+        discovery_prompts(reporting),
         skip_absent=True,
     )
 
@@ -1655,9 +1685,7 @@ def rendered_targets(
                 + "---\n\n"
                 + role["objective"]
                 + "\n\n"
-                + DISCOVERY_SHARED["context"]
-                + "\n\n"
-                + reporting_prompt(profile["reporting"])
+                + role_guidance(role["guidance"], reporting=profile["reporting"])
                 + "\n\n"
                 + "<!-- Canonical source: references/complete-read-contract.md — keep all agent copies in sync -->\n"
                 + complete_read

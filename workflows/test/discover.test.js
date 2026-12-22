@@ -93,7 +93,7 @@ const FLAG_ROWS = [
   { name: 'light', flags: { deep: false }, expected: CORE },
 ];
 for (const row of FLAG_ROWS) test(`active agents: ${row.name}`, () => {
-  assert.deepEqual(agentSpecs().filter((spec) => spec.dispatch === 'parallel' && agentActive(spec, row.flags)).map((spec) => spec.agentType),
+  assert.deepEqual(agentSpecs().filter((spec) => spec.dispatch === 'parallel' && !spec.optIn && agentActive(spec, row.flags)).map((spec) => spec.agentType),
     row.expected ?? ROSTER);
 });
 const SCOPE_ROWS = [

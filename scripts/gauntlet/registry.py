@@ -2020,6 +2020,7 @@ DISCOVERY_AGENT_TYPES = (
     "code-gauntlet:type-design-analyzer",
     "code-gauntlet:code-simplifier",
     "code-gauntlet:gap-hunter",
+    "code-gauntlet:general-reviewer",
 )
 CONTEXT_RECEIPT_FIELDS = (
     "contextLines",

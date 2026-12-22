@@ -24,6 +24,7 @@
     "./agents/cross-file-impact.md",
     "./agents/executor.md",
     "./agents/gap-hunter.md",
+    "./agents/general-reviewer.md",
     "./agents/grouper.md",
     "./agents/security-reviewer.md",
     "./agents/test-analyzer.md",

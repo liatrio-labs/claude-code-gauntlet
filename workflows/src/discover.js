@@ -1,6 +1,6 @@
 import { defineAgentCall } from './agentCalls.js';
 // Summary and discovery stages, finding schemas, and scope flags.
-import { AGENT_TYPE_TEST_ANALYZER, DIMENSIONS, DISCOVERY_REVIEWERS, discoveryReviewer, DISPATCH_RESULTS, profileFor, modelFor, DISCOVERY_FINDING_PROP_TYPES, FINDING_REQUIRED, conditionalSchemaActive } from './registry.js';
+import { AGENT_TYPE_TEST_ANALYZER, DIMENSIONS, DISCOVERY_REVIEWERS, dimensionRow, discoveryReviewer, DISPATCH_RESULTS, profileFor, modelFor, DISCOVERY_FINDING_PROP_TYPES, FINDING_REQUIRED, conditionalSchemaActive } from './registry.js';
 import { computeLightEligible } from './knobs.js';
 import { LIMIT_DEFAULTS } from './registry.js';
 import { effectiveBucketSize } from './capacity.js';
@@ -109,10 +109,12 @@ export function agentSpecs(dims = DIMENSIONS, reviewers = dims === DIMENSIONS ? 
   const primary = order.map((a) => {
     const spec = byAgent.get(a);
     spec.requiredExtra = intersectRequiredExtra(spec.rows);
+    // Fields one lane requires become conditional when sibling lanes in the dispatch do not share them.
     // Sort conditional requirements so schema derivation does not depend on registry row order.
     spec.conditionalRequired = spec.rows
-      .filter((r) => (r.requiredWhenDimension || []).length)
-      .map((r) => ({ dimension: r.dimension, required: [...r.requiredWhenDimension].sort() }))
+      .map((r) => ({ dimension: r.dimension, required: [...(r.requiredWhenDimension || []),
+        ...(r.requiredExtra || []).filter((field) => !spec.requiredExtra.includes(field))].sort() }))
+      .filter((r) => r.required.length)
       .sort((a1, b1) => a1.dimension.localeCompare(b1.dimension));
     spec.admissionRequired = spec.rows.flatMap((row) => row.admission ? Object.entries(row.admission.kinds)
       .filter(([, kind]) => kind.required.length || kind.anyOf?.length)
@@ -123,9 +125,10 @@ export function agentSpecs(dims = DIMENSIONS, reviewers = dims === DIMENSIONS ? 
   });
   return [...primary, ...reviewers.map((raw) => {
     const row = discoveryReviewer(raw);
-    const lane = agentSpecs(dims.filter((d) => d.dimension === row.dimension), [])[0];
-    if (!lane) throw new Error(`Unknown discovery lane: ${row.dimension}`);
-    return { ...deepClone(lane), ...row, dimensions: [row.dimension], conditionalFlags: [row.conditionalFlag] };
+    const lanes = dims.filter((d) => row.dimensions.includes(d.dimension));
+    if (lanes.length !== row.dimensions.length) throw new Error(`Unknown discovery lane in: ${row.dimensions.join(', ')}`);
+    const [lane] = agentSpecs(lanes.map((d) => ({ ...d, agentType: row.agentType })), []);
+    return { ...deepClone(lane), ...row, conditionalFlags: [row.conditionalFlag] };
   })];
 }
 
@@ -205,6 +208,8 @@ export function findingSchema(spec, policy) {
     if (item.allOf?.length === 0) delete item.allOf;
   } else {
     item.properties.dimension.description = `Review lane: ${spec.dimensions.join(', ')}.`;
+    // Policy resolves an unknown lane through the reviewer's own dimension rows; without any, the lane is a closed choice.
+    if (!DIMENSIONS.some((row) => row.agentType === spec.agentType)) item.properties.dimension.enum = [...spec.dimensions];
   }
   return {
     type: 'object',
@@ -235,6 +240,11 @@ function discoveryCandidate(raw, spec, occurrence) {
     const name = spec.agentType.split(':').pop();
     if (candidate.id === undefined) candidate.id = `${name}-${occurrence + 1}`;
     if (spec.dimensions.length === 1 && candidate.dimension === undefined) candidate.dimension = spec.dimensions[0];
+    // Another lane's admission field would reroute a finding away from the lane its reviewer chose.
+    if (spec.dimensions.length > 1) {
+      const own = dimensionRow(candidate.dimension)?.admission?.field;
+      for (const { admission } of DIMENSIONS) if (admission && admission.field !== own) delete candidate[admission.field];
+    }
     for (const key of ['removed_test', 'location_status', 'claimed_line_start', 'claimed_line_end', 'line', 'end_line', 'reference_diagnostics', 'change_origin', 'change_relevance']) delete candidate[key];
     candidate.agent = name;
   }
@@ -253,9 +263,9 @@ export async function discover(ctx, input) {
 
   const reviewers = profileFor(policy, ctx.modelProfiles).reviewers;
   const roster = agentSpecs();
-  const profileSkipped = roster.filter((spec) => reviewers !== null && !reviewers.includes(spec.agentType))
-    .map((spec) => spec.agentType);
-  const activeSpecs = roster.filter((spec) => !profileSkipped.includes(spec.agentType) && agentActive(spec, agentFlags));
+  const listed = (spec) => reviewers === null ? !spec.optIn : reviewers.includes(spec.agentType);
+  const profileSkipped = roster.filter((spec) => !spec.optIn && !listed(spec)).map((spec) => spec.agentType);
+  const activeSpecs = roster.filter((spec) => listed(spec) && agentActive(spec, agentFlags));
   const specs = activeSpecs.filter((spec) => spec.dispatch === 'parallel');
   const inventory = inp.removedTests || { status: 'unavailable', items: [], omitted: 0, reason: 'inventory not supplied' };
   const auditDispatched = specs.some((spec) => spec.agentType === AGENT_TYPE_TEST_ANALYZER);

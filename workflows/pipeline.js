@@ -358,14 +358,18 @@ const DIMENSIONS = deepFreeze([
   } : {}) },
   requiredWhenDimension: [...row.requiredWhenDimension, ...(row.admission ? [row.admission.field] : [])],
 })));
+const closedList = (value, allowed) => Array.isArray(value) && value.length > 0
+  && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
 const DISCOVERY_DISPATCHES = deepFreeze(['parallel', 'uncovered']);
-const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimension', 'dispatch', 'conditionalFlag', 'label', 'objective', 'tools', 'color', 'modelOverride'];
+const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimensions', 'dispatch', 'optIn', 'conditionalFlag', 'label', 'objective', 'guidance', 'tools', 'color', 'modelOverride'];
 function discoveryReviewer(row) {
   if (!row || Object.keys(row).length !== DISCOVERY_REVIEWER_KEYS.length
     || DISCOVERY_REVIEWER_KEYS.some((key) => !Object.hasOwn(row, key))
     || !/^code-gauntlet:[a-z][a-z0-9-]*$/.test(row.agentType)
-    || !DIMENSIONS.some((d) => d.dimension === row.dimension)
+    || !closedList(row.dimensions, DIMENSIONS.map((d) => d.dimension))
     || !DISCOVERY_DISPATCHES.includes(row.dispatch)
+    || typeof row.optIn !== 'boolean'
+    || !Array.isArray(row.guidance) || row.guidance.some((name) => typeof name !== 'string' || !name)
     || ![null, DEEP].includes(row.conditionalFlag)
     || !['label', 'objective'].every((key) => typeof row[key] === 'string' && row[key].trim())
     || !Array.isArray(row.tools) || !row.tools.length || row.tools.some((t) => !['Read', 'Grep', 'Glob', 'LSP'].includes(t))
@@ -376,10 +380,15 @@ function discoveryReviewer(row) {
   return row;
 }
 const DISCOVERY_REVIEWERS = deepFreeze([
-  { agentType: 'code-gauntlet:gap-hunter', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: DEEP, label: 'Gap Hunter',
+  { agentType: 'code-gauntlet:gap-hunter', dimensions: ['bug'], dispatch: 'uncovered', optIn: false, conditionalFlag: DEEP, label: 'Gap Hunter',
     objective: 'Focus on the supplied uncovered regions and fact cards; report any defect you find, including findings anchored outside the assignment.',
-    tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },
+    guidance: ['context', 'reporting'], tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },
+  { agentType: 'code-gauntlet:general-reviewer', dimensions: DIMENSIONS.map((d) => d.dimension), dispatch: 'parallel', optIn: true, conditionalFlag: null, label: 'General Review',
+    objective: 'Review the whole change for correctness, error handling, security, effects on consumers, tests, project conventions, documented intent, comment accuracy, type design and simplification.',
+    guidance: ['context', 'coverage', 'investigation', 'reporting', 'changed-anchor', 'lanes', 'rules', 'quality'],
+    tools: ['Read', 'Grep', 'Glob', 'LSP'], color: 'green', modelOverride: 'opus' },
 ].map(discoveryReviewer));
+const OPT_IN_REVIEWERS = deepFreeze(DISCOVERY_REVIEWERS.filter((row) => row.optIn));
 const DISCOVERY_AGENT_TYPES = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map(row => row.agentType))]);
 const VERIFY_REFERENCE_FIELDS = deepFreeze(Object.keys(SOURCE_REFERENCE.properties));
 const VERIFY_REFERENCE_DESCRIPTORS = deepFreeze(Object.fromEntries(Object.entries(Object.assign({}, ...DIMENSIONS.map((row) => row.schemaExtra)))
@@ -619,7 +628,7 @@ const FINDING_TEXT_FIELD_NAMES = deepFreeze([...new Set([
   ...DIMENSIONS.flatMap((dimension) => Object.keys(dimension.schemaExtra || {})),
   ...PIPELINE_FINDING_FIELDS,
 ])]);
-const AGENTS = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map((d) => d.agentType))]);
+const AGENTS = deepFreeze(DISCOVERY_AGENT_TYPES.filter((type) => !OPT_IN_REVIEWERS.some((row) => row.agentType === type)));
 const AGENT_LABELS = deepFreeze({
   'code-gauntlet:bug-detector': 'Correctness & Error Handling',
   'code-gauntlet:security-reviewer': 'Security',
@@ -670,19 +679,17 @@ function modelFor(agentType, policy, dimensions = DIMENSIONS) {
   }, dimensions).model;
 }
 function resolvedDispatchModels(policy) {
-  const types = [...AGENTS, 'code-gauntlet:change-summarizer', ...Object.keys(STAGE_DEFAULTS).map((name) => `code-gauntlet:${name}`)];
+  const types = [...DISCOVERY_AGENT_TYPES, 'code-gauntlet:change-summarizer', ...Object.keys(STAGE_DEFAULTS).map((name) => `code-gauntlet:${name}`)];
   return Object.fromEntries(types.map((type) => [type, modelFor(type, policy)]));
 }
 const PROFILE_DEFAULTS = deepFreeze({
   reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
 });
-const profileList = (value, allowed) => Array.isArray(value) && value.length > 0
-  && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
 function validInlineBar(bar) {
   return bar === null || (Array.isArray(bar) && bar.length > 0 && bar.every((row) => isPlainObject(row)
     && Object.keys(row).every((key) => ['agents', 'consequences'].includes(key))
     && (!Object.hasOwn(row, 'agents') || (Number.isSafeInteger(row.agents) && row.agents > 0))
-    && (!Object.hasOwn(row, 'consequences') || profileList(row.consequences, CONSEQUENCE_ORDER))));
+    && (!Object.hasOwn(row, 'consequences') || closedList(row.consequences, CONSEQUENCE_ORDER))));
 }
 function modelProfile(row) {
   const agents = Object.keys(resolvedDispatchModels({})).map((type) => type.split(':').pop());
@@ -694,7 +701,7 @@ function modelProfile(row) {
   const profile = { ...PROFILE_DEFAULTS, ...row };
   if (!['finding', 'issue', 'off'].includes(profile.challenge)
     || !validInlineBar(profile.inlineBar)
-    || !(profile.reviewers === null || profileList(profile.reviewers, DISCOVERY_AGENT_TYPES))) {
+    || !(profile.reviewers === null || closedList(profile.reviewers, DISCOVERY_AGENT_TYPES))) {
     throw new Error('Invalid model profile pipeline settings');
   }
   return profile;
@@ -710,7 +717,7 @@ const MODEL_PROFILES = deepFreeze(Object.fromEntries(Object.entries({
     reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
   },
   'claude-opus-5-5': {
-    effort: { 'security-reviewer': 'high' },
+    effort: { 'security-reviewer': 'high', 'general-reviewer': 'high' },
     reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
   },
 }).map(([id, row]) => [id, modelProfile(row)])));
@@ -2841,8 +2848,9 @@ function agentSpecs(dims = DIMENSIONS, reviewers = dims === DIMENSIONS ? DISCOVE
     const spec = byAgent.get(a);
     spec.requiredExtra = intersectRequiredExtra(spec.rows);
     spec.conditionalRequired = spec.rows
-      .filter((r) => (r.requiredWhenDimension || []).length)
-      .map((r) => ({ dimension: r.dimension, required: [...r.requiredWhenDimension].sort() }))
+      .map((r) => ({ dimension: r.dimension, required: [...(r.requiredWhenDimension || []),
+        ...(r.requiredExtra || []).filter((field) => !spec.requiredExtra.includes(field))].sort() }))
+      .filter((r) => r.required.length)
       .sort((a1, b1) => a1.dimension.localeCompare(b1.dimension));
     spec.admissionRequired = spec.rows.flatMap((row) => row.admission ? Object.entries(row.admission.kinds)
       .filter(([, kind]) => kind.required.length || kind.anyOf?.length)
@@ -2853,9 +2861,10 @@ function agentSpecs(dims = DIMENSIONS, reviewers = dims === DIMENSIONS ? DISCOVE
   });
   return [...primary, ...reviewers.map((raw) => {
     const row = discoveryReviewer(raw);
-    const lane = agentSpecs(dims.filter((d) => d.dimension === row.dimension), [])[0];
-    if (!lane) throw new Error(`Unknown discovery lane: ${row.dimension}`);
-    return { ...deepClone(lane), ...row, dimensions: [row.dimension], conditionalFlags: [row.conditionalFlag] };
+    const lanes = dims.filter((d) => row.dimensions.includes(d.dimension));
+    if (lanes.length !== row.dimensions.length) throw new Error(`Unknown discovery lane in: ${row.dimensions.join(', ')}`);
+    const [lane] = agentSpecs(lanes.map((d) => ({ ...d, agentType: row.agentType })), []);
+    return { ...deepClone(lane), ...row, conditionalFlags: [row.conditionalFlag] };
   })];
 }
 function agentActive(spec, agentFlags) {
@@ -2916,6 +2925,7 @@ function findingSchema(spec, policy) {
     if (item.allOf?.length === 0) delete item.allOf;
   } else {
     item.properties.dimension.description = `Review lane: ${spec.dimensions.join(', ')}.`;
+    if (!DIMENSIONS.some((row) => row.agentType === spec.agentType)) item.properties.dimension.enum = [...spec.dimensions];
   }
   return {
     type: 'object',
@@ -2943,6 +2953,10 @@ function discoveryCandidate(raw, spec, occurrence) {
     const name = spec.agentType.split(':').pop();
     if (candidate.id === undefined) candidate.id = `${name}-${occurrence + 1}`;
     if (spec.dimensions.length === 1 && candidate.dimension === undefined) candidate.dimension = spec.dimensions[0];
+    if (spec.dimensions.length > 1) {
+      const own = dimensionRow(candidate.dimension)?.admission?.field;
+      for (const { admission } of DIMENSIONS) if (admission && admission.field !== own) delete candidate[admission.field];
+    }
     for (const key of ['removed_test', 'location_status', 'claimed_line_start', 'claimed_line_end', 'line', 'end_line', 'reference_diagnostics', 'change_origin', 'change_relevance']) delete candidate[key];
     candidate.agent = name;
   }
@@ -2957,9 +2971,9 @@ async function discover(ctx, input) {
   const hasPlan = inp.discoveryPlanRef !== undefined || inp.discoveryPlan !== undefined;
   const reviewers = profileFor(policy, ctx.modelProfiles).reviewers;
   const roster = agentSpecs();
-  const profileSkipped = roster.filter((spec) => reviewers !== null && !reviewers.includes(spec.agentType))
-    .map((spec) => spec.agentType);
-  const activeSpecs = roster.filter((spec) => !profileSkipped.includes(spec.agentType) && agentActive(spec, agentFlags));
+  const listed = (spec) => reviewers === null ? !spec.optIn : reviewers.includes(spec.agentType);
+  const profileSkipped = roster.filter((spec) => !spec.optIn && !listed(spec)).map((spec) => spec.agentType);
+  const activeSpecs = roster.filter((spec) => listed(spec) && agentActive(spec, agentFlags));
   const specs = activeSpecs.filter((spec) => spec.dispatch === 'parallel');
   const inventory = inp.removedTests || { status: 'unavailable', items: [], omitted: 0, reason: 'inventory not supplied' };
   const auditDispatched = specs.some((spec) => spec.agentType === AGENT_TYPE_TEST_ANALYZER);
@@ -4652,12 +4666,14 @@ function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
   const degradedSet = new Set((Array.isArray(inp.degraded) ? inp.degraded : []).map(reportAsText));
   const owner = dimensionOwnerMap(dimensions);
   const profileSkipped = new Set((Array.isArray(inp.profileSkipped) ? inp.profileSkipped : []).filter((agentType) => AGENTS.includes(agentType)));
-  const agents = [...new Set([...dimensions.map((dimension) => dimension.agentType), ...profileSkipped])];
+  const optIn = OPT_IN_REVIEWERS.filter((row) => dispatchedSet.has(row.agentType));
+  const agents = [...new Set([...dimensions.map((dimension) => dimension.agentType), ...profileSkipped, ...optIn.map((row) => row.agentType)])];
   const byAgent = new Map(agents.map((agent) => [agent, []]));
   const unverifiedByAgent = new Map(agents.map((agent) => [agent, []]));
   const bucketFinding = (buckets, finding) => {
-    const dimension = safeReportField(finding, 'dimension');
-    const agentType = owner[dimension];
+    const agent = safeReportField(finding, 'agent');
+    const agentType = optIn.find((row) => row.agentType.split(':').pop() === agent)?.agentType
+      || owner[safeReportField(finding, 'dimension')];
     if (agentType && buckets.has(agentType)) buckets.get(agentType).push(finding);
   };
   for (const finding of (inp.findings || [])) bucketFinding(byAgent, finding);
@@ -4667,7 +4683,8 @@ function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
     const rowUnverified = unverifiedByAgent.get(agentType);
     const n = rowFindings.length;
     const m = rowUnverified.length;
-    const dims = dimensions.filter((d) => d.agentType === agentType).map((d) => d.dimension);
+    const dims = optIn.find((row) => row.agentType === agentType)?.dimensions
+      || dimensions.filter((d) => d.agentType === agentType).map((d) => d.dimension);
     const isDegraded = dims.some((d) => degradedSet.has(d));
     const isDispatched = dispatchedSet.has(agentType);
     const label = AGENT_LABELS[agentType] || agentType;
@@ -5331,8 +5348,9 @@ function methodologyRows(input, rawFindings) {
   if (pinsModelIds(provider) && policy.mappedAliases?.length) {
     rows.push(['User tier mapping', policy.mappedAliases.map((alias) => inline(alias)).join(', ')]);
   }
+  const optIn = OPT_IN_REVIEWERS.map((row) => row.agentType).filter((type) => input.dimensions?.dispatched?.includes?.(type));
   const stageTypes = [
-    'change-summarizer', ...AGENTS.map((agentType) => agentType.split(':').pop()),
+    'change-summarizer', ...[...AGENTS, ...optIn].map((agentType) => agentType.split(':').pop()),
     ...Object.keys(STAGE_DEFAULTS),
   ];
   const models = stageTypes.map((agentType) => {

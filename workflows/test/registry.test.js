@@ -30,7 +30,8 @@ for (const { name, pattern, input, expected } of PATTERN_ROWS) {
 test('supplemental reviewer dispatch and row shape are closed', async () => {
   const { discoveryReviewer, DISCOVERY_REVIEWERS } = await import('../src/registry.js');
   const row = DISCOVERY_REVIEWERS[0];
-  for (const invalid of [{ ...row, dispatch: 'later' }, { ...row, unknown: true }, { ...row, tools: undefined }]) {
+  for (const invalid of [{ ...row, dispatch: 'later' }, { ...row, unknown: true }, { ...row, tools: undefined },
+    { ...row, dimensions: ['unknown'] }, { ...row, dimensions: [] }, { ...row, optIn: undefined }, { ...row, guidance: undefined }]) {
     assert.throws(() => discoveryReviewer(invalid), /Invalid discovery reviewer/);
   }
 });
