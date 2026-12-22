@@ -2,6 +2,47 @@
 
 <!-- version list -->
 
+## v4.1.5 (2026-12-22)
+
+### Bug Fixes
+
+- Judge a group's severity by every member and tidy the review findings
+  ([#627](https://github.com/liatrio-labs/claude-code-gauntlet/pull/627),
+  [`a0184e1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/a0184e104dd90388b1e22b6bbda28e74c54a32c5))
+
+- Keep the grouper's input unchanged and tolerate older score packets
+  ([#627](https://github.com/liatrio-labs/claude-code-gauntlet/pull/627),
+  [`a0184e1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/a0184e104dd90388b1e22b6bbda28e74c54a32c5))
+
+- Rate confirmed failures medium or higher and rank agreed findings first
+  ([#627](https://github.com/liatrio-labs/claude-code-gauntlet/pull/627),
+  [`a0184e1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/a0184e104dd90388b1e22b6bbda28e74c54a32c5))
+
+- Rate confirmed failures medium or higher and rank corroborated findings first
+  ([#627](https://github.com/liatrio-labs/claude-code-gauntlet/pull/627),
+  [`a0184e1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/a0184e104dd90388b1e22b6bbda28e74c54a32c5))
+
+### Chores
+
+- Point the next-issue skill at any open issue
+  ([#614](https://github.com/liatrio-labs/claude-code-gauntlet/pull/614),
+  [`c9f3c3e`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/c9f3c3eef314af06909164cb97a5fa48119eb24b))
+
+- **deps**: Bump the actions group across 1 directory with 5 updates
+  ([#613](https://github.com/liatrio-labs/claude-code-gauntlet/pull/613),
+  [`43dc7df`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/43dc7dfec74d27e107ceccc436427e8a5660557b))
+
+- **deps**: Bump the actions group across 1 directory with 5 updates
+  ([#611](https://github.com/liatrio-labs/claude-code-gauntlet/pull/611),
+  [`87ac0e3`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/87ac0e388f0a5a5a8eb7a6e061acf9e2664fefdd))
+
+### Documentation
+
+- Add working rules to AGENTS.md
+  ([#615](https://github.com/liatrio-labs/claude-code-gauntlet/pull/615),
+  [`104758b`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/104758b799c9dea20e26d69c47646948dafd26a5))
+
+
 ## v4.1.4 (2026-11-17)
 
 ### Bug Fixes
