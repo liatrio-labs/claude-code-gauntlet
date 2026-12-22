@@ -8,7 +8,6 @@ hostile build script. It is not a boundary for code written to attack this harne
 """
 
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -21,7 +20,6 @@ __all__ = [
     "confine",
     "isolation_mode",
     "own_objects",
-    "project_slug",
 ]
 
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -51,8 +49,7 @@ _PROFILE = """(version 1)
 (allow file-read-data {readable})
 (deny file-read-data {closed})
 (allow file-read-data (subpath (param "HARNESS")) {mirrors})
-(allow file-read-data file-write* {writable}
-  (require-all (regex (param "TMP_FILES")) (vnode-type REGULAR-FILE)))
+(allow file-read-data file-write* {writable})
 (deny file-read-data file-write* {hidden})
 (deny file-write-unlink {roots} {kept} (literal (param "CONFIG_LINK")))
 (deny file-write* (literal (param "KEYCHAIN_LINK")))
@@ -117,16 +114,10 @@ def own_objects(env, worktree, folder):
     env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = found.stdout.strip()
 
 
-def project_slug(worktree):
-    """The folder name Claude Code files a working directory's sessions under."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(Path(worktree).resolve()))
-
-
-def confine(cmd, env, *, plugin, worktree, work, mirrors, hidden=()):
+def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     """The command that runs ``cmd`` with no MCP tool and no file outside this review.
 
-    ``worktree`` is where it runs, and ``work`` lists the other folders it writes, beside its
-    isolated home and login. The git
+    ``work`` lists the folders the review writes, beside its isolated home and login. The git
     ``mirrors`` behind the worktree are read-only, because the harness runs git in them later.
     ``plugin`` is readable except for its bench folder and history, which hold the answer keys;
     the harness code stays readable for the pinned `gh` stand-in. ``hidden`` closes files inside
@@ -145,20 +136,13 @@ def confine(cmd, env, *, plugin, worktree, work, mirrors, hidden=()):
     readable += [operator / name for name in _RUNTIMES]
     if env.get("GH_CONFIG_DIR"):
         readable.append(Path(env["GH_CONFIG_DIR"]))
-    scratch = Path(f"/private/tmp/claude-{os.getuid()}")
-    roots = [Path(path) for path in (worktree, *work)]
-    own_scratch = scratch / project_slug(worktree)
-    for path in (*roots, own_scratch):
+    roots = [Path(path) for path in work]
+    for path in roots:
         if path.is_symlink():
             raise IsolationError(
                 f"{path} is a link, so a review could aim it anywhere."
             )
-    writable = [
-        *roots,
-        own_scratch,
-        Path(env["HOME"]),
-        Path(env["CLAUDE_CONFIG_DIR"]),
-    ]
+    writable = [*roots, Path(env["HOME"]), Path(env["CLAUDE_CONFIG_DIR"])]
     keychains = Path(env["HOME"]) / "Library" / "Keychains"
     if keychains.is_symlink():
         # A borrowed login lives there, and Claude Code saves its refreshed token back.
@@ -166,9 +150,8 @@ def confine(cmd, env, *, plugin, worktree, work, mirrors, hidden=()):
     params = {
         "OPERATOR": operator,
         "HARNESS": Path(__file__).resolve().parent,
-        # Other sessions keep scratch folders here. Claude Code's own loose files stay usable.
-        "TMP": scratch,
-        "TMP_FILES": f"^{scratch}/[^/]+$",
+        # Other sessions keep scratch files here; the review gets its own through the env.
+        "TMP": Path(f"/private/tmp/claude-{os.getuid()}"),
         # The next review's grants follow these two links, so no review may replace them.
         "CONFIG_LINK": home / "config",
         "KEYCHAIN_LINK": home / "Library" / "Keychains",

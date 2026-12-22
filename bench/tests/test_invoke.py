@@ -12,6 +12,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -251,6 +252,28 @@ def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
     assert keychains.exists() == (Path.home() / "Library" / "Keychains").is_dir()
 
 
+def test_the_wait_script_looks_in_the_temp_folder_a_review_uses(tmp_path):
+    ambient = {**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": "example-token"}
+    env = build_env(PR, tmp_path / "runs" / "r1", ambient, child_auth="subscription")
+    owner = f"claude-{os.getuid()}" if hasattr(os, "getuid") else "claude"
+    tasks = Path(env["CLAUDE_CODE_TMPDIR"]) / owner / "-worktree" / "session" / "tasks"
+    tasks.mkdir(parents=True)
+    look = (
+        "import glob, os; from gauntlet import tasks\n"
+        "for root in tasks.roots_from_environment(os.environ).directories:\n"
+        "    print(*glob.glob(os.path.join(glob.escape(root), tasks.TASK_OUTPUT_DIR_GLOB)))"
+    )
+    env["PYTHONPATH"] = str(Path(invoke.__file__).parents[2] / "scripts")
+    found = subprocess.run(
+        [sys.executable, "-c", look],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert found.stdout.split("\n")[0] == str(tasks)
+
+
 def test_build_env_strips_model_mappings_in_both_auth_modes(tmp_path, monkeypatch):
     monkeypatch.setattr(invoke, "_load_dotenv_key", lambda path, key: None)
     aliases = ("SONNET", "OPUS", "HAIKU", "FABLE")
@@ -327,7 +350,8 @@ class BuildEnvTest(InvokeTestBase):
         env = build_env(PR, self.run_dir, ambient)
         self.assertEqual(
             {key for key in env if key.startswith("CODE_GAUNTLET_")},
-            set(invoke.BENCH_ENV) | {"CODE_GAUNTLET_OUTPUT_DIR"},
+            set(invoke.BENCH_ENV)
+            | {"CODE_GAUNTLET_OUTPUT_DIR", "CODE_GAUNTLET_TASK_ROOTS"},
         )
         self.assertEqual(env["CODE_GAUNTLET_HEADLESS"], "1")
         self.assertEqual(env["OTHER"], "preserved")
@@ -1341,7 +1365,7 @@ class PluginIdentityGuardTest(InvokeTestBase):
             home
             / "config"
             / "projects"
-            / invoke.project_slug(self.worktree)
+            / invoke._project_slug(self.worktree)
             / "sess"
             / "workflows"
             / "wf_by_name.json"
@@ -1920,7 +1944,7 @@ class WorkflowScriptPathScanTest(unittest.TestCase):
         theirs = Path(self.tmp) / "theirs" / "worktree"
         for worktree in (mine, theirs):
             self.wf_dir = (
-                self.home / "config" / "projects" / invoke.project_slug(worktree)
+                self.home / "config" / "projects" / invoke._project_slug(worktree)
             )
             self.wf_dir.mkdir(parents=True)
             self._write(f"wf_{worktree.parent.name}.json", {"scriptPath": "/x.js"})

@@ -353,7 +353,7 @@ class ArtifactCaptureTest(RunTestBase):
                 claude_home
                 / "config"
                 / "projects"
-                / run.invoke.project_slug(worktree)
+                / run.invoke._project_slug(worktree)
                 / "session"
                 / "workflows"
                 / "wf_live-0001.json"

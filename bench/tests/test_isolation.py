@@ -1,7 +1,5 @@
 """What a confined review can and cannot reach, tried through the real sandbox."""
 
-import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -55,7 +53,6 @@ def machine(tmp_path, monkeypatch):
             list(cmd),
             env,
             plugin=home / "repo",
-            worktree=run / "pr-1" / "worktree",
             work=[run / "pr-1"],
             mirrors=bench / "workspace" / "mirrors",
             hidden=[files["hidden"]],
@@ -111,28 +108,6 @@ def test_a_review_writes_only_inside_its_run(machine):
 def test_a_review_cannot_hand_work_to_a_process_outside(machine, launcher):
     _, attempt = machine
     assert not attempt(*launcher)
-
-
-@macos
-def test_a_review_uses_only_its_own_scratch_folder(machine):
-    files, attempt = machine
-    scratch = Path(f"/private/tmp/claude-{os.getuid()}")
-    mine = scratch / isolation.project_slug(files["source"].parent)
-    other = scratch / f"{mine.name}-other"
-    other.mkdir(parents=True)
-    try:
-        assert attempt("mkdir", "-p", str(mine / "tasks"))
-        assert not attempt("touch", str(other / "note"))
-        assert not attempt("ls", str(other))
-        assert not attempt("mv", str(other), str(mine / "taken"))
-        assert not attempt("ln", "-s", "/", str(scratch / f"{mine.name}-link"))
-        loose = scratch / f"{mine.name}.json"
-        assert attempt("touch", str(loose))
-        loose.unlink()
-        assert not attempt("ls", str(scratch))
-    finally:
-        shutil.rmtree(mine, ignore_errors=True)
-        shutil.rmtree(other)
 
 
 @macos
@@ -209,12 +184,7 @@ def test_every_review_starts_without_connectors_or_mcp_tools(tmp_path):
 
     def confined(*args):
         return isolation.confine(
-            ["claude", *args],
-            env,
-            plugin=tmp_path,
-            worktree=tmp_path,
-            work=[tmp_path],
-            mirrors=tmp_path,
+            ["claude", *args], env, plugin=tmp_path, work=[tmp_path], mirrors=tmp_path
         )
 
     assert confined("-p")[1:3] == ["--disallowedTools", "mcp__*"]
