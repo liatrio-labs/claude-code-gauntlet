@@ -17,7 +17,14 @@ import gauntlet.marker as review_marker
 import pytest
 from gauntlet.delivery import compose
 from gauntlet.delivery.input import Finding, ReviewInput
-from gauntlet.forge import JsonFetch, Platform, PostRequest, PostResult, ReviewTarget
+from gauntlet.forge import (
+    GitHub,
+    JsonFetch,
+    Platform,
+    PostRequest,
+    PostResult,
+    ReviewTarget,
+)
 from gauntlet.marker import FindingMarkerWire
 from gauntlet.prior_review import PriorDelivery
 
@@ -79,14 +86,14 @@ def test_direct_sessions_interleave_live_and_dry_delivery(
                         },
                     ),
                     facts,
-                    forge=FakeForge(),
+                    forge=cast(GitHub, FakeForge()),
                     session=dry,
                 )
             return super().submit(request)
 
     version = {
         "base_commit_sha": "base",
-        "head_commit_sha": "head",
+        "head_commit_sha": SHA,
         "start_commit_sha": "start",
     }
     forge = InterleavingForge(refs=[JsonFetch([version], None)])
@@ -186,7 +193,7 @@ def _deliver(
                     [
                         {
                             "base_commit_sha": "base",
-                            "head_commit_sha": "head",
+                            "head_commit_sha": SHA,
                             "start_commit_sha": "start",
                         }
                     ],
@@ -212,7 +219,10 @@ def _deliver(
     ):
         if platform == "github":
             post_review.post_github(
-                data, diff_facts(lines, line_texts=texts), forge=fake, session=session
+                data,
+                diff_facts(lines, line_texts=texts),
+                forge=cast(GitHub, fake),
+                session=session,
             )
         else:
             assert isinstance(fake, FakeGitLab)

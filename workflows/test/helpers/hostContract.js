@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { loadPipeline, parallel, plainCopy } from '../../host/pipelineHost.js';
 import { validArgs } from './argsFixtures.js';
-import { makeCtx, makeFinding } from './pipelineMock.js';
+import { asDispatched, makeCtx, makeFinding } from './pipelineMock.js';
 import { challengeOutput } from './persistFixtures.js';
 
 const NULLABLE = { type: 'object', required: ['path', 'inDiff'], additionalProperties: false,
@@ -27,11 +27,11 @@ function reviewAnswers(args, findings) {
   const { agent } = makeCtx(args, { findings });
   let reported = false;
   return async (prompt, options) => {
-    if (!options.schema.properties.findings) return agent(prompt, options);
+    if (!options.schema.properties.findings) return asDispatched(await agent(prompt, options), options.schema);
     const mine = reported ? [] : findings;
     reported = true;
-    return { findings: mine, complete: true, total_seen: mine.length,
-      ...(options.schema.properties.removed_test_audit ? { removed_test_audit: [] } : {}) };
+    return asDispatched({ findings: mine, complete: true, total_seen: mine.length,
+      ...(options.schema.properties.removed_test_audit ? { removed_test_audit: [] } : {}) }, options.schema);
   };
 }
 
@@ -53,7 +53,7 @@ const labelled = (prefix) => ({ label }) => label.startsWith(prefix);
 const lost = () => { throw new Error('connection lost'); };
 
 export function hostContract(name, makeHost, { pipeline = loadPipeline() } = {}) {
-  const findings = ['F1', 'F2', 'F3'].map((id) => makeFinding(id));
+  const findings = ['F1', 'F2', 'F3'].map((id) => makeFinding(id, { evidence: 'The caller passes null.' }));
 
   test(`${name}: agent delivers the request and returns a plain answer`, async () => {
     let seen;

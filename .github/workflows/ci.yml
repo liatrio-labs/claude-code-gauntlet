@@ -146,6 +146,9 @@ jobs:
             workflows/test/*.test.js \
             && node workflows/test/tools/check_coverage_presence.mjs "$LCOV"
 
+      - name: Run runner tests
+        run: node --test runner/test/*.test.js
+
       - name: Verify committed bundle matches a fresh build
         run: |
           node workflows/build.js

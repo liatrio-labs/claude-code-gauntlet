@@ -12,7 +12,8 @@
         "side": "RIGHT",
         "body": "**🟡 [MEDIUM] Anchored fix downgrades**\n\nThe anchored line's own patch states no end_line.\n\n⚔️ *Code Gauntlet*"
       }
-    ]
+    ],
+    "commit_id": "deadbeefcafe1234deadbeefcafe1234deadbeef"
   },
   "skipped": [
     "suggested-fix downgraded: b/src/edited.py:2 (missing_end_line)",

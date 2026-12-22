@@ -211,3 +211,14 @@ export function makeCtx(args, opts = {}) {
 
   return { calls, violations, agent: async (...args) => plainCopy(await dispatchAgent(...args)), parallel };
 }
+
+// makeCtx answers with stored shapes: findings with fields a reviewer may not send, and verdicts
+// without the comment a reader must write. A host that checks answers needs the dispatched shape.
+export function asDispatched(answer, schema) {
+  const allowed = schema.properties.findings?.items.properties;
+  if (allowed) answer.findings = answer.findings.map((finding) => Object.fromEntries(Object.entries(finding).filter(([key]) => key in allowed)));
+  for (const verdict of [...(answer.validations ?? []), ...(answer.verdict ? [answer.verdict] : [])]) {
+    verdict.comment = { title: 'Broken', body: 'It breaks.', fix: '' };
+  }
+  return answer;
+}
