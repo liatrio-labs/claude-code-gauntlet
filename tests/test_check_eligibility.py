@@ -8,23 +8,23 @@ from gauntlet import eligibility, proc
 from tests.support.pr_files import FIXTURES, fake_files_forge, github_view, gitlab_view
 
 CASES = [
-    ("interactive", "CLOSED", True, "review", "", "stop", "closed"),
-    ("headless", "MERGED", False, "review", "src/code", "proceed", None),
-    ("interactive", "OPEN", True, "review", "src/code", "ask_draft", None),
+    ("interactive", "closed", True, "review", "", "stop", "closed"),
+    ("headless", "merged", False, "review", "src/code", "proceed", None),
+    ("interactive", "open", True, "review", "src/code", "ask_draft", None),
     (
         "headless",
-        "OPEN",
+        "open",
         False,
         "review",
         "timeout",
         "proceed",
         "file listing failed: Command 'gh' timed out after 180 seconds",
     ),
-    ("headless", "OPEN", True, "review", "src/code", "proceed", None),
-    ("headless", "OPEN", True, "skip", None, "stop", "draft_policy=skip"),
+    ("headless", "open", True, "review", "src/code", "proceed", None),
+    ("headless", "open", True, "skip", None, "stop", "draft_policy=skip"),
     (
         "interactive",
-        "OPEN",
+        "open",
         True,
         "review",
         None,
@@ -33,7 +33,7 @@ CASES = [
     ),
     (
         "headless",
-        "OPEN",
+        "open",
         False,
         "review",
         None,
@@ -42,16 +42,16 @@ CASES = [
     ),
     (
         "interactive",
-        "OPEN",
+        "open",
         True,
         "review",
         "nested/yarn.lock",
         "stop",
         "lockfile-only",
     ),
-    ("headless", "OPEN", True, "skip", "", "stop", "no changes"),
-    ("headless", "CLOSED", False, "review", "yarn.lock", "stop", "lockfile-only"),
-    ("headless", "OPEN", False, "skip", "yarn.lock\nsrc/code", "proceed", None),
+    ("headless", "open", True, "skip", "", "stop", "no changes"),
+    ("headless", "closed", False, "review", "yarn.lock", "stop", "lockfile-only"),
+    ("headless", "open", False, "skip", "yarn.lock\nsrc/code", "proceed", None),
 ]
 
 
@@ -82,7 +82,7 @@ def test_verdict_matrix(
     assert json.loads(result.stdout) == {
         "verdict": verdict,
         "reason": reason,
-        "state": state.lower(),
+        "state": state,
         "draft": draft,
     }
     assert len(calls) == 2
@@ -114,8 +114,8 @@ def test_other_names_proceed(path, monkeypatch, tmp_path, invoke):
     [
         ("", "forbidden", 1),
         ("[]", "", 0),
-        ('{"state":"unknown","isDraft":false}', "", 0),
-        ('{"state":"OPEN","isDraft":"false"}', "", 0),
+        github_view(state="unknown"),
+        github_view(draft="false"),
         OSError("missing gh"),
     ],
 )
@@ -129,10 +129,7 @@ def test_state_failure_is_fatal(facts, monkeypatch, tmp_path, invoke):
 
 
 def test_unusable_pr_url_discloses_listing_failure(monkeypatch, tmp_path, invoke):
-    fake_files_forge(
-        monkeypatch,
-        (json.dumps({"state": "OPEN", "isDraft": False, "url": "wrong"}), "", 0),
-    )
+    fake_files_forge(monkeypatch, github_view(html_url="wrong"))
     result = _invoke(invoke, tmp_path)
     assert json.loads(result.stdout)["verdict"] == "proceed"
     assert "file listing failed" in json.loads(result.stdout)["reason"]

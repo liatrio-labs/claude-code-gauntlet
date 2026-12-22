@@ -5,7 +5,7 @@ import os
 import sys
 
 import pytest
-from gauntlet.forge import GitHub, ReviewTarget
+from gauntlet.forge import GitHub, PullView, ReviewTarget, parse_pr_url
 
 from bench import run
 from bench.runner import anchors, invoke, mirrors, pinned_gh
@@ -288,15 +288,16 @@ def installed(tmp_path, pinned, monkeypatch):
 
 def test_the_pinned_gh_answers_every_call_the_plugin_makes(installed, pinned):
     forge, target = GitHub(), ReviewTarget("octo", "widget", 7)
-    view, _, status = forge.pr_view(7, capture_description=True)
-    assert status == 0
-    assert json.loads(view) == {
-        "state": "OPEN",
-        "isDraft": False,
-        "url": "https://github.com/octo/widget/pull/7",
-        "headRefOid": pinned["head_sha"],
-        "body": "why",
-    }
+    url = "https://github.com/octo/widget/pull/7"
+    assert forge.pull(parse_pr_url("github", url)) == PullView(
+        state="open",
+        draft=False,
+        url=url,
+        head_sha=pinned["head_sha"],
+        title="Add two",
+        body="why",
+        changes_count=None,
+    )
     names, _, _ = forge.file_names(target)
     assert [json.loads(line) for line in names.splitlines()] == ["a.py", "né w.py"]
     assert "+two" in forge.diff(target)[0]
@@ -312,6 +313,7 @@ def test_the_pinned_gh_answers_every_call_the_plugin_makes(installed, pinned):
         ["pr", "view", "7", "--comments"],
         ["pr", "diff", "7", "--repo", "octo/other"],
         ["api", "repos/octo/widget/pulls/7/comments"],
+        ["api", "-H", "Accept: text/html", "repos/octo/widget/pulls/7"],
         ["auth", "token"],
     ],
 )

@@ -141,7 +141,7 @@ def _description_child():
     fake_claude.main()
     if "--version" in sys.argv:
         return
-    head, _, target, body = _fetch("github", 1, True)
+    head, _, target, body = _fetch("github", "1", True)
     output = Path(os.environ["CODE_GAUNTLET_OUTPUT_DIR"])
     snapshot = dict(head_sha_full=head, target=target, body=body)
     (output / "pr-description.json").write_text(json.dumps(snapshot), encoding="utf-8")

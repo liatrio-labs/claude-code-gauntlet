@@ -12,7 +12,7 @@ with (source / "forge-calls.jsonl").open("a", encoding="utf-8") as stream:
 if args[:2] == ["pr", "view"] and "--json" in args:
     fields = args[args.index("--json") + 1].split(",")
     print(json.dumps({key: facts[key] for key in fields}))
-elif args[:2] == ["pr", "diff"]:
+elif args[:2] == ["pr", "diff"] or "Accept: application/vnd.github.v3.diff" in args:
     print((source / "diff.patch").read_text(encoding="utf-8"), end="")
 elif args[:2] == ["repo", "view"]:
     print(
@@ -37,8 +37,15 @@ elif args and args[0] == "api":
         print(
             json.dumps(
                 {
+                    "number": facts["number"],
+                    "state": facts["state"].lower(),
+                    "merged": False,
+                    "draft": facts["isDraft"],
+                    "html_url": facts["url"],
+                    "title": facts["title"],
+                    "body": facts["body"],
                     "head": {"sha": facts["headRefOid"]},
-                    "base": {"sha": facts["baseRefOid"]},
+                    "base": {"sha": facts["baseRefOid"], "ref": facts["baseRefName"]},
                 }
             )
         )

@@ -4,17 +4,18 @@ import argparse
 import json
 import re
 import sys
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 from gauntlet import proc
 from gauntlet.cli import CliError, Command, Parser
 from gauntlet.forge import (
     Platform,
+    PullView,
     ReviewTarget,
     gh_hostname,
     make_forge,
     parse_pr_url,
+    parse_pull_ref,
 )
 from gauntlet.git_diff import require_git_range
 
@@ -30,20 +31,14 @@ class FileListing:
         return self.reason is None
 
 
-def fetch_pr_view(
-    platform: Platform, number: int, *, capture_description: bool = False
-) -> dict[str, object]:
+def fetch_pull(platform: Platform, pr: str) -> PullView:
+    """Fetch the PR/MR a ``--pr`` value names, by number or by full URL."""
     try:
-        adapter = make_forge(platform)
-        stdout, stderr, status = adapter.pr_view(
-            number, capture_description=capture_description
-        )
-        if status:
-            raise ValueError(stderr.strip() or f"forge exited {status}")
-        payload = json.loads(stdout)
-        if not isinstance(payload, dict):
-            raise ValueError("view response must be an object")
-        return payload
+        ref = parse_pull_ref(platform, pr)
+    except ValueError as exc:
+        raise CliError(str(exc), 2) from exc
+    try:
+        return make_forge(platform).pull(ref)
     except (OSError, proc.TimeoutExpired, ValueError) as exc:
         raise CliError(f"FAILED: {exc}") from exc
 
@@ -53,11 +48,10 @@ def _records(stdout: str) -> list[str]:
     return [line for line in stdout.split("\n") if line.strip()]
 
 
-def list_pr_files(platform: Platform, view: Mapping[str, object]) -> FileListing:
+def list_pr_files(platform: Platform, view: PullView) -> FileListing:
     paths: list[str] = []
     try:
-        url = view.get("url" if platform == "github" else "web_url")
-        parsed = parse_pr_url(platform, url if isinstance(url, str) else "")
+        parsed = parse_pr_url(platform, view.url or "")
         target = ReviewTarget(parsed.owner, parsed.repo, parsed.number)
         stdout, stderr, status = make_forge(
             platform, gh_hostname(parsed.web_origin)
@@ -85,9 +79,9 @@ def list_pr_files(platform: Platform, view: Mapping[str, object]) -> FileListing
                 if not isinstance(path, str) or not path:
                     raise ValueError("diff entry must have a path")
                 paths.append(path)
-            count = view.get("changes_count")
+            count = view.changes_count
             if (
-                not isinstance(count, str)
+                count is None
                 or re.fullmatch(r"[0-9]+", count) is None
                 or int(count) != len(paths)
             ):
@@ -123,7 +117,7 @@ def _parser() -> Parser:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--platform", choices=("github", "gitlab"))
     mode.add_argument("--git-range")
-    parser.add_argument("--pr", type=int)
+    parser.add_argument("--pr", help="PR/MR number or full URL")
     return parser
 
 
@@ -136,9 +130,7 @@ def _handle(args: argparse.Namespace) -> int:
     else:
         if args.pr is None:
             raise CliError("--pr is required with --platform", 2)
-        if args.pr <= 0:
-            raise CliError("--pr must be positive", 2)
-        listing = list_pr_files(args.platform, fetch_pr_view(args.platform, args.pr))
+        listing = list_pr_files(args.platform, fetch_pull(args.platform, args.pr))
     if listing.failed:
         raise CliError(f"FAILED: {listing.reason}")
     print(json.dumps(listing.paths))

@@ -22,6 +22,7 @@ from tests.support import path_text
 from tests.support import posting as posting_cases
 from tests.support.delivery import admitted_stamp
 from tests.support.forge import FakeForge, FakeGitLab, ForgeCall
+from tests.support.pr_files import fake_git_remotes, github_pull, github_view
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORDED = json.loads(
@@ -654,11 +655,10 @@ def scenario(name, case, tmp_path, *, shell_fixture=False):
         if shell_fixture:
             (fake_bin / "gh").write_text(
                 "#!/bin/sh\n"
-                'if [ "$1" = pr ]; then\n'
-                '  printf \'%s\\n\' \'{"state":"OPEN","isDraft":false,'
-                '"url":"https://github.com/upstream/project/pull/7",'
-                '"headRefOid":"' + FULL + "\"}'\n"
-                "else\n  printf '\"src/code\"\\n'\nfi\n",
+                'case "$*" in\n'
+                "*/files*) printf '\"src/code\"\\n' ;;\n"
+                f"*) printf '%s\\n' '{json.dumps(github_pull(head={'sha': FULL}))}' ;;\n"
+                "esac\n",
                 encoding="utf-8",
             )
             (fake_bin / "gh").chmod(0o755)
@@ -897,28 +897,12 @@ def test_recorded_cli(name, case, tmp_path, invoke, monkeypatch, forge_factory):
     if name in ("check_eligibility", "list_pr_files", "pr_status"):
 
         def eligibility_output(command, **kwargs):
-            if command == [
-                "gh",
-                "pr",
-                "view",
-                "7",
-                "--json",
-                "state,isDraft,url,headRefOid",
-            ]:
+            if command[0] == "git":
+                return fake_git_remotes(command)
+            if command[-1] == "repos/upstream/project/pulls/7":
                 if case == "failure":
                     return "", "forbidden", 1
-                return (
-                    json.dumps(
-                        {
-                            "state": "OPEN",
-                            "isDraft": False,
-                            "url": "https://github.com/upstream/project/pull/7",
-                            "headRefOid": FULL,
-                        }
-                    ),
-                    "",
-                    0,
-                )
+                return github_view(head={"sha": FULL})
             assert command == [
                 "gh",
                 "api",

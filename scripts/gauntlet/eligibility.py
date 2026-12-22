@@ -1,16 +1,14 @@
 """Resolve PR/MR eligibility before checkout or interactive questions."""
 
 import argparse
-from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal, TypedDict, cast
 
 from gauntlet.cli import CliError, Command, Parser, read_stdin_json_object
-from gauntlet.forge import Platform
-from gauntlet.pr_files import FileListing, fetch_pr_view, list_pr_files
+from gauntlet.forge import PullState
+from gauntlet.pr_files import FileListing, fetch_pull, list_pr_files
 
 Verdict = Literal["proceed", "stop", "ask_draft"]
-State = Literal["open", "closed", "merged"]
 Mode = Literal["interactive", "headless"]
 DraftPolicy = Literal["review", "skip"]
 LOCKFILES = frozenset(
@@ -41,53 +39,25 @@ LOCKFILES = frozenset(
 class EligibilityWire(TypedDict):
     verdict: Verdict
     reason: str | None
-    state: State
+    state: PullState
     draft: bool
-
-
-@dataclass(frozen=True, slots=True)
-class Facts:
-    state: State
-    draft: bool
-    view: dict[str, object]
-
-
-def _facts(platform: Platform, number: int) -> Facts:
-    payload = fetch_pr_view(platform, number)
-    states: dict[str, State] = (
-        {"OPEN": "open", "CLOSED": "closed", "MERGED": "merged"}
-        if platform == "github"
-        else {
-            "opened": "open",
-            "closed": "closed",
-            "merged": "merged",
-            "locked": "open",
-        }
-    )
-    raw_state = payload.get("state")
-    if not isinstance(raw_state, str) or raw_state not in states:
-        raise CliError("FAILED: unrecognized PR/MR state")
-    draft = (
-        payload.get("isDraft")
-        if platform == "github"
-        else payload.get("draft", payload.get("work_in_progress"))
-    )
-    if not isinstance(draft, bool):
-        raise CliError("FAILED: draft must be a boolean")
-    return Facts(states[raw_state], draft, payload)
 
 
 def _verdict(
-    facts: Facts, files: FileListing, mode: Mode, policy: DraftPolicy
+    state: PullState,
+    draft: bool,
+    files: FileListing,
+    mode: Mode,
+    policy: DraftPolicy,
 ) -> tuple[Verdict, str | None]:
-    if facts.state != "open" and mode == "interactive":
+    if state != "open" and mode == "interactive":
         return "stop", "closed"
     if files.complete:
         if not files.paths:
             return "stop", "no changes"
         if all(PurePosixPath(path).name in LOCKFILES for path in files.paths):
             return "stop", "lockfile-only"
-    if facts.draft:
+    if draft:
         if mode == "interactive":
             return "ask_draft", files.reason
         if policy == "skip":
@@ -98,7 +68,7 @@ def _verdict(
 def _parser() -> Parser:
     parser = Parser(prog="check_eligibility")
     parser.add_argument("--platform", choices=("github", "gitlab"), required=True)
-    parser.add_argument("--pr", type=int, required=True)
+    parser.add_argument("--pr", required=True, help="PR/MR number or full URL")
     return parser
 
 
@@ -115,16 +85,20 @@ def _handle(args: argparse.Namespace) -> tuple[EligibilityWire, int]:
         mode == "headless" and "draft_policy" not in resolved
     ):
         raise CliError("stdin resolved.draft_policy must be review or skip", 2)
-    if args.pr <= 0:
-        raise CliError("--pr must be positive", 2)
-    facts = _facts(args.platform, args.pr)
-    files = list_pr_files(args.platform, facts.view)
-    verdict, reason = _verdict(facts, files, mode, cast(DraftPolicy, policy))
+    view = fetch_pull(args.platform, args.pr)
+    if view.state is None:
+        raise CliError("FAILED: unrecognized PR/MR state")
+    if view.draft is None:
+        raise CliError("FAILED: draft must be a boolean")
+    files = list_pr_files(args.platform, view)
+    verdict, reason = _verdict(
+        view.state, view.draft, files, mode, cast(DraftPolicy, policy)
+    )
     return {
         "verdict": verdict,
         "reason": reason,
-        "state": facts.state,
-        "draft": facts.draft,
+        "state": view.state,
+        "draft": view.draft,
     }, 0
 
 
