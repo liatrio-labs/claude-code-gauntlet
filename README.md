@@ -155,7 +155,7 @@ The validator and challenger are the two readers of each finding.
 They answer with a fixed verdict, such as confirmed failure, latent defect, or refuted, never a confidence score.
 A latent defect is real but fails only after a future change or under an unusual condition.
 Their two answers settle the final verdict.
-A confirmed failure keeps its severity, and a latent defect drops to low severity.
+A confirmed failure is rated medium or higher, and a latent defect drops to low severity.
 A reader can refute a finding only by citing code, and the plugin checks that citation.
 A security finding is dropped only when both readers refute it.
 If only one reader refutes it, it stays in the report but is not posted.
@@ -163,7 +163,7 @@ Preferences, unverified findings, and complaints about comment wording stay in t
 If verification or validation itself breaks, the report records the gap.
 
 Git blame separates new issues from older ones your changes exposed.
-The older ones drop one severity level and are marked as pre-existing in the report.
+The older ones drop one severity level, though never below medium for a confirmed failure, and are marked as pre-existing in the report.
 When a PR or MR with a posted review gets new commits, an interactive run offers to review only what changed.
 If the earlier reviewed commit is no longer in the branch history, it runs a full review instead.
 

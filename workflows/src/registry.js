@@ -337,7 +337,7 @@ const ASSESSMENT = { type: 'object', properties: {
 // Only code-checked counter-evidence refutes.
 export const VERDICT_ROUTES = deepFreeze({
   confirmed: {
-    present_failure: { route: 'posted', status: 'admitted', tier: 'main' },
+    present_failure: { route: 'posted', status: 'admitted', tier: 'main', severityFloor: 'medium' },
     latent: { route: 'posted-latent', status: 'admitted', tier: 'suggestion', severity: 'low' },
     artifact_defect: { route: 'posted-artifact', status: 'admitted', tier: 'suggestion', severity: 'low' },
     comment_defect: { route: 'report-only', status: 'report_only', tier: 'suggestion', severity: 'low', challenge: true },

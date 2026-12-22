@@ -444,6 +444,13 @@ Its first `RELEASES` entry is the current release: `python3 bench/publish_result
 Active scores and the read-only historical release dashboard appear in separate epoch sections.
 The header identifies the latest ledger entry, so committed inputs reproduce the committed page.
 
+## Known bugs in the first comments
+
+`python bench/top_comments.py RUN[,RUN...] ...` cuts each scored review to its first 4, 5 and 8
+comments and counts the known bugs left, along with how many comments at each severity matched one.
+It prints the posted order beside the order and labels this checkout would give the same comments,
+and calls no model. Each argument is one lane, and a later run in a lane replaces the PRs it reviewed again.
+
 ## What gets written where
 
 Gitignored (`bench/workspace/`, `bench/.env`):

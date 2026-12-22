@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { validateStage, filterStage, challengeStage, selectDelivery } from '../src/reviewStages.js';
 import { VERDICT_ROUTES, VERDICT_PROPERTIES } from '../src/registry.js';
 import { disposeFindings } from '../src/dispose.js';
+import { routeVerdict } from '../src/verdict.js';
 import { evaluateAdmission } from '../src/admission.js';
 import { makeFinding, makeCtx } from './helpers/pipelineMock.js';
 import { validArgs } from './helpers/argsFixtures.js';
@@ -318,4 +319,18 @@ test('a low present failure ranks ahead of an inline latent security finding', (
   const present = evaluateAdmission(makeFinding('present', { severity: 'low', verdict: confirmedAnswer('present_failure'), verdict_route: 'posted', report_tag: 'main', disposition: 'deliver' }));
   const latent = evaluateAdmission(makeFinding('latent', { severity: 'low', dimension: 'security', verdict: confirmedAnswer('latent'), verdict_route: 'posted-latent', report_tag: 'suggestion', disposition: 'deliver' }));
   assert.deepEqual(selectDelivery([latent, present], 1).map((f) => f.id), ['present']);
+});
+
+for (const [reported, posted] of [['low', 'medium'], ['medium', 'medium'], ['high', 'high'], ['critical', 'critical']]) {
+  test(`a confirmed present failure reported ${reported} posts at ${posted}`, async () => {
+    const out = await twoReaders(confirmedAnswer('present_failure'), confirmedAnswer('present_failure'), { severity: reported });
+    assert.equal(out.findings[0].severity, posted);
+    assert.equal(out.findings[0].original_severity, reported === posted ? undefined : reported);
+  });
+}
+
+test('a later verdict starts from the reported severity, not the raised one', () => {
+  const raised = routeVerdict(makeFinding('f', { severity: 'low', verdict: confirmedAnswer('present_failure') }));
+  const settled = routeVerdict({ ...raised, verdict: confirmedAnswer('no_practical_effect') });
+  assert.equal(settled.severity, 'low');
 });

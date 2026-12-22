@@ -429,7 +429,7 @@ const ASSESSMENT = { type: 'object', properties: {
 }, required: ['predicate', 'status', 'references'], additionalProperties: false };
 const VERDICT_ROUTES = deepFreeze({
   confirmed: {
-    present_failure: { route: 'posted', status: 'admitted', tier: 'main' },
+    present_failure: { route: 'posted', status: 'admitted', tier: 'main', severityFloor: 'medium' },
     latent: { route: 'posted-latent', status: 'admitted', tier: 'suggestion', severity: 'low' },
     artifact_defect: { route: 'posted-artifact', status: 'admitted', tier: 'suggestion', severity: 'low' },
     comment_defect: { route: 'report-only', status: 'report_only', tier: 'suggestion', severity: 'low', challenge: true },
@@ -854,20 +854,22 @@ function verdictRule(finding) {
   if (value.claim === 'refuted') return VERDICT_ROUTES.refuted[context.verified ? 'verified' : 'unverified'];
   return value.claim === 'confirmed' ? VERDICT_ROUTES.confirmed[value.consequence] : VERDICT_ROUTES.not_established;
 }
+function raiseTo(floor, severity) {
+  return floor && SEVERITY_ORDER.indexOf(severity) > SEVERITY_ORDER.indexOf(floor) ? floor : severity;
+}
 function routeVerdict(finding) {
   const rule = verdictRule(finding);
-  if (['reachability', 'consequence'].includes(finding.demoted_by) && !rule.severity) {
-    if (finding.original_severity) finding.severity = finding.original_severity;
-    delete finding.demoted_by;
-    delete finding.demotion_reason;
-  }
+  if (finding.original_severity) finding.severity = finding.original_severity;
+  delete finding.demoted_by;
+  delete finding.demotion_reason;
   delete finding.route_reason;
   finding.verdict_route = rule.route;
   delete finding.reachability;
   finding.report_destination = finding.report_tag = rule.tier;
+  const severity = rule.severity ?? raiseTo(rule.severityFloor, finding.severity);
+  if (severity !== finding.severity) finding.original_severity = finding.severity;
+  finding.severity = severity;
   if (rule.severity) {
-    finding.original_severity ??= finding.severity;
-    finding.severity = rule.severity;
     finding.demoted_by = 'consequence';
     finding.demotion_reason = finding.verdict.latent_condition ?? finding.verdict.justification;
   }
@@ -3096,13 +3098,17 @@ function applyValidations(findings, validations) {
 function groupTier(finding) {
   return (finding.report_tag ?? finding.report_destination ?? finding.admission?.tier ?? 'main') === 'main' ? 1 : 0;
 }
-function groupSeverityRank(finding) {
-  const index = SEVERITY_ORDER.indexOf(asText(finding.severity).trim().toLowerCase());
+function severityRank(severity) {
+  const index = SEVERITY_ORDER.indexOf(asText(severity).trim().toLowerCase());
   return index < 0 ? 0 : SEVERITY_ORDER.length - index;
 }
+function groupSeverityRank(finding) { return severityRank(finding.severity); }
+function agentCount(members) { return new Set(members.map((f) => f.agent)).size; }
 function rankKey(finding) {
   const consequence = CONSEQUENCE_ORDER.indexOf(finding.verdict?.consequence);
-  return [-groupSeverityRank(finding), Math.max(0, consequence), (finding.dimension ?? '').toLowerCase() === 'security' ? 0 : 1,
+  const severity = groupSeverityRank(finding);
+  const raised = finding.original_severity && severityRank(finding.original_severity) < severity ? 1 : 0;
+  return [-severity, Math.max(0, consequence), -(finding.agent_count ?? 1), raised, (finding.dimension ?? '').toLowerCase() === 'security' ? 0 : 1,
     finding.origin === 'unknown' ? 1 : 0, -groupTier(finding), deliveryAllows(finding, 'inline') ? 0 : 1,
     asText(finding.file), Number(finding.line_start) || 0, asText(finding.id)];
 }
@@ -3117,7 +3123,7 @@ function groupDelivery(primary, corroborators = []) {
   const members = [primary, ...corroborators];
   const severity = SEVERITY_ORDER[SEVERITY_ORDER.length - Math.max(...members.map(groupSeverityRank))] ?? 'low';
   const tier = members.some((f) => groupTier(f)) ? 'main' : 'suggestion';
-  return { ...primary, severity, report_tag: tier, report_destination: tier };
+  return { ...primary, severity, report_tag: tier, report_destination: tier, agent_count: agentCount(members) };
 }
 // --- admission.js ---
 const resolvedReference = (ref) => canonicalRange(ref) !== null;
@@ -4622,6 +4628,7 @@ function consolidateForReport(findings, delivery = false, sources = new WeakMap(
     if (!corroborators.length) return primary;
     return {
       ...primary,
+      agent_count: agentCount([primary, ...corroborators]),
       sites: [primary, ...corroborators].flatMap((f) => f.sites || []),
       corroborations: corroborators.map((c) => ({
         agent: c.agent,

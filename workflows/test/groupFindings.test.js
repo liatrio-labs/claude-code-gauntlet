@@ -206,7 +206,7 @@ for (const grouping of ['model', 'positional']) for (const [name, overrides] of 
   assert.equal(out.groups[0].tier, 'main');
   assert.equal(out.stats.grouping_placement_tradeoffs, 1);
   const summary = renderPublicSummary(out).body;
-  assert.equal(summary, name === 'severity' ? 'Found 1 issue in this change: 1 critical.' : 'Found 1 issue in this change: 1 low.');
+  assert.equal(summary, `Found 1 issue in this change: 1 ${name === 'severity' ? 'critical' : 'medium'}.`);
   const local = renderReport(out);
   assert.match(local, name === 'severity' ? /### 🔴 Critical[\s\S]*#### finding STRONG/ : /#### finding STRONG/);
   assert.doesNotMatch(local, /#### finding INLINE/);
@@ -289,4 +289,19 @@ for (const count of [0, 1]) test(`grouping is not needed for ${count} candidates
   assert.equal(out.findings.length, count);
   assert.equal(Object.hasOwn(out, 'grouping_reply'), false);
   assert.deepEqual(disposeFindings(out), out);
+});
+
+test('groups several agents reported lead equal severity in delivery and both reports', () => {
+  const at = (id, agent, fields = {}) => makeFinding(id, { file: `${id}.js`, agent, severity: 'medium', ...fields });
+  const out = disposeFindings({ findings: [
+    at('A-RAISED', 'bug-detector', { original_severity: 'low' }), at('B-ONE', 'bug-detector'),
+    at('C-REPEAT', 'bug-detector'), at('C-REPEAT2', 'bug-detector'),
+    at('D-PAIR', 'bug-detector'), at('D-PAIR2', 'security-reviewer'), at('E-HIGH', 'bug-detector', { severity: 'high' }),
+  ], grouping_reply: { groups: [{ finding_ids: ['C-REPEAT', 'C-REPEAT2'] }, { finding_ids: ['D-PAIR', 'D-PAIR2'] }] } });
+  const expected = ['E-HIGH', 'D-PAIR', 'B-ONE', 'C-REPEAT', 'A-RAISED'];
+  const leads = new Set(expected);
+  assert.deepEqual(selectDelivery(out.findings).map((f) => f.id).filter((id) => leads.has(id)), expected);
+  const order = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+  assert.deepEqual(order(renderReport(out), /#### finding (\S+)/g), expected);
+  assert.deepEqual(order(renderPublicSummary(out).body, /`([A-E]-\w+)\.js/g), expected);
 });
