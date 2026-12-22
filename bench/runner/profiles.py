@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Literal
 from bench.runner.epochs import PROFILE_CATEGORIES, Profile, in_profile
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
-_SEVERITY_RE = re.compile(rf"\[({'|'.join(SEVERITIES)})\]", re.IGNORECASE)
+# A label, and not an index such as ``bounds[high]`` in quoted code.
+_SEVERITY_RE = re.compile(rf"(?<!\w)\[({'|'.join(SEVERITIES)})\]", re.IGNORECASE)
 # The comment counts results are reported at, to compare reviewers that post different
 # amounts as if each had been held to the same length.
 COMMENT_LIMITS = (4, 5, 8)

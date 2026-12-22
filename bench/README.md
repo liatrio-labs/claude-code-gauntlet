@@ -85,10 +85,22 @@ stops new requests once the replies have cost that much. Requests already in fli
 it slightly. `check` grades comments from
 [CRJudgeBench](https://huggingface.co/datasets/dcloud347/CRJudgeBenchmark) that are already
 labelled right or wrong and prints how often the grader agrees. That dataset has no license,
-so download it yourself and keep it out of the repository. About a fifth of its patches do not
-apply to the commit it names; those comments are reported as ungraded, so ask for a larger
-sample than you need. The grader has not been checked
-yet; do not quote its grades until it has.
+so download it yourself and keep it out of the repository. Each comment is graded on the
+commit it was written about, since its author often went on to make the change it asks for.
+
+Do not quote a grade as the share of comments that are right. On 2026-12-22, `--sample 125`
+gave these results:
+
+| Grader | Agrees with the label | Right comments called right | Wrong comments called wrong | Kappa |
+| --- | --- | --- | --- | --- |
+| `gpt-6.2-sol` | 75 of 125 | 46 of 84 | 29 of 41 | 0.28 |
+| `claude-opus-5-5` | 76 of 125 | 58 of 84 | 18 of 41 | 0.22 |
+
+Of the 113 comments both graders decided, they agree on 83 (kappa 0.47). Both disagree with
+the label on 33 of the 125. Many of those labels call a question or a matter of taste right,
+and 15 of the 41 wrong comments are true ones moved to the wrong place, so part of the gap is
+the labels. The graders also differ with each other too often to trust a small difference
+between two reviewers.
 
 ## Quickstart
 
@@ -200,7 +212,7 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
 | `--child-auth` | `api` \| `subscription` | `api` | Which credential the **review children** spend: the metered `bench/.env` key or subscription capacity via `CLAUDE_CODE_OAUTH_TOKEN`. Recorded in `run.json` and as the ledger row's `auth_mode`. A `--resume`/`--retry-failed` run keeps the mode it started with; passing a flag that contradicts it is refused (exit 2) rather than mixing credentials within one run. Scoring is unaffected and stays API-keyed. See [Child auth modes](#child-auth-modes). |
 | `--score-only` | `RUN_ID` | - | Score captured payloads on the active epoch without invoking review children. Each execution writes a fresh immutable packet and appends its ledger projection. A review the latest score recorded as failed stays failed. |
 | `--judge` | `MODEL` | headline judge | With `--score-only`, the epoch judge that scores. The other one is the cross-check. |
-| `--golden-epoch` | `EPOCH_ID` | active epoch | The bug set for a new run with `--prs`. Resuming and scoring use the set the run recorded. |
+| `--golden-epoch` | `EPOCH_ID` | active epoch | The bug set for a new run with `--prs`. Resuming uses the set the run recorded, and so does `--score-only` unless this names another. |
 | `--attribution` | flag | off | With `--score-only`, also judge eliminated discovery claims and record stage losses. Missing traces leave attribution unavailable. |
 | `--surface-views` | flag | off | With `--score-only`, opt into a full paid re-score of inline and body issue candidates, including dedup, judging and adjudication. |
 | `--check` | `RUN_ID` | — | Mechanical functional-smoke checker for a completed **skill** run (not `--anchor`). Checks payload/schema, findings persistence, no silent degrade, plugin identity (Headless config `pipeline_version`/`plugin_root` echo receipts primary; the record's `script` bytes and `workflowName` identify the repo bundle when present; `scriptPath` resolving to the repo bundle remains accepted for older records), artifact completeness (findings, report, post-review, checkpoint present exactly once), and ≥1 comment. Prints the non-gating citation absence-preamble watch line. Exit 0 = pass; never invokes the judge. See [`MEASUREMENT.md`](MEASUREMENT.md). |

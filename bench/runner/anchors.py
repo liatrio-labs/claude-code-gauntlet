@@ -7,12 +7,13 @@ payload the plugin's dry run leaves, so one adapter and one judge score all of t
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +41,7 @@ _FENCE_OPEN_RE = re.compile(r"^```[^\n]*\n", re.MULTILINE)
 _JSON_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 _TRAILING_FENCE_RE = re.compile(r"\s*```\s*$")
 
+_ANSWER_TOOL = "StructuredOutput"
 # The fields the built-in review reports for each finding.
 _FINDINGS_SCHEMA = {
     "type": "object",
@@ -145,8 +147,31 @@ def _code_review_arguments(job: Job) -> tuple[list[str], str]:
     )
 
 
-def _code_review_comments(envelope: dict) -> list[dict] | None:
-    output = envelope.get("structured_output")
+def _subagent_answers(session: str, config: Path) -> Iterator[object]:
+    """What the session's subagents passed to the structured-output tool, latest first."""
+    pattern = f"projects/*/{glob.escape(session)}/subagents/**/*.jsonl"
+    for path in config.glob(pattern):
+        for line in reversed(path.read_text(encoding="utf-8").splitlines()):
+            try:
+                content = json.loads(line)["message"]["content"]
+                calls = [b["input"] for b in content if b.get("name") == _ANSWER_TOOL]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            yield from reversed(calls)
+
+
+def _code_review_comments(envelope: dict, config: Path) -> list[dict] | None:
+    # The review runs in a subagent. Claude Code gives the answer to that subagent's caller
+    # and leaves it out of the envelope, so the subagent's transcript is where it is.
+    answers = [envelope.get("structured_output")]
+    if session := envelope.get("session_id"):
+        answers += _subagent_answers(session, config)
+    return next(
+        (c for a in answers if (c := _findings_as_comments(a)) is not None), None
+    )
+
+
+def _findings_as_comments(output: object) -> list[dict] | None:
     findings = output.get("findings") if isinstance(output, dict) else None
     if not isinstance(findings, list):
         return None
@@ -165,17 +190,18 @@ def _code_review_comments(envelope: dict) -> list[dict] | None:
 
 
 # For each anchor: the arguments after ``claude -p`` with the text for standard input, and
-# the comments in a result envelope, None when it holds no usable answer.
+# the comments of a finished run, from its result envelope and the Claude configuration
+# directory it ran with. None means that it left no usable answer.
 _STEPS: dict[
     str,
     tuple[
         Callable[[Job], tuple[list[str], str]],
-        Callable[[dict], list[dict] | None],
+        Callable[[dict, Path], list[dict] | None],
     ],
 ] = {
     "naive": (
         _naive_arguments,
-        lambda envelope: extract_comments(envelope.get("result")),
+        lambda envelope, _: extract_comments(envelope.get("result")),
     ),
     "code-review": (_code_review_arguments, _code_review_comments),
 }
@@ -283,7 +309,7 @@ def invoke_anchor(
     if envelope is None or proc.returncode != 0 or envelope.get("is_error"):
         reason = invoke._fail_reason(proc.returncode, envelope)
         return result("failed", reason=reason, **spent)
-    comments = read_comments(envelope)
+    comments = read_comments(envelope, Path(env["CLAUDE_CONFIG_DIR"]))
     if comments is None:
         return result("failed", reason=anchor.unparseable, **spent)
     return result("ok", payload_path=str(_write_payload(comments, pr_dir)), **spent)

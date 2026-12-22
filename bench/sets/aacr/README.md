@@ -56,6 +56,8 @@ estimate with its own.
 - The bugs were found by reviewers and confirmed by models. A reviewer can find a real bug
   that is missing here, which is why comments are also graded on their own.
 - The pull requests are public and older than current models, which may have seen their fixes.
-- GitHub has moved most of these pull requests past the reviewed commit. The harness checks
+- On 2026-12-22, 172 of the 184 pull requests had moved past the reviewed commit. The harness checks
   out the pinned commit and gives the reviewer a `gh` that answers only for that commit, with
   the description as it stood an hour after the commit or the opening, whichever was later.
+  Only `gh` is replaced. A reviewer that fetches from GitHub another way can still see later
+  commits and comments.

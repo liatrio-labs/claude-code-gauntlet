@@ -160,14 +160,25 @@ def test_grading_stops_at_the_spending_limit(
     jobs = [job(change, verdicts.append, 8, monkeypatch)]
     assert grade.grade_jobs(jobs, PIN, ROUTE, meter) == 8 - kept
     assert len(verdicts) == kept
+    # What is left is not even checked out.
+    unreachable = grade.Job("octo/widget", "next", None, jobs[0].comments)
+    assert grade.grade_jobs([unreachable], PIN, ROUTE, meter) == 8
 
 
 def test_replies_that_never_arrive_stop_the_run_but_refusals_do_not(
     change, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(grade, "WORKSPACE", tmp_path / "workspace")
-    refused = urllib.error.HTTPError("https://judge.invalid", 429, "busy", {}, None)
-    for error, sent in ((TimeoutError("timed out"), 5), (refused, 8)):
+
+    def failed(status):
+        return urllib.error.HTTPError("https://judge.invalid", status, "", {}, None)
+
+    # A gateway can give up on a reply that the provider still charges for.
+    for error, sent in (
+        (TimeoutError("timed out"), 5),
+        (failed(504), 5),
+        (failed(429), 8),
+    ):
         calls = []
 
         def send(*args, error=error, calls=calls):
@@ -222,14 +233,17 @@ def test_labelled_comments_reach_the_grader_without_their_labels(tmp_path):
         "instance_id": "octo__widget-7#perturb-negation",
         "judged_entry_id": 2,
         "repo": "octo/widget",
-        "pull_request": {
-            "title": "Add an average",
-            "base_commit": "b" * 40,
-            "patch_to_review": "diff",
-        },
+        "pull_request": {"title": "Add an average", "base_commit": "b" * 40},
         "code_review": [
-            {"id": 1, "body": "another comment"},
-            {"id": 2, "body": "wrong claim", "review_path": "a.py", "diff_hunk": "@@"},
+            {"type": "commit", "sha": "c" * 40},
+            {"type": "inline", "id": 1, "body": "another comment"},
+            {
+                "type": "inline",
+                "id": 2,
+                "body": "wrong claim",
+                "review_path": "a.py",
+                "diff_hunk": "@@",
+            },
         ],
         "source": "perturbation",
         "trustworthy": False,
@@ -243,36 +257,38 @@ def test_labelled_comments_reach_the_grader_without_their_labels(tmp_path):
     assert list(grade.labelled_jobs([row], grades)) == []
 
 
-@pytest.mark.parametrize(
-    ("section", "path", "expected"),
-    [
-        ("a/a.py b/a.py\n@@ -1,1 +1,1 @@\n-old\n+new", "a.py", "new\n"),
-        ("a/b.py b/b.py\n@@ -0,0 +1,1 @@\n+new", "b.py", "new\n"),
-        ("a/a.py b/a.py\n@@ -1,1 +0,0 @@\n-old", "a.py", None),
-        ("a/a.py b/c.py\n@@ -1,1 +1,1 @@\n-old\n+new", "c.py", "new\n"),
-        (
-            "a/x.png b/x.png\ndiff --git a/a.py b/a.py\n@@ -1 +1 @@\n-old\n+new",
-            "a.py",
-            "new\n",
-        ),
-    ],
-)
-def test_a_labelled_patch_without_file_headers_still_applies(
-    git_repo, monkeypatch, section, path, expected
+def test_a_labelled_comment_is_graded_on_the_code_it_was_written_about(
+    git_repo, monkeypatch, tmp_path
 ):
     root, git = git_repo
-    (root / "a.py").write_text("old\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-qm", "base")
+
+    def commit(name, text):
+        (root / "a.py").write_text(text, encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-qm", name)
+        return git("rev-parse", "HEAD")
+
+    fork = commit("fork", "x = 1\n")
+    commented, answered = commit("one", "x = 2\n"), commit("two", "x = 3\n")
+    git("checkout", "-q", fork)
+    base = commit("later on the base branch", "x = 4\n")
+    monkeypatch.setattr(grade, "WORKSPACE", tmp_path / "workspace")
     monkeypatch.setattr(grade.mirrors, "ensure_pinned", lambda *args: root)
-    monkeypatch.setattr(grade.mirrors, "make_worktree", lambda *args, **kwargs: None)
-    patched = grade._patched(
-        "octo/widget", git("rev-parse", "HEAD"), f"diff --git {section}"
-    )
-    _, change = patched(root)
-    found = root / path
-    assert (found.read_text(encoding="utf-8") if found.exists() else None) == expected
-    assert (f"{path}:1:new" in change.search("new")) == bool(expected)
+    row = {
+        "instance_id": "octo__widget-7",
+        "judged_entry_id": 5,
+        "repo": "octo/widget",
+        "pull_request": {"title": "t", "base_commit": base},
+        "code_review": [
+            {"type": "commit", "sha": commented},
+            {"type": "inline", "id": 5, "body": "x should be 3"},
+            {"type": "commit", "sha": answered},
+        ],
+    }
+    (job,) = grade.labelled_jobs([row], store.Grades(tmp_path / "grades", PIN))
+    with grade._checked_out(job) as change:
+        assert (change.tree / "a.py").read_text(encoding="utf-8") == "x = 2\n"
+        assert "-x = 1\n+x = 2\n" in change.diff
 
 
 def test_agreement_counts_partly_correct_as_wrong_and_unverifiable_as_a_miss():
@@ -289,5 +305,7 @@ def test_agreement_counts_partly_correct_as_wrong_and_unverifiable_as_a_miss():
     assert result["accuracy"] == pytest.approx(4 / 6)
     assert result["right_comments_called_right"] == pytest.approx(2 / 3)
     assert result["wrong_comments_called_wrong"] == pytest.approx(2 / 3)
+    one_label = grade.agreement([(True, "incorrect"), (True, "correct_minor")])
+    assert one_label["kappa"] is grade.agreement([])["kappa"] is None
     # Five decided pairs: 4 agree, and chance alone would give 0.6 * 0.4 + 0.4 * 0.6.
     assert result["kappa"] == pytest.approx((0.8 - 0.48) / 0.52)

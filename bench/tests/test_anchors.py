@@ -34,8 +34,11 @@ with open({log!r}, "w") as log:
         "view": gh("pr", "view", "7", "--json", "headRefOid,title,body"),
         "comments": gh("api", "repos/octo/widget/issues/7/comments"),
         "token": os.environ.get("GH_TOKEN"),
+        "logins": [os.environ.get(k) for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")],
     }}, log)
-print(open({envelope!r}).read())
+answer = open({envelope!r}).read()
+print(answer)
+sys.exit(json.loads(answer).get("exit", 0))
 """
 
 
@@ -76,6 +79,7 @@ def review(tmp_path, pinned, monkeypatch):
     monkeypatch.setenv("PATH", os.pathsep.join([str(real_bin), os.environ["PATH"]]))
     monkeypatch.setenv("GH_TOKEN", "operator-token")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "metered")
 
     def go(anchor, answer):
         run_dir = tmp_path / "runs" / anchor
@@ -139,6 +143,26 @@ def test_the_built_in_review_reviews_the_pinned_commit(review, pinned):
         "body": "why",
     }
     assert (call["comments"][0], call["token"]) == (1, None)
+    # The metered key would outrank the subscription this run asked for.
+    assert call["logins"] == ["test", None]
+
+
+def test_the_built_in_review_answers_from_its_subagent(tmp_path):
+    def transcript(session, *outputs):
+        path = tmp_path / "projects/-work" / session / "subagents/agent-1.jsonl"
+        path.parent.mkdir(parents=True)
+        lines = [{"type": "attachment"}, {"message": {"content": "a prompt"}}] + [
+            {"message": {"content": [{"name": "StructuredOutput", "input": output}]}}
+            for output in outputs
+        ]
+        path.write_text("\n".join(map(json.dumps, lines)), encoding="utf-8")
+
+    transcript("other", {"findings": []})
+    transcript("this", {"findings": []}, {"findings": [FINDING]}, {"findings": "x"})
+    read = anchors._code_review_comments
+    (comment,) = read({"session_id": "this"}, tmp_path)
+    assert (comment["path"], comment["line"]) == ("a.py", 2)
+    assert read({"session_id": "missing"}, tmp_path) is None
 
 
 @pytest.mark.parametrize(
@@ -166,8 +190,9 @@ def test_a_built_in_review_that_tried_to_ask_a_question_is_not_an_empty_review(r
 
 
 def test_a_description_whose_early_text_is_gone_is_left_out():
+    later = {"editedAt": "2025-01-03T00:00:00Z", "diff": "Fixed the crash"}
     deleted = {"editedAt": "2025-01-01T11:00:00Z", "diff": None}
-    pull = {**EDITED, "body": "now", "userContentEdits": {"nodes": [deleted]}}
+    pull = {**EDITED, "body": "now", "userContentEdits": {"nodes": [later, deleted]}}
     assert pinned_gh._description_at(pull, "2025-01-01T12:00:00Z") == ""
 
 
@@ -181,6 +206,11 @@ def test_the_naive_review_gets_the_diff_and_its_block_is_read(review):
     assert (detail["status"], comments) == ("ok", [comment])
     assert "+two" in call["prompt"]
     assert "END your final message" in call["prompt"]
+
+
+def test_a_review_that_found_nothing_is_a_finished_review(review):
+    detail, _, comments = review("naive", {"result": block([])})
+    assert (detail["status"], comments) == ("ok", [])
 
 
 GOOD = {"path": "a.py", "line": 1, "body": "good"}
@@ -213,6 +243,7 @@ def test_naive_comments_come_from_the_last_well_formed_block(text, expected):
     [
         ({"is_error": True, "subtype": "success"}, "is_error(success)"),
         ({"result": "no block"}, "naive_output_unparseable"),
+        ({"result": block([]), "exit": 3}, "exit_3"),
     ],
 )
 def test_a_failed_naive_review_says_why(review, envelope, reason):
@@ -320,7 +351,8 @@ def test_a_run_records_its_set_and_a_resume_keeps_it(tmp_path, monkeypatch, caps
         "m",
         "low",
     ]
-    assert manifest["invocation"] == ANCHORS["code-review"].invocation
+    assert manifest["invocation"] == "headless:/code-review"
+    assert anchors._STEPS.keys() == ANCHORS.keys()
     assert run._run_epoch(run.parse_args(["--resume", "r"])).epoch_id == SECOND_SET
     other = ["--resume", "r", "--golden-epoch", load_epoch().epoch_id]
     assert f"is on bug set {SECOND_SET}" in refuses(capsys, *other)

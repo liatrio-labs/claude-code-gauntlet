@@ -29,7 +29,7 @@ def comment(name, index, text, pr="pr"):
 def test_a_reviews_first_comments_are_its_most_severe_then_its_earliest():
     comments = [
         comment("low", 0, "[LOW] a"),
-        comment("plain", 1, "b"),
+        comment("plain", 1, "b reads bounds[high]"),
         comment("high-1", 2, "[HIGH] c"),
         comment("high-2", 3, "[high] d"),
         comment("other", 0, "e", pr="other"),

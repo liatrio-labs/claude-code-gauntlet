@@ -15,13 +15,29 @@ import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TypedDict
 
 
 class Refused(Exception):
     pass
 
 
-def install(bin_dir: Path, pull: dict) -> None:
+class Pull(TypedDict):
+    """What ``install`` writes for the stand-in ``gh`` to answer from."""
+
+    owner: str
+    repo: str
+    pr_number: int
+    head_sha: str
+    base_sha: str
+    base_ref: str
+    url: str
+    title: str
+    body: str
+    worktree: str
+
+
+def install(bin_dir: Path, pull: Pull) -> None:
     """Write a ``gh`` that serves ``pull``."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     data = bin_dir / "pull.json"
@@ -62,17 +78,23 @@ def _description_at(pull: dict, committed: str) -> str:
     """The description as it stood when the commit was up for review.
 
     A later one can say what a reviewer found and how it was fixed. GitHub lists edits
-    newest first, each with the whole text it left, or null once that text is deleted.
+    newest first, each with the whole text it left, or null once that text is deleted. When
+    no text from that time is left the answer is empty, because a later text could be a leak.
     """
     edits = pull["userContentEdits"]["nodes"]
     if not edits:
         return pull["body"] or ""
     times = [datetime.fromisoformat(t[:19]) for t in (pull["createdAt"], committed)]
     until = max(times) + _SETTLING_TIME
-    texts = [e for e in edits if e["diff"] is not None]
-    before = [e for e in texts if datetime.fromisoformat(e["editedAt"][:19]) <= until]
-    chosen = before[:1] or texts[-1:]
-    return chosen[0]["diff"] if chosen else ""
+    return next(
+        (
+            e["diff"]
+            for e in edits
+            if e["diff"] is not None
+            and datetime.fromisoformat(e["editedAt"][:19]) <= until
+        ),
+        "",
+    )
 
 
 def fetch_description(pr: dict) -> dict[str, str]:
@@ -100,7 +122,7 @@ def fetch_description(pr: dict) -> dict[str, str]:
     return {"title": pull["title"], "body": body}
 
 
-def _git_diff(pull: dict, *options: str) -> str:
+def _git_diff(pull: Pull, *options: str) -> str:
     return subprocess.run(
         ["git", "diff", *options, f"{pull['base_sha']}...{pull['head_sha']}"],
         cwd=pull["worktree"],
@@ -132,7 +154,7 @@ def _options(args: list[str], allowed: dict[str, bool]) -> tuple[list[str], dict
     return positional, options
 
 
-def _expect(pull: dict, number: list[str], repo: str | None) -> None:
+def _expect(pull: Pull, number: list[str], repo: str | None) -> None:
     slug = f"{pull['owner']}/{pull['repo']}"
     if number not in ([], [str(pull["pr_number"])], [pull["url"]]):
         raise Refused
@@ -140,7 +162,7 @@ def _expect(pull: dict, number: list[str], repo: str | None) -> None:
         raise Refused
 
 
-def answer(pull: dict, args: list[str]) -> str:
+def answer(pull: Pull, args: list[str]) -> str:
     if args[:2] == ["pr", "view"]:
         number, options = _options(args[2:], {"--json": True, "--repo": True})
         _expect(pull, number, options.get("--repo"))
