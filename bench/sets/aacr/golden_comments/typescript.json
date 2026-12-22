@@ -1,0 +1,746 @@
+[
+ {
+  "pr_title": "feat: 支持自定义助手地址",
+  "url": "https://github.com/CherryHQ/cherry-studio/pull/5540",
+  "comments": [
+   {
+    "comment": "useSystemAgents / useRemoteSystemAgents call hooks conditionally (rules-of-hooks violation): CI lint fails, and hook order differs between the local and remote sources\n\nuseSystemAgents returns `useLocalSystemAgents()` or `useRemoteSystemAgents()` from different `if` branches. The two hooks call different hook sequences: local calls useState, then useRuntime (a selector hook), then useEffect; remote calls useState, then useEffect. useRemoteSystemAgents also calls `useEffect` after an early `return agents`. The repo's ESLint config enables `reactHooks.configs['recommended-latest']`, where rules-of-hooks is an error that `--fix` cannot repair, so the PR CI `yarn lint` step fails. At runtime, a mounted consumer that re-renders after the setting crosses the http/non-http boundary would render a different hook sequence, which is React's hook-order error.\n\nTo count, a comment must say one of these: the local and remote hooks are selected/called conditionally; the two branches have different hook sequences, so hook order changes and React can throw a hook-order error; useEffect is called after an early return; or this violates the Rules of Hooks / fails react-hooks lint. These do NOT count on their own: saying only that store.getState() is non-reactive or should be useSelector (that is D6); saying only that the null check is duplicated or dead; generic 'refactor this hook'.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "New settings UI strings exist only in zh-CN; en-US (fallback), ja, ru, zh-TW and the machine-translated locales show raw i18n keys\n\nThe new menu entry and panel call t('settings.data.default_aides.title'), '...repo_url' and '...repo_url_placeholder'. Only zh-cn.json defines `settings.data.default_aides`. en-us, ja-jp, ru-ru and zh-tw instead add a flat, unused `settings.defaultaides` string at the wrong path under a different name. en-US is the fallbackLng, so every non-zh-CN user sees the literal key strings in the Data Settings menu, the section title, the row label and the placeholder. This contradicts the PR's claim that multi-language support was updated.\n\nTo count, a comment must say that the keys used by the new UI (`settings.data.default_aides.*`) are missing from the non-zh-CN locales, or that en/ja/ru/zh-TW define `defaultaides` at a different name/path, so users of those languages (and the en-US fallback) see raw keys or untranslated labels. Pointing at any one of the locale files or at the t() call sites is enough. Does NOT count: a comment that says zh-cn.json is the wrong one and should be renamed to 'defaultaides' (backwards). Also does NOT count: a pure casing or naming-style remark about 'default_aides' vs other keys with no mention of lookup failure.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "A failed remote load leaves the system assistant list empty; no fallback to the bundled agents despite the PR's 'fallback mechanism' claim\n\nWith an http URL configured, useRemoteSystemAgents starts from `[]`. Any failure (offline, non-2xx, invalid JSON) is caught and only console.error'd. The bundled resources/data/agents.json is never read. The Agents page and the Add Assistant popup then show no built-in assistants at all, and the user gets no indication why. The PR body advertises 'Add fallback mechanism for assistant loading', but the only fallback applies to non-http values.\n\nTo count, a comment must say that when the remote fetch/parse fails, the built-in/bundled assistants are not used as a fallback and the system agent list stays empty. Does NOT count: a generic 'handle errors / show an error toast' comment that does not mention losing the bundled list; payload validation (D4); abort/cleanup requests.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Remote JSON is cast to Agent[] without runtime validation; a wrongly shaped payload crashes the Agents page and the Add Assistant popup\n\n`await response.json() as Agent[]` publishes whatever the user-configured URL returns. If it is a JSON object (for example a wrapped `{agents:[...]}` or an API response), AgentsPage's effect calls `groupByCategories(systemAgents)`, and `data.forEach` throws. AddAssistantPopup spreads `...systemAgents` inside useMemo during render, which throws on a non-iterable. Entries without `name`, or with a non-array `group`, throw in `agent.name.toLowerCase()` or `item.group?.forEach`. There is no error boundary around these consumers, so the renderer tree crashes. The bad URL is persisted, so the crash repeats every time the Agents page or the popup opens.\n\nTo count, a comment must say that the fetched remote JSON is trusted/cast as Agent[] without checking its shape, and that a non-array or malformed payload breaks the consumers (a crash in groupByCategories/forEach/spread/name access) or should be treated as a load error. Does NOT count: the no-fallback-on-failure point (D3); 'use a stricter type than any' on getAgentsFromSystemAgents (pre-existing).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "The new setting's initial value is the raw i18n key 'settings.defaultaides', shown verbatim in the URL input\n\ninitialState sets `defaultaides: 'settings.defaultaides'`: a translation key stored as the setting's value and never passed through t(). On a fresh install the Assistant URL input binds directly to it and displays the literal 'settings.defaultaides'. The 'Built-in' strings added to the locales are never rendered. The value means 'use built-in' only by accident, because it does not start with 'http'.\n\nTo count, a comment must say that the default/initial value is an i18n key (or an internal-looking literal) instead of an empty/null/real value, and that it is shown to users in the input or only works because it is not http. Does NOT count: comments about the missing `settings.data.default_aides` translations (D2); a pure naming/casing remark on the field.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "useSystemAgents reads the source setting via store.getState() during render: consumers never subscribe to changes\n\nThe source selection reads `store.getState().settings.defaultaides` instead of subscribing via useSelector/useAppSelector. A change to the setting therefore never re-renders the hook's consumers, and a mounted consumer keeps the old source until something unrelated re-renders it. This is latent today, because the two current consumers remount after a settings visit. It bypasses react-redux and is exactly what makes the conditional hook dispatch (D1) look safe.\n\nTo count, a comment must say that store.getState() is a non-reactive snapshot, so consumers do not update/re-fetch when the URL setting changes, and should use useSelector/useAppSelector. Does NOT count: a comment that only flags the conditional hook calls or hook order (that is D1). A comment that makes both points counts for both.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Remote agents are fetched on every mount after a hard-coded 500 ms sleep and are never cached\n\nUnlike the local path, which caches in the module-level `_agents`, useRemoteSystemAgents starts from `[]`, sleeps 500 ms for no reason, and re-fetches the URL every time AgentsPage mounts or the Add Assistant popup opens. Each open costs at least 500 ms plus a network round-trip, during which the list holds only user agents and then jumps.\n\nTo count, a comment must say that the artificial 500 ms delay slows every load, or that the remote list is refetched on every mount with no caching (unlike the local `_agents` cache). Does NOT count: a comment that only asks for an AbortController/cleanup or warns about setState after unmount (in React 19 that is a no-op).",
+    "severity": "Low",
+    "category": "perf"
+   },
+   {
+    "comment": "No redux-persist migration for the new settings field: upgraded installs get undefined and log console.error on every render\n\nThe store persists `settings` with redux-persist's default level-1 merge, so a rehydrated settings object replaces initialState.settings. The repo adds each new settings field through a numbered migration in migrate.ts plus a version bump. This PR adds neither, so every existing install has `defaultaides === undefined`, outside its declared `string | null` type. useSystemAgents then logs `console.error('defaultaides is null or undefined')` on every render of AgentsPage and AddAssistantPopup, and existing users get a different default from new users ('' vs 'settings.defaultaides').\n\nTo count, a comment must say that there is no migration/persist version bump for `defaultaides`, so existing users' persisted settings lack it (undefined), with any consequence such as the error log or an inconsistent default. Does NOT count: the raw-i18n-key default value (D5); the duplicated null check (ref 7).",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "The exported Redux action is misspelled `setefaultAides`\n\nThe new reducer and exported action creator are named `setefaultAides`, missing the 'D' of Default. It becomes part of the settings slice's public API. Anyone searching for or importing `setDefaultAides` will not find it, and renaming it after merge means churn across consumers.\n\nTo count, a comment must point out the `setefaultAides` typo (missing D) in the action/reducer name. Does NOT count: casing preferences for `defaultaides` / `DefaultaidesSettings` (taste, excluded).",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "refactor(middleware): add extractReasoningMiddleware for enhanced text processing",
+  "url": "https://github.com/CherryHQ/cherry-studio/pull/5637",
+  "comments": [
+   {
+    "comment": "Link conversion now runs on every OpenAI-compatible response, not only web-search ones, so ordinary Markdown links (and tool-use payloads) get rewritten into citations\n\nBefore the PR, link conversion ran only inside `if (assistant.enableWebSearch)` (base OpenAIProvider.ts ~595-607). The PR pipes every streamed response through convertLinksMiddleware (OpenAIProvider.ts:544-546), which calls convertLinks on every text-delta with no condition (convertLinksMiddleware.ts:16-21). So in ordinary chats with web search off, every Markdown link `[label](url)` the model writes is rewritten into a numbered citation superscript (linkConverter.ts ~195-246). Because `content` is built from the converted deltas (OpenAIProvider.ts:571) and passed to processToolUses/parseAndCallTools (:639), links inside a <tool_use> payload are altered before the MCP tool call is parsed.\n\nMust say the conversion is now unconditional / applied to non-web-search responses (ordinary links rewritten, or tool arguments altered). A comment only about @ts-expect-error or typing of textDelta does not count; a comment only about lost provider-specific converters is D4; a comment only about the missing reset is D3.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Text from an unmatched '[' onward is held in convertLinks' buffer and never emitted, now on every response, truncating TEXT_DELTA and TEXT_COMPLETE\n\nconvertLinks keeps everything from the last '[' (or '([') that does not start a complete `[text](url)` link in a module-level buffer and returns only the prefix before it (linkConverter.ts:164-192). convertLinksMiddleware has no flush() (convertLinksMiddleware.ts:14-26) and nothing drains the buffer when the 'finish' chunk arrives, so an answer containing a non-link bracket (`a[0]`, `- [ ]`, `[note]`) or ending in an incomplete link loses all text from that bracket onward: it never reaches TEXT_DELTA, and `content` (OpenAIProvider.ts:571) sent as TEXT_COMPLETE (:593) is truncated. Because D1 made the converter run on every response, this truncation now hits ordinary answers.\n\nCounts if the comment says buffered/incomplete-link text is never flushed at end of stream (response truncated), or that text after an unmatched bracket is withheld. Near-miss that must not count: the missing flush in extractReasoningMiddleware (D5).",
+    "severity": "High",
+    "category": "data"
+   },
+   {
+    "comment": "convertLinks is never reset per response, so buffer, citation counter and URL map leak across responses (and mix between concurrent streams)\n\nThe old call passed `isFirstChunk` as convertLinks' resetCounter, clearing the module-level linkCounter, buffer and urlToCounterMap at the start of each response. convertLinksMiddleware.ts:20 calls `convertLinks(chunk.textDelta)` with no reset, so a new answer continues the previous answer's citation numbering, inherits any text left in the buffer (prepended to its first chunk), and the URL map grows for the renderer's lifetime; two concurrent completions interleave their buffered fragments.\n\nMust say state is not reset / shared across responses or streams (numbering or buffered text carried over). A comment only saying conversion is unconditional is D1.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Provider-specific web-search citation converters (OpenRouter, Zhipu, Hunyuan) are dropped\n\nThe old web-search branch chose convertLinksToOpenRouter, convertLinksToZhipu, or convertLinksToHunyuan (the latter resolving `[N](@ref)` against chunk.search_info.search_results) per provider. The PR removes those imports and calls only generic convertLinks (convertLinksMiddleware.ts:20), which does not understand `[ref_N]` (it treats it as an incomplete link and withholds it) or `(@ref)` citations, so Zhipu/Hunyuan search answers show unresolved references and OpenRouter citations are formatted differently.\n\nMust name the loss of per-provider (Zhipu/Hunyuan/OpenRouter) citation conversion.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "extractReasoningMiddleware has no flush, so a partial-tag tail held in its buffer is dropped at stream end\n\nWhen the buffer ends with a possible prefix of the next tag (e.g. text ending in '<' or '<thi'), the transform keeps it in `buffer` (extractReasoningMiddleware.ts:81-96) waiting for the next chunk. The TransformStream defines only `transform` (:56-99), and the 'finish' chunk is passed straight through (:58-60), so that literal tail is never published and the answer and TEXT_COMPLETE are truncated.\n\nMust mention the missing flush / buffered partial-tag text lost at stream end in the reasoning middleware.",
+    "severity": "Low",
+    "category": "data"
+   },
+   {
+    "comment": "TEXT_COMPLETE, tool processing and BLOCK_COMPLETE now run only on a 'finish' chunk, so a stream that ends without finish_reason is never finalized\n\nThe old code ran processToolUses and emitted BLOCK_COMPLETE after the for-await loop unconditionally. Now the generator yields 'finish' only when finish_reason is non-empty (OpenAIProvider.ts:525-528), and processToolUses + BLOCK_COMPLETE live only inside `case 'finish'` (:638-651). A provider stream that closes without a finish_reason (or a loop exited through the pause check at :515-517) ends the consumer loop with no TEXT_COMPLETE, no tool call handling and no BLOCK_COMPLETE, leaving the message block unfinished.\n\nMust say finalization (BLOCK_COMPLETE and/or tool processing) no longer happens when the stream ends without a finish chunk / on pause. Note the pause flag is only set in commented-out code at head (TopicsTab.tsx:99), so the finish-less EOF from an OpenAI-compatible provider is the live path.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add support for Azure's DeepSeek model.",
+  "url": "https://github.com/cline/cline/pull/1808",
+  "comments": [
+   {
+    "comment": "Client selection keys on the substring 'deepseek' in the base URL: Azure OpenAI URLs containing 'deepseek' lose the AzureOpenAI client, and Azure DeepSeek endpoints without it still get AzureOpenAI\n\nopenai.ts:17 picks the plain OpenAI client whenever openAiBaseUrl contains 'deepseek', before the azure.com check at :22, without looking at the endpoint type or model. (a) An Azure OpenAI URL that happens to contain 'deepseek' (resource or deployment name, e.g. https://x.openai.azure.com/openai/deployments/deepseek-r1) and that worked before now gets a client without AzureOpenAI's api-version query, deployment routing and api-key header (:23-27), so requests fail. (b) An Azure-hosted OpenAI-compatible DeepSeek endpoint whose URL does not contain 'deepseek' still goes to AzureOpenAI, so the targeted case is only fixed by URL naming coincidence.\n\nMust criticise the base-URL 'deepseek' substring as the client-selection criterion (misroutes Azure URLs containing deepseek / precedes the Azure check / misses Azure DeepSeek URLs without the substring). Comments only about the model-id includes() checks or duplication do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix Non-UTF-8 File Handling: Improve Encoding Detection to Prevent Garbled Text and Binary Misclassification",
+  "url": "https://github.com/cline/cline/pull/2347",
+  "comments": [
+   {
+    "comment": "ASCII-only files are detected as \"ascii\" and re-encoded as ASCII on save, so non-ASCII characters added by the edit become \"?\"\n\nFor any buffer with no byte >= 0x80 (most source files), jschardet returns encoding \"ascii\". \"ascii\" !== \"utf8\", so after VS Code has saved the document, saveChanges re-encodes it with iconv's ASCII codec and overwrites the file. Every non-ASCII character the model or user added (accents, em dashes, arrows, emoji, CJK comments) is silently written as \"?\". Meanwhile finalContent tells the model the Unicode text was saved.\n\nTo count, a comment must say that a pure-ASCII original (detected as \"ascii\") makes the save path encode with ASCII, so newly added non-ASCII characters are silently replaced with \"?\" or lost. Accept equivalent wording, for example \"an ASCII-detected file edited to contain an emoji is passed to iconv.encode(..., 'ascii')\". Near-misses that do not count: a generic \"no confidence check on jschardet\" with no lossy-save consequence, and a remark that a genuinely legacy file such as Shift-JIS cannot represent an emoji, without the ASCII-file case. A comment naming only the 'ascii'/'UTF-8' vs 'utf8' mismatch, without the lossy '?' consequence, counts for D12, not D1.",
+    "severity": "High",
+    "category": "data"
+   },
+   {
+    "comment": "package-lock.json not updated: jschardet (and the direct iconv-lite dependency) missing from the lockfile, so npm ci / CI and publishing break\n\npackage.json adds iconv-lite and jschardet as dependencies, but package-lock.json is unchanged. jschardet appears nowhere in it, and neither package is in the root dependencies block. On a CI cache miss, npm ci in test.yml and publish.yml refuses the mismatched manifest and lock. On a cache hit (the key hashes the unchanged lockfile), the restored node_modules has no jschardet, so check-types and the build fail on the new import.\n\nTo count, a comment must say the lockfile was not updated for the new dependency or dependencies (jschardet at minimum), so clean or CI installs (npm ci) or the build fail. A comment that only questions the choice of library or version does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "jschardet's guess is trusted with no confidence/UTF-8 validity check: valid UTF-8 files with few non-ASCII chars are misdetected as a single-byte encoding, read as mojibake and corrupted on revert/save\n\nThe detected encoding is used unconditionally. jschardet's UTF-8 prober confidence for one to three multibyte characters is only 0.5 to 0.88, while the Latin1 and SBCS probers can score higher. A UTF-8 file containing, for example, a single ©, é or em dash is therefore labelled windows-1252 or windows-1250. Those files, read correctly before the PR, now reach the model through read_file, .ipynb and the diff baseline as mojibake (\"Â©\"). revertChanges writes that mojibake originalContent back through VS Code's UTF-8 save, double-encoding the file on reject, failed SEARCH/REPLACE or abort. saveChanges writes newly added characters as windows-125x bytes, which are invalid in a UTF-8 file, or as \"?\".\n\nTo count, a comment must say that jschardet's guess is used without a confidence or UTF-8 validity check, so real UTF-8 files (typically with few non-ASCII characters) can be detected as a legacy single-byte encoding, AND name a consequence: garbled read_file, diff or notebook text, or corruption when the file is reverted or saved. Near-misses that do not count: the ASCII-to-\"?\" case (that is D1), a bare \"add a confidence threshold\" with no misdetection consequence, and comments about VS Code's own decoding of the editable side.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Encoding-preserving write overwrites the saved file with the normalized comparison string (trimEnd, forced EOL, EOLs converted)\n\nThe new write serializes normalizedPostSaveContent, not the text VS Code saved. That string is trimEnd()'d, has exactly one EOL appended, and has every line ending rewritten to the EOL of the model's newContent. So a write on a CRLF file converts it to LF, trailing blank lines and whitespace at EOF are removed, and a final newline is forced — on-disk bytes differ from what the user approved and VS Code saved.\n\nTo count, a comment must say the overwrite writes normalizedPostSaveContent (trimmed / EOL-normalized / forced final newline) instead of the text actually saved, so the file's bytes (trailing whitespace, final newline, CRLF/LF) differ from what was approved. A comment naming only the 'utf8' vs 'UTF-8'/'ascii' guard mismatch counts for D12, not here.",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "The `!== \"utf8\"` guard never matches jschardet's names, so every existing file is re-encoded and rewritten behind VS Code\n\nsaveChanges re-encodes and overwrites the file when this.fileEncoding.toLowerCase() !== \"utf8\", but jschardet returns \"UTF-8\", \"ascii\" and so on, never \"utf8\". So every existing file — not only legacy-encoded ones — goes through iconv and fs.writeFile after VS Code has already saved it. This is the enabler that routes ordinary UTF-8/ASCII files into the lossy and normalizing writes (D1, D4, D5).\n\nTo count, a comment must name the case/naming mismatch: jschardet's 'UTF-8'/'ascii' never equal 'utf8', so the re-encode-and-overwrite path runs for ordinary UTF-8/ASCII files too. A comment that names only the lossy '?' consequence of encoding to 'ascii' counts for D1, not here.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Save strips the byte-order mark from UTF-8-BOM and UTF-16/32-BOM files\n\njschardet reports BOM-prefixed files as UTF-8, UTF-16LE/BE and so on. iconv.decode strips the BOM by default, and iconv.encode without addBOM writes the file back with none, although VS Code's own save had preserved it. After every accepted edit, UTF-8-BOM files silently lose their BOM, which BOM-dependent consumers need (Windows PowerShell 5.1, Excel CSV and similar). UTF-16 files become BOM-less UTF-16, which VS Code and other tools then misread.\n\nTo count, a comment must say that the new re-encode/overwrite drops a file's BOM, because iconv strips it on decode and does not add it on encode, so BOM-bearing files change on save. Comments about the charset alone do not count.",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "Binary check demoted to a fallback: any binary jschardet assigns an encoding is decoded and returned to the model as text\n\nBefore the PR, the default branch always ran isBinaryFile first and refused binaries. Now isBinaryFile runs only when jschardet returns no encoding. jschardet has no notion of binary content: any 7-bit buffer, including NULs and control bytes, is reported as \"ascii\", and single-byte probers can put a legacy charset guess on small binaries. Those files now pass the read_file path, which has no other binary guard, and up to 300KB of decoded binary garbage goes into the model's context.\n\nTo count, a comment must say that isBinaryFile now runs only when charset detection returns nothing, so a binary file that gets a charset guess (for example \"ascii\" for 7-bit data) bypasses binary rejection and is decoded and sent to the model. Near-misses that do not count: requests for binary-rejection tests, and comments that isBinaryFile itself misclassifies legacy text (that is D10).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "extractTextFromFile reads the entire file into memory before the 300KB size check\n\nThe old default branch rejected binaries with a 512-byte sniff and rejected large files with fs.stat (getFileSizeInKB) before reading. The new code does fs.readFile(filePath) on the whole file first and checks byteLength afterwards. A read_file or folder mention on a multi-hundred-MB log, dataset or media file now buffers it all in the extension host just to reject it, and files over 2 GiB fail with ERR_FS_FILE_TOO_LARGE. The getFileSizeInKB import is left unused.\n\nTo count, a comment must say that the whole file is now read into memory before the 300KB limit is enforced, a regression from the stat-based pre-check, with a memory or performance consequence for large files. A comment that only says \"remove the unused getFileSizeInKB import\" does not count. Dataset ref 4 counts because it explicitly asks for the size check before fs.readFile to avoid reading large files into memory.",
+    "severity": "Medium",
+    "category": "perf"
+   },
+   {
+    "comment": "Reject/revert path does not preserve the detected encoding: rejecting an edit transcodes a legacy-encoded file\n\nOn the reject/abort/failed-diff path (revertChanges), the PR restores the decoded original text through VS Code's own save, so a legacy-encoded (Shift-JIS, ISO-8859-1) file is converted to UTF-8 with its content intact instead of keeping its original encoding. That contradicts the PR's promise to preserve the encoding on write. It is an incomplete fix, not a regression: at the merge base the same path corrupted the file.\n\nTo count, a comment must say that revertChanges (reject, abort or failed diff) restores the decoded text through VS Code's document save without the detected encoding, so the file's bytes or encoding change when an edit is rejected. Near-misses that do not count: comments only about VS Code decoding the editable side on the accept path (R12, R15 and so on). update() replaces that document wholesale, so those are wrong.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Encodings jschardet can return but iconv-lite cannot decode now make read_file and edits throw\n\nThe detected name goes straight to iconv.decode with no encodingExists check or fallback. jschardet can return ISO-2022-JP, ISO-2022-KR, ISO-2022-CN, HZ-GB-2312, EUC-TW, and X-ISO-10646-UCS-4-3412/2143 (the last two from a BOM). iconv-lite 0.6.3 supports none of these. Such files, which were previously read as UTF-8, now fail with \"Encoding not recognized\" both in read_file and when opening the diff editor for an edit.\n\nTo count, a comment must say that jschardet can report encodings iconv-lite does not support, so iconv.decode throws with no encodingExists check or fallback. Near-miss that does not count: a generic \"wrap in try/catch\" (dataset refs 1 and 2), since callers already catch and the comment does not identify the unsupported-encoding path.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "@-mention path still pre-screens with isBinaryFile, so non-UTF-8 text files remain misclassified as binary there\n\nThe PR says it fixes binary misclassification of non-UTF-8 files, but only extractTextFromFile changed. getFileOrFolderContent still calls isBinaryFile(absPath) before extractTextFromFile. isbinaryfile counts high bytes that are not valid UTF-8 as suspicious, so a Shift-JIS/GBK file is still reported as \"(Binary file, unable to display content)\" for file mentions and silently dropped from folder mentions, and never reaches the new decoder.\n\nTo count, a comment must say that file and folder @-mentions still gate on isBinaryFile before extractTextFromFile, so legacy-encoded text is still rejected as binary there and the claimed fix does not reach mentions. Comments about binaries getting through extractTextFromFile do not count (that is D6).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Encoding-detection/fallback policy copy-pasted in three places (with a dead string branch and as-any casts)\n\nThe same detect-then-fallback logic is duplicated in DiffViewProvider.open, extractTextFromFile and extractTextFromIPYNB. Each copy carries an unreachable `typeof detected === \"string\"` branch and `(detected as any).encoding` casts, although jschardet.detect is typed to return {encoding, confidence}. Every fix the detection policy needs (ascii/UTF-8 normalization, a confidence threshold, an unsupported-encoding fallback) must be applied to three copies that can drift between reading and editing.\n\nTo count, a comment must point out that the charset detection and fallback logic is duplicated across these readers/DiffViewProvider and should be one shared helper so the policy cannot drift. Comments only about the nested ternary's readability, or only about `as any`, do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Optimize provider switching performance with batched storage operations",
+  "url": "https://github.com/cline/cline/pull/4676",
+  "comments": [
+   {
+    "comment": "Unconditional [PERF] debug console.log left in hot production paths (getAllExtensionState runs on every state post)\n\nThe PR ships development timing instrumentation as unconditional console.log calls with no debug flag: getAllExtensionState (state.ts:79-80, 230-231, 235-236, 302-303, 341-345) logs ~7 lines per call and is called from Controller state-to-webview paths (controller/index.ts:142, 261, 835 etc.) that run on almost every UI interaction; updateApiConfiguration (460-461, 625-626), the batch helpers (32-51), updateApiConfigurationProto (18-54) and the webview handleFieldChange (useApiConfigurationHandlers.ts:21-22, 34-42) add more on every settings change. This floods the extension host/webview consoles in production.\n\nCounts if a comment says the [PERF] console logging is debug instrumentation to remove or gate behind a flag/logger (any logging site). Pure refactor suggestions (timing helper, log-prefix constant) and log-wording nits do not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "New comments/log text misstate the batching: still one storage call per key, and the hard-coded counts are wrong\n\nThe new comments say updates are batched 'into 2 operations instead of 47' (state.ts:538) and secrets 'into 1 operation instead of 23' (state.ts:584), but updateGlobalStateBatch/updateSecretsBatch still issue one globalState.update / storeSecret per key via Promise.all (state.ts:36, 47) - only the scheduling changes. The counts are also wrong: the global object has 49 keys (20 + 29, not 20 + 27) and the secret object 24; the new log at state.ts:231 claims 'First batch (66 state reads)' while that Promise.all has 72 reads, and state.ts:626 prints a fixed 'now should be <50ms' prediction regardless of the measurement. These misleading statements will steer future performance work wrongly.\n\nCounts if a comment says the 'batched into N operations' comments are misleading (still per-key calls), or that the hard-coded key/read counts or the '<50ms' prediction are wrong. A comment only asking to remove the logs belongs to D1.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Improve auth flow and state validation",
+  "url": "https://github.com/cline/cline/pull/4786",
+  "comments": [
+   {
+    "comment": "State-mismatch confirmation fails open: dismissing the warning (undefined) still signs in with the untrusted token\n\nOn a state mismatch the handler awaits a non-modal vscode.window.showWarningMessage(..., 'Store', 'Cancel') and returns only when the result === 'Cancel'. A dismissed notification (closed with X/Esc, cleared from the notification centre) resolves to undefined, which falls through to controller.handleAuthCallback(token, provider). Any web page can open vscode://saoudrizwan.claude-dev/auth?idToken=<attacker token>&state=x; if the user simply closes the unexpected popup, the extension signs them into the attacker's Cline account and switches their apiProvider to 'cline' (login CSRF / session fixation). Before the PR a mismatched state was rejected outright.\n\nMust point out that only an explicit 'Cancel' aborts, so dismissing/closing the prompt (undefined) proceeds to store the token; fix = proceed only on === 'Store' (and/or modal). A generic 'removing the state check weakens CSRF protection' comment without the dismissal/undefined point belongs to D2, not here.",
+    "severity": "High",
+    "category": "security"
+   },
+   {
+    "comment": "Unsolicited auth callbacks are accepted after a one-click prompt that gives no basis for consent ('Store token returned from /auth')\n\nThe PR replaces the hard CSRF rejection with user consent, but the prompt interpolates uri.path, which inside `case \"/auth\"` is always the literal '/auth'. It shows neither the account, the provider, nor who initiated the flow, so a legitimate Cline-web sign-in and a malicious link opened by any website look identical, and a single 'Store' click stores an attacker-supplied idToken (login CSRF into the attacker's account).\n\nMust say the confirmation text is uninformative/constant ('/auth') or that accepting external tokens after a bare confirm reopens login CSRF. The dismissal-returns-undefined issue is D1, not this. Comments about the nonce being reused/static are excluded (not this).",
+    "severity": "Low",
+    "category": "security"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix issue where checkpointing blocked UI",
+  "url": "https://github.com/cline/cline/pull/5177",
+  "comments": [
+   {
+    "comment": "Floating commit() promise has no rejection handler: a failed checkpoint commit becomes an unhandled rejection and leaves a hash-less checkpoint row in the chat\n\nCheckpointTracker.commit() rethrows every failure (CheckpointTracker.ts:189-195 `throw new Error(\"Failed to create checkpoint: ...\")`). At src/core/task/index.ts:1322 the promise is started with `.then(async ...)` and neither awaited nor given a `.catch`, so any git failure (lock contention, add/commit error, shadow repo missing) becomes an unhandled promise rejection in the extension host instead of reaching the caller. In addition, `await this.say(\"checkpoint_created\")` (1321) now runs BEFORE the commit and unconditionally, whereas before it ran only when a commitHash came back; a failed/empty commit therefore leaves a checkpoint_created message with no lastCheckpointHash that the UI presents as a real checkpoint but restore/compare cannot use (restore paths at index.ts:407/418/429 require lastCheckpointHash).\n\nMust say the background commit promise is unhandled (no catch / not awaited) so failures become unhandled rejections and/or leave a checkpoint message with no hash. A generic 'consider error handling' without tying it to the floating promise is borderline.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Background commit races with later work: hash can land on the wrong checkpoint message and the snapshot can include later edits or collide with the next commit\n\nBecause saveCheckpoint now returns before the git commit finishes (index.ts:1322), the task proceeds to the next API request/tool while `git add`/`git commit` is still running on the shadow repo. (a) When the commit resolves, the hash is written to `findLastIndex(... m.say === \"checkpoint_created\")` evaluated at completion time (1324-1327), not to the message created for this commit; if another saveCheckpoint has said a newer checkpoint_created in the meantime, this hash is attached to the newer message and the older one never gets a hash (or gets overwritten out of order). (b) The staged snapshot is taken whenever `addCheckpointFiles` actually runs, so file writes by the next tool can be included in the earlier checkpoint, making 'restore' to it incorrect. (c) A second commit() (another checkpoint or the synchronous attempt_completion commit at 1363) can run concurrently on the same shadow git index, failing on index.lock.\n\nCount if the comment identifies that the async commit is not tied to its own message (index captured at resolve time) OR that it races with subsequent checkpoint/commits/file edits. Should capture the index before the commit or serialize commits.",
+    "severity": "Medium",
+    "category": "concurrency"
+   },
+   {
+    "comment": "Checkpoint row is shown (with Restore/Compare) before its hash exists; Restore in that window silently resets to an older checkpoint\n\nsaveCheckpoint now says 'checkpoint_created' (index.ts:1321) before commit() has produced a hash, and the webview renders its checkpoint controls immediately. While the background commit is running (seconds on large shadow repos, per the PR's own comment at 1319) the row has no lastCheckpointHash: Compare logs 'No checkpoint hash found' and does nothing (index.ts:566-570), and Restore takes the fallback branch `!offset && lastMessageWithHash.lastCheckpointHash` (index.ts:429-431, 'falling back to previous checkpoint') and resets the workspace to the PREVIOUS checkpoint, not the one the user clicked. Before the PR the row only appeared once the hash was known.\n\nMust say the checkpoint UI/actions are available before the hash exists (pending window), leading to a wrong/older restore or a no-op compare. The permanent hashless row after a FAILED commit belongs to D1; the hash being written to the wrong (newer) row belongs to D2.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "using ulid instead of taskid",
+  "url": "https://github.com/cline/cline/pull/5524",
+  "comments": [
+   {
+    "comment": "Proto conversions use a `ulid` field that the proto schema/generated types do not have (still task_id/taskId): type-check fails and the id is dropped\n\nproto/cline/state.proto:133 and proto/cline/models.proto:178 still declare `optional string task_id = 3;` and were not changed, so the ts-proto generated ApiConfiguration / ModelsApiConfiguration expose `taskId`, not `ulid`. settings-conversion.ts:12 passes `ulid: config.ulid` to ProtoApiConfiguration.create and :139 reads `protoConfig.ulid`; api-configuration-conversion.ts:332/464 do the same. `npm run check-types` (tsc --noEmit, used by compile/package) fails on the unknown property, and at runtime the identifier would be lost in both directions of the conversion.\n\nMust say the conversion's `ulid` does not match the proto schema / generated type (field still task_id/taskId) -> type error or the value is lost. A comment framed only as backward compatibility of previously persisted settings, without the schema mismatch, is a near-miss.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "captureCheckpointUsage now labels its id `ulid` but all checkpoint callers still pass the disk taskId\n\nTelemetryService.captureCheckpointUsage (TelemetryService.ts:336-349) now takes and emits `ulid`, but CheckpointTracker.ts:127,187,263,341,370 and CheckpointGitOperations.ts:103 still pass the timestamp taskId. The checkpoint telemetry migration is incomplete: a taskId would be reported under the `ulid` key and could not be joined with other task events. The category is currently hard-disabled (TelemetryService.ts:33 `[\"checkpoints\", false]`), so the consequence is latent until it is enabled.\n\nMust point out that checkpoint telemetry callers still pass taskId while the property is now named ulid (checkpoint call sites not migrated).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "New option-selected event in ask_followup_question hard-codes mode \"act\", mislabelling plan-mode follow-up selections\n\nThe PR adds `telemetryService.captureOptionSelected(this.ulid, options.length, \"act\")` in the ask_followup_question handler (ToolExecutor.ts:1719). ask_followup_question is also used in PLAN MODE (system prompt: 'When starting in PLAN MODE ... You may also ask the user clarifying questions with ask_followup_question'), so plan-mode selections are recorded with mode \"act\", skewing the mode dimension of the new event. (The sibling captureOptionsIgnored call with \"act\" is pre-existing.)\n\nMust say the new option-selected telemetry records a fixed \"act\" mode even when the follow-up question is asked in plan mode.",
+    "severity": "Low",
+    "category": "data"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add telemetry tracking for terminal hang detection and user intervention",
+  "url": "https://github.com/cline/cline/pull/5955",
+  "comments": [
+   {
+    "comment": "Every superseded command_output ask is logged as a STREAM_TIMEOUT terminal hang\n\nflushBuffer's `this.ask(\"command_output\", chunk)` (src/core/task/index.ts:1518) waits until the user answers or lastMessageTs changes; ask() then throws \"Current ask promise was ignored\" (index.ts:845-846), which its own comment names as the expected outcome for command_output. Because flushBuffer returns early while chunkEnroute (index.ts:1498-1504), the first chunk's ask normally stays open for the whole command and is superseded when the task posts its next message. The PR's catch (index.ts:1531-1533) records `captureTerminalHang(STREAM_TIMEOUT)` for that rejection (and for 'Cline instance aborted'), so nearly every command that produces output and is not clicked through emits a hang event; no stream timeout is measured anywhere.\n\nMust say the catch labels an ordinary ask rejection (superseded/ignored ask or abort) as STREAM_TIMEOUT, i.e. false hang telemetry on the normal path. Timer-leak comments (R2/R4) do not count; the BUFFER_STUCK user-wait issue is D2.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "BUFFER_STUCK timer clocks the pending user prompt, so any command-output ask open for 30s is reported as a stuck buffer\n\nThe 30s bufferStuckTimer (index.ts:1511-1515) is started after outputBuffer has already been drained (index.ts:1505-1508) and spans `await this.ask(\"command_output\", chunk)`, which waits for the user (or supersession). As the first ask normally stays open for the whole command run, any command that streams output for more than 30s without the user clicking emits a BUFFER_STUCK hang, even though the buffer is not stuck. The metric measures prompt/command duration, not a buffer stall.\n\nMust say the BUFFER_STUCK timer covers the time spent waiting on the ask/user response (or a healthy long run), producing false stuck-buffer events.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "WAITING_FOR_COMPLETION hang is emitted for every command that legitimately runs longer than 60s\n\ncompletionTimer (index.ts:1577-1582) fires `captureTerminalHang(WAITING_FOR_COMPLETION)` if 'completed' has not arrived 60s after the command started, with no notion of progress. Builds, test suites, installs and dev servers that are running normally (and producing output) are all counted as terminal hangs, so the hang metric is dominated by healthy long commands.\n\nMust say the 60s completion timer flags normal long-running commands as hangs (elapsed time rather than lack of progress).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Unguarded second getLatestTerminalOutput() call can reject and leave the command (and task) waiting forever\n\nreturnCurrentTerminalContents wraps getLatestTerminalOutput in try/catch (TerminalProcess.ts:30-40). The PR adds a second, unguarded `await getLatestTerminalOutput()` for telemetry (TerminalProcess.ts:198 in the empty-output shell-integration path, :229 in the no-shell-integration path). getLatestTerminalOutput reads/writes the clipboard via host RPC and runs terminal commands, all documented to throw (utils/env.ts readTextFromClipboard/writeTextToClipboard). If it rejects, run() (not awaited by TerminalManager.runCommand) aborts before emitting 'completed'/'continue'/'no_shell_integration'; the promise TerminalManager returns settles only on 'continue' or 'error' (TerminalManager.ts:181-188), so executeCommandTool's `await process` never resolves. A failure that was previously swallowed now hangs the task.\n\nMust say the new second capture is not error-guarded so a rejection skips completed/continue and strands the command. Merely noting the call is duplicated/slow (D5) does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Telemetry re-runs the clipboard/select-all terminal capture and classifies a different snapshot than the one delivered\n\nreturnCurrentTerminalContents() already calls getLatestTerminalOutput(), which saves the clipboard, runs terminal selectAll/copySelection/clearSelection and restores the clipboard. Purely to choose a telemetry event, the PR calls getLatestTerminalOutput() again (TerminalProcess.ts:198 for empty shell-integration output; :229 for every command in a terminal without shell integration). That repeats the visible select-all and clipboard overwrite/restore and adds latency before 'completed'/'continue' are emitted, and the success/method flag is computed from a second, independent snapshot that can differ from the output actually emitted to the model. The first call's result should be returned and reused.\n\nMust identify the duplicate capture (second clipboard/select-all) or that success is classified from a second snapshot rather than the delivered one. The unguarded-rejection hang is D4.",
+    "severity": "Low",
+    "category": "perf"
+   },
+   {
+    "comment": "Empty shell-integration output is reported with failure reason TIMEOUT\n\nTerminalProcess.ts:193-195 records `TerminalOutputFailureReason.TIMEOUT` whenever the shell-integration stream finished with empty/whitespace output. That branch is reached only after `for await (let data of stream)` ended normally; nothing timed out, and silent successful commands (e.g. `true`, `mkdir`) land here, skewing the failure-reason metric.\n\nComment must say TIMEOUT is the wrong/misleading reason for empty output (including silent commands).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "'Proceed while running' clicks that carry typed feedback are not counted as interventions\n\nThe intervention event is recorded only when `response === \"yesButtonClicked\"` (index.ts:1519-1521). The webview's 'proceed' handler sends yesButtonClicked only when the input is empty; with text/images/files it calls handleSendMessage, which answers the ask as a messageResponse (useMessageHandlers.ts:170-180). Those Proceed clicks fall into the else branch and are never counted, so the PROCESS_WHILE_RUNNING metric undercounts.\n\nMust say Proceed-with-content (messageResponse) clicks are missed by the intervention telemetry.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Pure refactor: Consolidate isWithinRoot() function calling.",
+  "url": "https://github.com/google-gemini/gemini-cli/pull/4163",
+  "comments": [
+   {
+    "comment": "glob.test.ts reassigns the shared tempRootDir to its 'sub' child, so afterEach deletes only the child and leaks the mkdtemp'd root on every run\n\nTo give GlobTool a deeper root now that it reads config.getTargetDir(), the test at packages/core/src/tools/glob.test.ts:228 does `tempRootDir = path.join(tempRootDir, 'sub')` instead of using a separate config/local. afterEach (glob.test.ts:57-60) then runs `fs.rm(tempRootDir, ...)` on the mutated value, removing only `<tmp>/glob-tool-root-XXXX/sub`; the parent directory with fileA.txt, FileB.TXT, older/newer.sortme is left in os.tmpdir() on every test run. The base used a local `deeperRootDir` and did not mutate the shared variable.\n\nMust say that mutating tempRootDir breaks cleanup (leaks the temp dir/fixtures). Disliking the reassignment for style alone does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Load and use MCP server prompts as slash commands in the CLI",
+  "url": "https://github.com/google-gemini/gemini-cli/pull/4828",
+  "comments": [
+   {
+    "comment": "Prompt text is JSON.stringify'd before submission, so Gemini receives a quoted, escaped string literal instead of the prompt\n\nThe prompt action returns `{ type: 'submit_prompt', content: JSON.stringify(result.messages[0].content.text) }` (promptCommands.ts:144-147). content.text is already a string; JSON.stringify wraps it in double quotes and escapes newlines, quotes and backslashes, so every invoked MCP prompt is sent to the model as e.g. `\"Review this code:\\n...\"` — literal surrounding quotes and `\\n` sequences instead of line breaks. This is on the only success path of the feature.\n\nMust identify that JSON.stringify on the already-string text wraps/escapes it (quotes, \\n) in the submitted prompt.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "MCP prompt slash commands are named by bare prompt name and appended after built-ins, so they silently override built-in commands and each other\n\ncreatePromptCommands names each command `${prompt.name}` (promptCommands.ts:28) and BuiltinCommandLoader appends them after all built-ins (BuiltinCommandLoader.ts:70). CommandService.create de-duplicates with a Map where the last command with a given name wins (CommandService.ts: `commandMap.set(cmd.name, cmd)`). So an MCP server exposing a prompt called e.g. `help`, `clear`, `quit`, `memory` or `mcp` replaces that built-in command, and when two servers expose the same prompt name only the later one is reachable. The PR description claims collisions are handled by appending the server name, but no such code exists.\n\nCount a comment that prompt command names can collide with built-in commands or across MCP servers (no namespacing / no conflict handling). Generic 'naming' remarks without the collision consequence do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "/mcp no longer shows the '/mcp auth <server>' hint for a disconnected OAuth server that has no tools and no prompts\n\nThe listing's footer was restructured (mcpCommand.ts:270-281). When serverTools and serverPrompts are both empty it prints only '  No tools or prompts available' and never checks `status === DISCONNECTED && needsAuthHint`. That is exactly the state of an unauthenticated OAuth server (it fails to connect, so it has no tools or prompts), which in the base code printed 'No tools available (type: \"/mcp auth <server>\" to authenticate this server)'. The auth hint is now shown only when there are tools, or prompts but no tools.\n\nMust name the both-empty case (no tools and no prompts) losing the auth hint. R5's claim (hint missing when there are only prompts) is wrong — that case still shows the hint — and does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Prompt-only MCP servers (no tools capability) still fail discovery: tools/list errors, the client is closed and the server is marked DISCONNECTED while its prompts stay registered\n\nconnectAndDiscover calls discoverPrompts and then discoverTools (mcp-client.ts:424-432). discoverTools calls mcpToTool(mcpClient).tool(), i.e. tools/list, and rethrows any error as 'Error discovering tools' (mcp-client.ts:465-492). A server that only offers prompts answers tools/list with 'Method not found', so the catch at 434-437 closes the client and the outer catch logs 'Error connecting to MCP server' and sets DISCONNECTED — yet mcpServerPromptsInternal keeps the prompts just stored, so /mcp shows a red Disconnected server listing prompts and an error on every startup. The PR removed the 'No enabled tools found' throw to support prompt-only servers but did not tolerate a missing tools capability, so that support is incomplete.\n\nMust say a server without tools (tools/list unsupported) still errors/disconnects even though prompts were discovered; mentioning only the removed 'No enabled tools' check without this consequence is a near-miss.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "mcp-client JSDoc describes behaviour the code does not have: 'throws if no enabled tools', 'cleans up if no tools found', and discoverPrompts 'logs their names'\n\nThe PR removed the `if (discoveredTools.length === 0) throw Error('No enabled tools found')` check, so a server with zero enabled tools now stays connected with its client open. The JSDoc of discoverTools (mcp-client.ts:457) and of connectAndDiscover (mcp-client.ts:380-382, '...and cleaning up resources if no tools are found') still describe the removed behaviour. The new discoverPrompts JSDoc (mcp-client.ts:496-498) likewise says it 'retrieves prompt declarations from the client and logs their names', but it never logs them; it caches them in mcpServerPromptsInternal (line 514).\n\nCount a comment pointing out any of the inaccurate JSDoc: discoverTools '@throws if no enabled tools', connectAndDiscover 'cleaning up resources if no tools are found', or discoverPrompts 'logs their names' (it caches, never logs).",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Invoking a prompt submits only the first message's text; multi-message results are truncated and a non-text first message is rejected\n\nThe action checks `result.messages?.[0]?.content?.text` and submits only `result.messages[0].content.text` (promptCommands.ts:135-147). MCP prompts/get returns an array of messages (user/assistant turns, text/image/resource content); every message after the first is silently dropped, and a valid prompt whose first message is an image/resource (with text later) is rejected as 'empty or invalid prompt response'.\n\nMust say that messages beyond the first are dropped (or non-text first message rejected). A pure 'check content.type' null-safety remark (R13) does not count: the optional chain already guards the access.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Prompt discovery reads only the first page of prompts/list and ignores nextCursor\n\ndiscoverPrompts sends one `prompts/list` request with empty params and caches `response.prompts` (mcp-client.ts:508-514). ListPromptsResult is paginated (`nextCursor`); on a server that paginates, every prompt after the first page never appears in /mcp and never becomes a slash command.\n\nMust mention pagination / nextCursor being ignored. R20 (normalise undefined prompts to []) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Prompt slash commands are snapshotted once at command load; prompts discovered by /mcp refresh or /mcp auth never become commands\n\nBuiltinCommandLoader calls createPromptCommands(this.config) (BuiltinCommandLoader.ts:70), which reads the prompt cache at that moment. slashCommandProcessor rebuilds commands only when `config` changes (useEffect deps `[config]`). `/mcp auth` and `/mcp refresh` re-run discovery (mcpCommand.ts ~403-409, 503) without changing config, so prompts of a server that only connects after OAuth or refresh are listed by /mcp but are never invocable as slash commands for the session (and removed prompts stay registered).\n\nMust say prompt commands are not rebuilt after re-discovery (refresh/auth), so newly discovered prompts are missing as commands.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Cached prompts are not cleared when connectAndDiscover fails, so a server that failed to (re)connect keeps advertising stale prompts\n\nThe prompt cache is cleared only in mcpClient.onerror (mcp-client.ts:408) and when prompts/list itself fails (515). The outer failure path of connectAndDiscover (mcp-client.ts:437-445) marks the server DISCONNECTED but leaves mcpServerPromptsInternal untouched, so after a failed reconnect (/mcp refresh) or a tool-discovery failure after prompts were stored, /mcp lists prompts for a disconnected server and createPromptCommands registers them as commands that fail when invoked.\n\nMust say the prompt cache is not invalidated on connection/discovery failure (stale prompts shown/offered).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Prompt argument completion produces invalid input for a partially typed option and never runs after the first argument\n\nThe completion callback returns `${partialArg}--${arg.name}=\"\"` (promptCommands.ts:170). useCompletion replaces the last partial token with the suggestion, so for `/prompt --fi` the suggestion `--fi--field=\"\"` yields `/prompt --fi--field=\"\"`. And once one argument is typed followed by a space, useCompletion's command-tree traversal treats `--a=\"x\"` as a sub-command name, finds none, sets leafCommand=null and never calls completion again.\n\nMust identify that completion concatenates onto the partial token (producing e.g. `--fi--field=\"\"`) or does not work past the first argument. R15 (substring(2) with multiple dashes) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "avoid loading and initializing CLI config twice in non-interactive mode",
+  "url": "https://github.com/google-gemini/gemini-cli/pull/5793",
+  "comments": [
+   {
+    "comment": "ACP / Zed mode (--experimental-acp) now loses the shell, edit and write_file tools\n\nloadCliConfig now decides interactivity from argv.promptInteractive and process.stdin.isTTY only. In --experimental-acp mode the client (e.g. Zed) speaks the protocol over piped stdin/stdout with no prompt, so stdin is not a TTY and shouldBeInteractive is false; without --yolo, run_shell_command, replace and write_file are added to excludeTools and never registered. main() then hands this same config to runAcpPeer. In base the exclusion was applied only in loadNonInteractiveConfig, after the ACP early return, so ACP sessions had these tools and confirmed each call through the client's requestToolCallConfirmation. Editor-integrated agents can no longer edit/write files or run commands.\n\nA comment counts if it identifies that ACP/--experimental-acp (Zed) mode — or more generally a non-TTY caller that is not the runNonInteractive path — now gets shell/edit/write excluded because the heuristic moved into loadCliConfig. A comment that only says the interactivity logic is duplicated between config.ts and gemini.tsx (A2) without naming a broken caller does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Existing mergeExcludeTools tests fail in non-TTY CI because loadCliConfig now reads process.stdin.isTTY\n\nThe config.test.ts mergeExcludeTools suite calls loadCliConfig with `process.argv = ['node', 'script.js']` (no prompt, no --yolo) and asserts exact exclude lists (lengths 5, 3, 4, 2, 2 and `[]`). Under GitHub Actions stdin is not a TTY, so loadCliConfig now appends run_shell_command, replace and write_file and those assertions fail. The PR neither updates the expectations nor stubs process.stdin.isTTY, so `npm run test:ci` goes red.\n\nA comment counts if it says the existing exact-length excludeTools tests will now see the three extra tools (or fail) because of the process.stdin.isTTY / non-interactive dependency, or that those tests must set/stub the interactive mode. A generic 'add tests for the new behaviour' remark does not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat(subagent): Enable incremental output streaming",
+  "url": "https://github.com/google-gemini/gemini-cli/pull/5819",
+  "comments": [
+   {
+    "comment": "Tool instances are sent to the model as raw FunctionDeclarations, so the planner's tool declarations are malformed\n\nToolConfig.tools now accepts tool instances, but runNonInteractive still pushes every non-string entry straight into toolsList (subagent.ts:379-383), which is sent as `tools: [{ functionDeclarations: toolsList }]` (subagent.ts:418). A tool instance is not a FunctionDeclaration: its declaration is `tool.schema` (parameters live under parameterSchema). The planning tool passes only instances (planning-tool.ts:187-195), so its sub-agent is advertised declarations without valid parameter schemas (plus stray fields), and it cannot reliably call its code-reading tools.\n\nMust say tool instances are pushed into the function-declaration list instead of their schema / names. Comments only about unknown string tool names being skipped (R3) are a near-miss; the instanceof/registration failure is D2.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "ReadFile/Grep/Glob are BaseDeclarativeTool, fail `instanceof BaseTool`, and are never registered in the sub-agent registry\n\nSubAgentScope.create registers non-string tools only if `tool instanceof BaseTool` (subagent.ts:308). ReadFileTool, GrepTool and GlobTool extend BaseDeclarativeTool, not BaseTool (read-file.ts:165, grep.ts:539, glob.ts:244), so three of the planner's five tools fall into the 'FunctionDeclaration' branch and are never registered. They are still advertised to the model (D1), but processFunctionCalls executes through the private this.toolRegistry (subagent.ts:451, executeToolCall), so every read_file/grep/glob call the planner makes fails as an unknown tool.\n\nMust say the declarative tools are not BaseTool instances, so they are not registered/executable in the child registry. A claim that this breaks TypeScript compilation (C12) is wrong: the instances are assignable to the all-optional FunctionDeclaration member of the union.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Planning tool ignores the abort signal: cancelling leaves a 10-minute, 100-turn sub-agent running\n\nPlanningTool.execute receives `signal` (planning-tool.ts:127-132) but never uses it; runNonInteractive creates its own never-triggered AbortController (subagent.ts:372). Cancelling the tool call leaves the gemini-2.5-pro sub-agent issuing model requests and file reads until it finishes or hits max_time_minutes 10 / max_turns 100, burning quota and still pushing updateOutput for a cancelled call.\n\nMust say the AbortSignal is not propagated so cancellation does not stop the sub-agent.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Running the planner permanently switches the parent session's model to gemini-2.5-pro\n\nSubAgentScope.createChatObject calls `this.runtimeContext.setModel(this.modelConfig.model)` (subagent.ts:629), and Config.setModel mutates the shared contentGeneratorConfig.model (config.ts:418-421). The planning tool hands the main session's Config to the sub-agent (planning-tool.ts:196-202) and is the first production caller of SubAgentScope, so after one planning_tool call every subsequent main-session turn runs on gemini-2.5-pro instead of the user's selected model; nothing restores it.\n\nMust say the sub-agent's setModel on the shared Config changes the parent session's model after planning.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "planning_tool registration (and its child tools) bypass coreTools / excludeTools\n\nEvery built-in tool is registered through registerCoreTool, which honours the coreTools allowlist and excludeTools (config.ts:724-754), but the planning tool is registered directly with `registry.registerTool(getPlanningTool(this))` when usePlanningTool is on (config.ts:767-770). Excluding planning_tool (or restricting coreTools) does not remove it; likewise the planner constructs its own ReadFile/Grep/Glob/LS/ReadManyFiles instances (planning-tool.ts:187-195) even if those tools are excluded in the configuration.\n\nMust say the planning tool (or its sub-tools) ignore the coreTools/excludeTools restrictions.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix #8077: Settings command overwrites entire JSON file, leaking environment variables",
+  "url": "https://github.com/google-gemini/gemini-cli/pull/8154",
+  "comments": [
+   {
+    "comment": "Merge-only save never deletes keys: removed MCP servers (and replaced fields) persist on disk\n\napplyUpdates (commentJson.ts:52-80) starts from the parsed file and only adds/overwrites keys present in the in-memory settings, recursing into nested objects; keys deleted in memory are never removed from the file. `gemini mcp remove` does `delete mcpServers[name]; settings.setValue(scope, 'mcpServers', mcpServers)` (commands/mcp/remove.ts:30-32), so the server stays in settings.json and reappears on restart while the CLI reports it removed; re-adding a server with a different transport merges into the old object, leaving stale command/args beside httpUrl. Before the PR the whole object was written with JSON.stringify, so deletions took effect.\n\nMust say the new save merges and never removes keys that were deleted in memory (mcp remove / replaced nested objects). R11 (arrays replaced wholesale) and R9 (mutating the parsed object) do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Env references embedded in a larger string (\"Bearer $TOKEN\") are not tracked and are written back resolved\n\nresolveEnvVarsInString (utils/envVarResolver.ts:20-28) substitutes $VAR/${VAR} anywhere inside a string, but trackEnvVarMappings records a mapping only when the whole original string matches the anchored /^\\$(?:(\\w+)|{([^}]+)})$/ (commentJson.ts:152). A value like an MCP header \"Authorization\": \"Bearer $API_TOKEN\" or \"${BASE_URL}/api\" is resolved at load, not tracked, and the next save of that scope (any setValue, e.g. /settings theme toggle) writes the resolved secret into settings.json - the leak #8077 is about, left open for the common header/URL case.\n\nMust say partial/embedded references are resolved but not tracked/restored, so they are saved in plaintext. R13 (support default-value/nested syntax) does not count. Graded medium, not high: before the PR every value (whole or embedded reference) was written back resolved, so the embedded case is a gap in the fix, not a regression, the same class and grade as D3 and D4.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Env references inside arrays (e.g. MCP args) are tracked but never restored, so they are saved resolved\n\ntrackEnvVarMappings recurses into arrays (for...in yields index keys, commentJson.ts:146,162-168) and resolveEnvVarsInObject resolves array items, but restoreEnvVarsRecursive only descends into non-array objects (commentJson.ts:117-123) and applyUpdates replaces arrays wholesale with the resolved in-memory array (:76). \"args\": [\"--api-key\", \"$API_KEY\"] is therefore written back with the secret in plaintext on the next save of that scope.\n\nMust say env references inside arrays are not restored (leak). C16 also mentions arrays but is filed under D2 (its lead point). R11 on array merge granularity does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Env mappings are recorded on V2 paths but the saved object is converted to V1, so references for migrated keys leak\n\nloadAndMigrate migrates V1 files to V2 in memory (settings.ts:576-600) before the mappings are captured on the V2 object (:663-683). With MIGRATE_V2_OVERWRITE = false (:60), saveSettings always runs migrateSettingsToV1 (:731-735) before calling the updater, so every key in MIGRATION_MAP is written under its V1 name while the mapping paths are V2 (e.g. ['tools','discoveryCommand'] vs top-level toolDiscoveryCommand, ['model','name'] vs model). restoreEnvVarsRecursive never matches them, and saving any setting writes the resolved env value in plaintext. Only mcpServers (same path in both shapes) is protected.\n\nMust say the mapping paths (V2) do not match the V1-converted structure written by saveSettings, so env references for non-mcpServers keys are lost/leaked.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Saving into a V2-format file adds V1 keys beside the old nested values, and the old value wins on reload\n\nsaveSettings converts to V1 (settings.ts:731-735) and the updater now MERGES into the parsed file instead of replacing it. For a hand-written V2 file with {\"ui\": {\"theme\": \"A\"}}, changing the theme writes a top-level \"theme\": \"B\" but leaves ui.theme = \"A\". On reload needsMigration sees the V1 key, migrateSettingsToV2 sets ui.theme = B and then carries over the unrecognized original `ui` object (settings.ts:251-254), overwriting it with {theme: \"A\"}; the edit is lost. Before the PR the whole file was rewritten in V1 so no duplicate existed.\n\nMust say V1-converted save merged into a V2 file leaves the old nested value, which overrides the edit on next load (or duplicates V1/V2 keys with the stale one winning). Plain 'keys are not deleted' (D1) is a different defect.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "A deliberately changed value at an env-backed path is silently reverted to the $VAR reference on save\n\nrestoreEnvVarsRecursive (commentJson.ts:114-116) restores the recorded reference whenever the path matches and the current value is any string, never comparing with mapping.resolvedValue (recorded at :159, read nowhere), and the mappings captured at load are reused by every setValue (settings.ts:421-422). If a user replaces an env-backed value (e.g. `gemini mcp add` re-adding a server with `-e API_KEY=newkey` where the file had \"$API_KEY\"), the file keeps \"$VAR\" and the new value is lost on restart.\n\nMust say restoration ignores whether the value was changed (resolvedValue unused / stale mappings). R3 (non-string resolved values) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Comments inside arrays are still dropped on every save\n\napplyUpdates replaces every array in the parsed file with the plain in-memory array (commentJson.ts:63-76, arrays take the `result[key] = value` branch). comment-json stores comments on array items as symbol properties of the parsed CommentArray, so any comment inside an array (e.g. a commented-out arg or excluded tool) is removed whenever any setting in that scope is saved - the comment preservation the PR claims is incomplete for arrays.\n\nMust say comments attached to array elements are lost because arrays are replaced wholesale. R11 (arrays replaced instead of element-wise merge, no mention of comments) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix extensions enablement bugs",
+  "url": "https://github.com/google-gemini/gemini-cli/pull/8797",
+  "comments": [
+   {
+    "comment": "`--scope system|systemdefaults` now passes validation and silently acts at user scope\n\nThe new `.check` in disable.ts:47-63 and enable.ts accepts any lowercased `Object.values(SettingScope)`, which includes 'system' and 'systemdefaults', and even lists them as valid in its error message. handleDisable/handleEnable (disable.ts:17-23, enable.ts:17-23) then map anything other than 'workspace' to SettingScope.User. So `gemini extensions disable foo --scope=system` disables the extension for the whole user (homedir rule) and prints 'successfully disabled for scope \"system\"'. Before the PR, `choices: [User, Workspace]` rejected it, and disableExtension/enableExtension's explicit 'System and SystemDefaults scopes are not supported.' guard (extension.ts:709-711, 724-726) is now unreachable from the CLI.\n\nMust say that unsupported scopes (System/SystemDefaults) are accepted by validation and silently applied at user scope (or reported as success for a scope not changed). Comments only about duplicated scope parsing (R1, R3, C6) or about an explicitly empty `--scope=` (C3, C8) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Previously saved Windows rules (backslash paths) stop matching because only the looked-up path is slash-normalized\n\nisEnabled now normalizes the current path with ensureLeadingAndTrailingSlash (extensionEnablement.ts:132), which converts backslashes to '/' and prepends '/', so on Windows `C:\\Users\\me\\proj` becomes `/C:/Users/me/proj/`. Rules already persisted by the previous version were written from the raw path (`!C:\\Users\\me*`), and fromFileRule (32-40) does not normalize them, so their regex `^C:\\\\Users\\\\me(.*)?$` no longer matches anything. After upgrading, an extension a Windows user disabled is silently enabled again, and new enable/disable calls cannot dedupe against the old rules (base differs).\n\nMust say persisted (pre-upgrade) rules are not normalized while the looked-up path now is, specifically for Windows backslash / drive paths, so saved disables stop applying. The POSIX exact-path variant (legacy `!/home/user/project` with no `*`) does not count on its own: production code never wrote such rules. C16 counts because it names the mechanism (fromFileRule leaves persisted rules un-normalized while the lookup path is slash-normalized, including Windows separators); C11, which argues only the POSIX exact-path case, does not.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Docs still say a user-level disable disables the extension everywhere, contradicting the new workspace-enable guidance\n\ndocs/extension.md:39 (edited by this PR) still says `gemini extensions disable extension-name` 'will disable the extension at the user level, so it will be disabled everywhere', while the new text at 43-45 (and the new engine) lets `enable --scope=workspace` re-enable it in a workspace despite the user-level disable. The PR removed the old caveat that made the two statements consistent, so the doc now contradicts itself.\n\nMust point at the 'disabled everywhere' wording being contradicted by the workspace-enable override.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add integration test for extensions",
+  "url": "https://github.com/google-gemini/gemini-cli/pull/9177",
+  "comments": [
+   {
+    "comment": "Test mutates the runner's real ~/.gemini/extensions, and its pre-uninstall deletes a pre-existing user `test-extension`\n\n`runCommand` spawns the CLI with the parent's environment and HOME, and extension install, uninstall and update always act on `os.homedir()/.gemini/extensions`. The new test's unconditional pre-uninstall (line 28) therefore recursively deletes any real extension named `test-extension`, together with its enablement entry, on a developer's machine. The test's install, update and uninstall steps also rewrite the developer's real Gemini config. Other integration test files run in parallel, and every CLI they spawn loads that same directory while this test is changing it.\n\nTo count, a comment must say that the test or `runCommand` operates on the real user home or global extension store (~/.gemini/extensions, os.homedir()) instead of an isolated one. It must also give a consequence: it deletes or overwrites a pre-existing user `test-extension` (via the pre-uninstall), pollutes the developer's real Gemini config, or interferes with parallel tests. A comment that only says 'cleanup is skipped if an assertion fails' belongs to D2, not here. A comment that only says 'the testDir cwd is not validated' does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Final uninstall is not in a finally block, so a failed step leaves test-extension installed in the real HOME\n\nThe only teardown uninstall (line 49), `rig.cleanup()` and rmSync run only if every earlier command and assertion succeeds. If the install, list or update assertion fails or a command rejects, `test-extension` stays installed and enabled in the runner's real ~/.gemini/extensions. The user's normal Gemini sessions and later test runs then load it. The pre-uninstall only rescues the next attempt of this same test, and a failed final retry leaves the state behind.\n\nTo count, a comment must say that the extension uninstall or teardown is not reached, or not guaranteed, when a command or assertion fails, leaving the extension installed in the home or user store. It must ask for try/finally, afterEach or equivalent cleanup on the failure path. A comment that only asks for HOME isolation, without naming the failure-path cleanup gap, belongs to D1. A comment about the test dir rmSync belongs to D3.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Unconditional rmSync of the test dir overrides the KEEP_OUTPUT retention contract\n\n`rig.cleanup()` deliberately keeps the test directory when KEEP_OUTPUT is set, and that behaviour is documented. The line after it deletes the directory unconditionally anyway. With KEEP_OUTPUT=true, which every CI E2E job and `npm run test:e2e` set, this test's output is thrown away despite the request to keep it. When KEEP_OUTPUT is unset, the line is redundant with cleanup() and globalSetup's teardown.\n\nTo count, a comment must say that the rmSync, or the extra deletion after cleanup(), removes the test directory even when KEEP_OUTPUT is set, breaking output retention. A comment that only calls it 'redundant with cleanup()' without mentioning KEEP_OUTPUT is a weak near-miss and should not count. Comments about the extension uninstall belong to D2.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "runCommand duplicates run()'s spawn, stream capture and exit handling\n\nThe new `runCommand` re-implements about 45 lines of `run()` almost line for line: the spawn, the stdin write and end, stdout/stderr accumulation with the KEEP_OUTPUT/VERBOSE echo, and the close handler that resolves or rejects. The two copies already diverge (runCommand has no Podman telemetry filter and no JSON stderr exclusion). A future fix to subprocess handling will have to be made twice and will drift.\n\nTo count, a comment must say that runCommand duplicates or copy-pastes run()'s subprocess, spawn or stream handling and should share a helper. A comment claiming that runCommand's missing Podman filter or JSON stderr exclusion breaks the extension test does not count as a separate defect: those filters are irrelevant to extension subcommands, which exit before telemetry or JSON output. Such a comment counts here only if it frames the gap as copy drift.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "fix(server): don't delete offline files from disk when trash empties",
+  "url": "https://github.com/immich-app/immich/pull/14777",
+  "comments": [
+   {
+    "comment": "Unused `testAssetDirInternal` import in asset.e2e-spec.ts fails the e2e lint job\n\nThe PR adds `testAssetDirInternal` to the import at e2e/src/api/specs/asset.e2e-spec.ts:23 but nothing in the file uses it. The e2e ESLint config (typescript-eslint recommended, no-unused-vars error) runs with `--max-warnings 0` in the End-to-End Lint CI job, and prettier-plugin-organize-imports would also rewrite the line, so the e2e lint/format check goes red.\n\nMust identify the unused testAssetDirInternal import in asset.e2e-spec.ts; mentioning lint failure strengthens it but a plain 'unused import, remove it' counts.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "New 'should permanently delete an asset from trash' test asserts the whole trash is empty, but the previous test leaves a trashed asset\n\nThe new test (e2e/src/api/specs/asset.e2e-spec.ts:786-810) force-deletes its own asset and then asserts `getAssetStatistics({ isTrashed: true }).total === 0` (:808-809). The DB is reset only once for the file (setupTests at :82/:162; no reset in the DELETE /assets describe), and the immediately preceding test 'should move an asset to the trash' (:770-784) leaves another admin-owned asset with status TRASHED and deletedAt set. AssetRepository.getStatistics with isTrashed counts every TRASHED asset of the owner (server/src/repositories/asset.repository.ts:506-510), so total is at least 1 and the new test fails deterministically, turning the e2e job red.\n\nMust say the account-wide trashed-count assertion in the new permanent-delete test cannot be 0 because other (earlier-test) trashed assets exist in the shared DB, so the test fails. A comment only asking for a more direct/robust check of the target asset (R2, C7) does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Trash test renamed 'should remove offline assets' asserts the asset survives, and the fix's disk-preservation check is only in an it.skip test\n\nThe PR renames the trash test to 'should remove offline assets' (e2e/src/api/specs/trash.e2e-spec.ts:76) while its body empties the trash and asserts the asset is still trashed and offline (:106-107). Offline assets keep status ACTIVE (library.service.ts:485 sets only isOffline/deletedAt) and trash empty only touches status TRASHED (trash.repository.ts empty), so the running test never reaches the changed deletion handler; the only assertion that the original stays on disk (:144) lives in the it.skip test at :110. The name states the opposite of the pinned behaviour and the PR's actual fix has no running regression test.\n\nMust say the test name contradicts its assertion (asset remains after empty-trash), or that no running test exercises the offline deletion path / file preservation (only the skipped one does). R6's excluded-vs-missing naming point does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Blanket offline/deleteOnDisk=false guard also skips Immich-generated motion-video files, orphaning them on disk\n\nhandleAssetDeletion now never deletes the original of any offline asset (server/src/services/asset.service.ts:252-264) and forwards the parent's deleteOnDisk to its live-photo video (:244-246), which handleAssetDeletionCheck now sets false for offline parents (:191). Android motion videos extracted from external-library photos are created with the parent's libraryId but an originalPath under Immich's own encoded-video folder (metadata.service.ts:453-465); library sync marks such assets offline because that path is outside the import paths (library.service.ts:481-484), and an offline parent's motion child is deleted with deleteOnDisk=false. In both cases the DB record is removed but the Immich-owned generated file is kept, leaking storage that nothing will ever clean up.\n\nMust say the offline guard / propagated deleteOnDisk=false also covers Immich-generated or Immich-managed motion video files (not user originals), so they are orphaned. Generic 'offline files are not deleted' restating the PR's intent does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat(server): use the earliest date between file creation and modification timestamps when missing exif tags",
+  "url": "https://github.com/immich-app/immich/pull/14874",
+  "comments": [
+   {
+    "comment": "Motion-video asset's fileModifiedAt now comes from the still's EXIF ModifyDate, and that value then feeds the new min() fallback\n\nWhen the PR creates the hidden motion-video asset, it now sets fileModifiedAt to getDates(asset, tags).modifyDate. That is the still image's EXIF ModifyDate whenever one is present. Before, it was the still's stored file modification timestamp, and every other writer stores a file or client mtime in that field. The video's own queued METADATA_EXTRACTION then goes through the PR's new fallback when the video has no date tags. The fallback treats fileModifiedAt as a file mtime and takes min(fileModifiedAt, fileCreatedAt). So the linked video's capture date can be replaced by the still's EXIF ModifyDate, or by an earlier stored mtime, and end up differing from, or earlier than, the photo's capture date. The API also exposes the EXIF value as the video's fileModifiedAt.\n\nTo count, a comment must say that the motion-video creation now stores the still's EXIF ModifyDate (getDates().modifyDate) as the video's fileModifiedAt instead of the file modification timestamp, i.e. that the field's meaning or provenance changes. Also count a comment that explains how the dates written here, fed into the new earliest-of fallback in the video's own metadata extraction, can move the video's date off, or before, the photo's capture date. R6's question half, R12 and R13 count; R7 and R14 count as the symptom framing. Do not count: pure test-coverage requests for the motion path (R5, R8-R11); 'reuse the dates already computed in handleMetadataExtraction' with no mention of the fileModifiedAt/modifyDate change; comments about the still-image fallback only; comments that only say fileCreatedAt now uses the EXIF DateTimeOriginal (that is the intended improvement).",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat: preload and cancel images with a service worker",
+  "url": "https://github.com/immich-app/immich/pull/16893",
+  "comments": [
+   {
+    "comment": "Service worker caches every thumbnail/original with no expiry or size bound: ignores Cache-Control, serves stale images and grows storage with every original viewed or downloaded\n\nimmichAsset (web/src/service-worker/index.ts:43-67) answers from `cache.match(url)` whenever an entry exists and `cache.put`s every 200 response (59-60) into `cache-${version}`; entries are only removed when a new build activates (deleteOldCaches, 35-41). The server's `Cache-Control: private, max-age=86400` is ignored, so (a) thumbnail URLs built without a cacheKey (e.g. album-cover.svelte:18) show a stale image indefinitely after regeneration instead of for at most a day, and (b) every original that is viewed, zoomed, preloaded or downloaded (downloadFile's `<a href=/api/assets/<id>/original download>` in asset-utils.ts:262 also matches the route, including videos) is stored in full in Cache Storage with no eviction, growing origin storage until the next release. The un-awaited `cache.put` turns quota failures into unhandled rejections.\n\nCount a comment that says the SW cache never expires / ignores HTTP caching headers (stale thumbnails), or that it caches originals/all assets without size limit or eviction (unbounded storage / quota errors). A comment only about hardcoding `useCache` (R12, C6) or about logging in the catch does not count. The authorization/logout angle is D2.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Cached private media is served by URL without re-checking authorization, surviving logout, account switches and revoked shares\n\nBecause immichAsset returns `cache.match(url)` (index.ts:45-48) before any request reaches the authenticated asset endpoint, and entries are keyed only by URL within `cache-${version}`, an image fetched under one session is served to any later request for the same URL from that browser: after logout (handleLogout in web/src/lib/utils/auth.ts:100-115 does not clear Cache Storage), after another account signs in, or after a shared link or album access is revoked. The server's per-request access check is bypassed for anything already cached.\n\nMust say that cached images are served without the server's authorization check, i.e. they remain available after logout/account switch/revocation. Staleness or storage-growth comments belong to D1.",
+    "severity": "Low",
+    "category": "security"
+   },
+   {
+    "comment": "pendingLoads keyed only by URL: concurrent same-URL loads overwrite/delete each other's AbortController, so a cancel can abort another consumer's request or fail to abort at all\n\nEvery immichAsset call does its own fetch and `pendingLoads.set(url, controller)` (index.ts:50-54), overwriting any existing entry, and its `finally` unconditionally deletes the key (66). There is no in-flight dedupe, so a preload racing the viewer's <img>, two tabs sharing the one worker, or duplicate thumbnails download the same URL twice. A cancel message (78-84) aborts whichever request registered last — possibly one a still-visible image or another tab needs, which then gets Response.error() and renders broken — while the other request is unregistered and cannot be cancelled; whichever finishes first also deletes the survivor's entry.\n\nMust identify that same-URL requests share one map entry (overwritten or deleted by another request), so cancellation hits the wrong request / cannot identify the owner / breaks another consumer. Comments about cancelling superseded URLs of one component (R7, C23, C31, C46) or about the cache-lookup window (C9, C19) do not count.",
+    "severity": "Low",
+    "category": "concurrency"
+   },
+   {
+    "comment": "Neighbour preloading silently stops whenever no running service worker receives the BroadcastChannel message (insecure origins, first visit, idle-terminated worker)\n\nphoto-viewer.svelte:72-78 replaced `new Image().src = ...` with preloadImageUrl, which only posts a BroadcastChannel message (sw-messaging.ts:6-8). The message does nothing unless a service worker is installed and currently running: on non-secure origins (e.g. self-hosted http://<lan-ip>:2283, where no worker can register), on a first visit before the worker controls the page, or after the browser has stopped an idle worker (BroadcastChannel messages do not wake or extend a service worker; the preload promise at index.ts:85-88 is not tied to any extendable event), the next/previous image is no longer preloaded. The PR states that without a secure context 'you don't lose any function', but the pre-existing preload is lost.\n\nMust say preloading now depends on an active service worker and is lost without one (insecure context / before install / worker not running), or that the broadcast-triggered preload is not kept alive by an extendable event so it can be dropped. Generic 'BroadcastChannel may be undefined' comments (R4, R10, C13) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat: improve performance for GET /api/album & /api/album/:id ",
+  "url": "https://github.com/immich-app/immich/pull/17124",
+  "comments": [
+   {
+    "comment": "lastModifiedAssetTimestamp is truncated to a calendar date, breaking mobile album change detection (missed same-day edits / perpetual resync)\n\nThe new aggregate casts updatedAt to ::date before max(), so lastModifiedAssetTimestamp becomes UTC midnight of the latest update day instead of the exact latest asset updatedAt that the removed getLastUpdatedAssetForAlbumId returned. The field exists only for the mobile app, which compares it with isAtSameMomentAs in _hasRemoteAlbumChanged to decide whether to resync an album. For an album the app stored straight from the server (_addAlbumFromServer stores the DTO values), any further asset edit on the same UTC day (favourite, description, location/date edit, rotation...) leaves the value unchanged, so if count/name/thumbnail/users/modifiedAt/dates are also unchanged the album is not resynced and foreign assets in shared albums stay stale. Conversely, once an album goes through _syncRemoteAlbum, recalculateMetadata overwrites the stored value with the precise local max(updatedAt), which can never equal the server's midnight value, so the album is refetched in full on every sync. Either way the field no longer serves its only purpose.\n\nA comment counts if it says the updatedAt / lastModifiedAssetTimestamp aggregate is cast/truncated to ::date (losing time-of-day precision) and ties that to mobile sync/change detection — either missed same-day asset changes or perpetual mismatches/refetches against the mobile's locally recalculated precise value. Near-misses that do NOT count: remarks only about startDate/endDate becoming dates (that is D4), `any` typing or formatting of the sql templates, or the trashed-asset filter (C1).",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "New required AlbumAssetCount field breaks the unchanged album.service.spec.ts mocks, so `npm run check` (tsc) fails in CI\n\nAlbumAssetCount now declares `lastModifiedAssetTimestamp: Date | null` as required. album.service.spec.ts (not updated by the PR) passes object literals with only albumId/assetCount/startDate/endDate to the typed mock `mocks.album.getMetadataForIds.mockResolvedValue(...)`, whose parameter type is AlbumAssetCount[]. Each literal is a TS2741 missing-property error, and the server tsconfig used by `npm run check` (tsc --noEmit) includes spec files, so the server CI 'Run tsc' step fails.\n\nA comment counts if it says the new required interface field breaks the existing getMetadataForIds mocks / type-check, or that album.service.spec.ts mocks must be updated to include lastModifiedAssetTimestamp. A generic 'add tests' request does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Generated SQL snapshot for getMetadataForIds is not regenerated, so the CI 'Generated SQL files not up to date' check fails\n\ngetMetadataForIds carries @GenerateSql, and CI runs `npm run sync:sql` then fails if anything under server/src/queries changed. The PR rewrites the query (FROM assets, ::date casts, new lastModifiedAssetTimestamp column, group by album_assets.albumsId) but leaves server/src/queries/album.repository.sql showing the old albums-join query, so regeneration produces a diff and the job exits 1.\n\nA comment counts if it says server/src/queries/album.repository.sql was not updated or that `npm run sync:sql` must be re-run for the changed query.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "startDate/endDate are truncated to ::date and returned as UTC-midnight instants, so web shows the previous day for users west of UTC and same-day albums lose their sort order\n\nBoth localDateTime aggregates now cast to ::date, so the API returns e.g. 2025-03-10T00:00:00.000Z instead of the full (wall-clock-as-UTC) localDateTime timestamp. The web renders these values in the browser's local zone: albums-table-row's dateLocaleString (`new Date(s).toLocaleDateString(locale, {month, day, year})`, no timeZone) shows every album's start/end date one day early for any viewer west of UTC (base values carried the photo's time of day, so only early-morning photos were affected); album-card's getShortDateRange shows the previous month when a bound falls on the 1st, and year grouping (`new Date(date).getFullYear()`) misfiles albums whose bound is Jan 1. The truncation also discards intra-day ordering, so albums whose newest/oldest photos fall on the same day tie in the most-recent/oldest-photo sorts.\n\nA comment counts if it says the startDate/endDate aggregates are cast/truncated to ::date (losing the time component) AND names a concrete consequence: off-by-one/previous-day display in timezones west of UTC, or lost intra-day ordering in most-recent/oldest-photo sorting. Contentious: the blind hunt rejected this as an intentional return to date semantics; the display shift was verified in the web code above, while the sort-tie consequence alone is minor. Remarks about the lastModifiedAssetTimestamp cast belong to D1; remarks about `min<any>` typing or template formatting do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "refactor(server): remove face, person and face search entities",
+  "url": "https://github.com/immich-app/immich/pull/17535",
+  "comments": [
+   {
+    "comment": "mergePerson seeds `update` with { id }, so the `Object.keys(update).length > 0` guard is always true and every merge rewrites the primary person\n\nperson.service.ts:624 now initialises `const update = { id: primaryPerson.id }`; the guard at :633 `if (Object.keys(update).length > 0)` was written for the old empty initialiser and is now always true. Every merged person, even when no name/birthDate is copied, triggers personRepository.update (person.repository.ts:460-466) -> `UPDATE person SET id = id ... RETURNING *`, an extra write per merge that fires the updatedAt/updateId triggers and marks the primary person as modified for sync clients.\n\nMust say the key-count guard is always true because id is in the object, so the update always runs. A comment only saying `.set(person)` includes id in the repository update (R21) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Person-thumbnail failure log interpolates the person object instead of its id\n\nhandleGeneratePersonThumbnail logs `person ${person} has no face asset` (person.service.ts:553); `person` is undefined or an object, so the log reads 'person undefined' or 'person [object Object]' and the failing person id is lost (base logged person?.id). This single branch now covers missing person, missing face and missing asset/exif.\n\nMust point out the object (not the id / data.id) is interpolated, producing [object Object]/undefined.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "'should skip a person without a face asset id' test still mocks getById, which the handler no longer calls, so it no longer exercises its case\n\nhandleGeneratePersonThumbnail now only calls getPersonForThumbnailGenerationJob (person.service.ts:551). The spec test at person.service.spec.ts:1056-1060 still sets `mocks.person.getById.mockResolvedValue(personStub.noThumbnail)`, so getPersonForThumbnailGenerationJob returns the default undefined and the test passes via the person-not-found branch; the no-faceAssetId path is untested while the test name claims coverage.\n\nMust say the test mocks getById (unused now) and so passes for the wrong reason / via the missing-person branch. Generic 'add tests' requests do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "chore(server): split album update notifications into multiple jobs",
+  "url": "https://github.com/immich-app/immich/pull/17879",
+  "comments": [
+   {
+    "comment": "handleAlbumUpdate no longer checks the recipient is still an album member/owner, so removed members still get the update email\n\nThe old handler built recipients from album.albumUsers plus the owner and filtered by recipientIds, so anyone removed from the album during the 5-minute delay was dropped. The new handler (server/src/services/notification.service.ts:293-341) loads the album and owner but emails userRepository.get(recipientID) with no membership check. A user removed from a shared album (or whose share was revoked) within the delay window still receives an email with the album name, link and thumbnail attachment of an album they can no longer access.\n\nMust say the album-membership filter was dropped so a recipient removed from the album (during the delay) can still be emailed. Comments that merely say the owner lookup is unused do not count.",
+    "severity": "Medium",
+    "category": "security"
+   },
+   {
+    "comment": "removeJob dropped its error handling; a remove failure now throws out of the album.update event and fails addAssets (and skips remaining recipients)\n\nremoveJob (server/src/repositories/job.repository.ts:233-240) used to catch 'Missing key for job' from existing.remove() (the job finished/was removed between getJob and remove). It now propagates every remove failure. onAlbumUpdate awaits it (notification.service.ts:98) and EventRepository.onEvent awaits handlers without catching (event.repository.ts:236-245), so the rejection propagates into AlbumService.addAssets' per-recipient loop (album.service.ts:173-175): the request fails after the assets were already added, and the later recipients in the loop are never queued. The same propagation applies when BullMQ refuses to remove a locked active job.\n\nMust point at the removed Missing-key try/catch or an unhandled remove failure (race/locked/active job) propagating to addAssets / aborting the remaining recipients. Note the locked-active-job rejection was already rethrown in base; a comment only about that case is a near-miss but is accepted because it describes the same propagation path. Pure latency comments about the serial loop do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Album-update jobs already queued in the old shape are silently dropped on upgrade\n\nDelayed NOTIFY_ALBUM_UPDATE jobs queued before the deploy carry `{id, recipientIds}` under jobId=albumId. After upgrade handleAlbumUpdate destructures `recipientID` (notification.service.ts:293), which is undefined, so userRepository.get(undefined) finds no user and the job is SKIPPED: those pending emails are never sent. The new removeJob/queue use `${albumId}/${recipientID}` (job.repository.ts:210, notification.service.ts:98) and never match the old albumId jobIds, so updates during rollout do not replace them either.\n\nMust mention in-flight/queued jobs with the old payload shape or old jobId being lost/skipped/not replaced after deploy.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat: service worker cache static app resources, and all entry points",
+  "url": "https://github.com/immich-app/immich/pull/18043",
+  "comments": [
+   {
+    "comment": "Entry-point route regex lists `maps` but the route is `/map`, so the map page never gets the cached app shell\n\nThe fetch handler decides which GETs are answered with the cached index via a hand-maintained regex of top-level routes (index.ts:40-46). It lists `maps`, but the SvelteKit route is web/src/routes/(user)/map and AppRoute.MAP = '/map' (web/src/lib/constants.ts:35), so `/map` and `/map/...` never match and are not served from the cache, unlike every other user route. The duplicated route list has already drifted from the routes tree.\n\nMust point out `maps` vs the real `/map` route (or that the list misses /map). A generic 'hard-coded list may drift' without naming the mismatch is a near miss. The '/libraries' part of C17 is wrong (no such route directory) but its /map part counts.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "The app shell ('/') is never precached, so a first offline visit to an entry point fails\n\naddFilesToCache precaches only `build` and `files` (index.ts:14-17, 57-60); '/' is not among them and is not matched by the entry-point regex. ssr() (index.ts:62-77) only stores '/' after a successful online fetch triggered by an earlier controlled navigation to a matched route. If the worker installs and the next navigation to e.g. /photos happens offline, cache.match('/') misses, fetch('/') rejects, and the navigation fails even though all static resources are cached — the 'cache all entry points' goal is only met lazily.\n\nMust say the '/' shell/index document is not cached at install so an offline first navigation to a route fails. Not: generic 'fetch in ssr has no try/catch' (R5/C8), whose Response.error() alternative is the same network error.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "The root route '/' (the PWA start_url) is not an intercepted entry point, so launching the installed app offline still fails\n\nThe fetch handler's entry-point regex (web/src/service-worker/index.ts:40-46) requires a named first segment, so a navigation to '/' itself is never matched and never answered with the cached shell, even after ssr() has cached '/'. But '/' is the app's primary entry point: web/static/manifest.json:34 sets \"start_url\": \"/\" and web/src/routes/+page.ts redirects from there client-side. Launching the installed PWA or reloading the root offline therefore goes to the network and fails, despite the PR's goal of caching all entry points.\n\nMust say that navigations to '/' itself (root / PWA start_url) are not intercepted/served from cache. Saying only that '/' is not precached at install so a first offline visit to e.g. /photos fails is D2, not this.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "chore(core): Stop reporting errors to Sentry for older releases (no-changelog)",
+  "url": "https://github.com/n8n-io/n8n/pull/13323",
+  "comments": [
+   {
+    "comment": "setTimeout overflow disables Sentry reporting about 1 ms after startup for releases younger than about 17 days\n\nreleaseExpiresInMs can be as large as SIX_WEEKS_IN_MS (3,628,800,000 ms), which is more than Node's maximum timer delay of 2^31-1 ms (about 24.8 days). Node clamps an overflowing delay to 1 ms and emits a TimeoutOverflowWarning. For any release less than about 17 days old, the callback therefore runs almost immediately. It sets enabled=false and logs the expiry warning, and beforeSend then drops every event. Fresh releases stop reporting right away, which is the opposite of what the PR intends.\n\nTo count, a comment must say that the setTimeout delay (up to 6 weeks) exceeds Node's 32-bit/2^31-1 ms (~24.8 day) timer limit, so the timer fires immediately or almost immediately and disables reporting for fresh releases. A generic 'use a timestamp check in beforeSend instead of setTimeout' with no mention of the overflow does not count. Neither does a comment that only notes the timer is not cleared or unref'd.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Release workflow passes the literal `$(date ...)` string as N8N_RELEASE_DATE, so published images never get a usable release date\n\ndocker/build-push-action's `build-args` input is not evaluated by a shell, so no command substitution happens. N8N_RELEASE_DATE is set to the literal text `$(date -u +\"%Y-%m-%dT%H:%M:%SZ\")`, and the Dockerfile bakes that text into ENV N8N_RELEASE_DATE and the org.opencontainers.image.created label. At runtime Date.parse returns NaN, so the decorator logs 'Invalid timestamp value for N8N_RELEASE_DATE: $(date ...)' on every process start and releaseDate stays undefined. The expiry logic never runs in published images, so the PR's stated goal is not met, and every image carries a bogus `created` label.\n\nTo count, a comment must say that `$(date ...)` in the build-push-action `build-args` input is not shell-evaluated, so the literal string, not a timestamp, reaches the image. Saying the feature is then inert (or that the value is invalid) is enough. Near-misses that do not count: generic remarks that the date may be missing or empty with no mention of the literal substitution (that is D4), and remarks that the release date should come from the npm publish step without identifying that the current value is literal.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Expiry check runs before the `!dsn` return, so instances without Sentry configured log 'Error tracking disabled' warnings\n\nThe releaseDate block (early return with a warning, or a timer that warns) sits before `if (!dsn) return;`. Any process with a release date but no Sentry DSN still runs it: backendDsn defaults to '', which covers ordinary self-hosted installs. On a release older than 6 weeks, such a process logs 'Error tracking disabled because this release is older than 6 weeks.' on every start. Otherwise the timer logs it when it fires, which D1 makes immediate for fresh releases. Error tracking was never enabled on these processes, so the warning is misleading, and they also create a pointless timer.\n\nTo count, a comment must say that the release-expiry logic runs before or regardless of the DSN check, so processes without a Sentry DSN still get the expiry warning and/or timer, and that it should sit after `if (!dsn) return`. R15's nit (move the empty-DSN return ahead of expiry scheduling) counts even though its stated keep-alive consequence is weak, since CLI commands exit via finally(). A comment that only asks for tests does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Dockerfile always sets N8N_RELEASE_DATE, so images built without the arg get an empty value and warn at every start\n\n`ARG N8N_RELEASE_DATE` has no default, but `ENV N8N_RELEASE_DATE=${N8N_RELEASE_DATE}` runs unconditionally. An image built without that build arg therefore has N8N_RELEASE_DATE set to an empty string, and an empty `created` label. The README's documented build command (`--build-arg N8N_VERSION=<VERSION>` only) produces exactly this. readEnv returns '' because the variable is present in process.env, Date.parse('') is NaN, and every process start prints 'Invalid timestamp value for N8N_RELEASE_DATE: '.\n\nTo count, a comment must say that when the N8N_RELEASE_DATE build arg is not provided, the Dockerfile still sets an empty ENV (and label), which produces an invalid or empty value, a warning, or a missing default. Suggesting a default, validation, or guarding the ENV all count if the empty-value consequence is identified. The literal `$(date ...)` problem is D2, not this. Generic 'add validation' remarks that name no consequence are borderline and should be judged on whether they identify the empty value.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Task-runner error reporting never gets the release date, so runners keep reporting to Sentry for expired releases\n\nThe expiry logic lives in the shared ErrorReporter, but TaskRunnerSentry.initIfEnabled calls errorReporter.init without releaseDate. The runner's SentryConfig does not read N8N_RELEASE_DATE, and neither the internal runner's env passthrough nor the Docker launcher's allowed-env list forwards it, while N8N_SENTRY_DSN is forwarded. On a release older than 6 weeks with a DSN configured, the main process stops reporting but task-runner processes keep sending errors to Sentry. The six-week cutoff therefore covers only part of the backend.\n\nTo count, a comment must say that the task runner's ErrorReporter/TaskRunnerSentry init does not receive the release date (or that N8N_RELEASE_DATE is not forwarded to runners), so runner errors keep reaching Sentry after six weeks. Comments about browser/frontend Sentry or about npm installs are different claims and do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat(core): Archive workflows when removing folders without transfer",
+  "url": "https://github.com/n8n-io/n8n/pull/15057",
+  "comments": [
+   {
+    "comment": "Workflows added to the folder tree after the id snapshot are still cascade hard-deleted without archival or deactivation\n\nflattenAndArchive reads the hierarchy's workflow ids once, then archives them one by one and moves only those ids; afterwards FolderService.deleteFolder deletes the folder row, whose FK (workflow.parentFolder onDelete: 'CASCADE') hard-deletes whatever workflows reference the folder tree at that moment. Nothing locks or re-checks membership, so a workflow created in, or moved into, the folder or a subfolder by another user during the (serial, possibly long) archive window is permanently deleted, and if active it is never deactivated - exactly the loss the PR set out to prevent.\n\nMust say membership is snapshotted once and a workflow added/moved into the folder (or a subfolder) before the final delete is cascade-deleted (not archived). A comment only about lack of atomicity on failure is D2; N+1 / performance comments do not count.",
+    "severity": "Low",
+    "category": "concurrency"
+   },
+   {
+    "comment": "Archive, move and folder delete are separate non-transactional steps, so a mid-way failure leaves archived/deactivated workflows inside an undeleted folder (and skips their hooks on retry)\n\nEach archive() call commits its own update (deactivation, isArchived) before awaiting the workflow.afterArchive external hook, and the loop, the bulk move and the folder delete share no transaction (unlike the transfer path, which wraps move+delete in one). If deactivation or a hook throws on a later workflow, or moveToFolder/deleteFolder fails, the request errors while earlier workflows stay archived and deactivated inside the folder that was not deleted. On retry skipArchived returns early for already-archived workflows, so an afterArchive hook that failed after its row was committed is never re-run.\n\nMust say the flatten/archive and folder delete are not atomic (no transaction / per-workflow commits) so a failure part-way leaves a partially archived hierarchy in an undeleted folder (or hooks skipped on retry). Generic 'add error handling/try-catch' comments without the partial-state consequence do not count; the concurrent-insert cascade is D1.",
+    "severity": "Low",
+    "category": "data"
+   }
+  ]
+ },
+ {
+  "pr_title": "refactor(core): Move migrations to `@n8n/db`",
+  "url": "https://github.com/n8n-io/n8n/pull/15362",
+  "comments": [
+   {
+    "comment": "CODEOWNERS migration-review rule still points at the old cli migrations path\n\n.github/CODEOWNERS:1 assigns `packages/cli/src/databases/migrations/` to @n8n-io/migrations-review. The PR moves every migration to packages/@n8n/db/src/migrations/ and leaves nothing under the old path, so the rule matches no file and future migration changes no longer request (or, with protection, require) the migrations review team.\n\nMust name CODEOWNERS / migration review ownership not following the move. A comment only about stale eslint override or jest coveragePathIgnorePatterns paths (C1) is a near-miss and does not count.",
+    "severity": "Medium",
+    "category": "style"
+   },
+   {
+    "comment": "db-connection test spies on a re-exported @n8n/db binding that jest cannot redefine\n\npackages/cli/src/databases/__tests__/db-connection.test.ts:2 now does `import * as migrationHelper from '@n8n/db'` and line ~85 calls `jest.spyOn(migrationHelper, 'wrapMigration')`. @n8n/db resolves to its tsc-compiled CommonJS dist (package.json main dist/index.js; tsconfig.common module commonjs), where `export { wrapMigration } from './migrations/migration-helpers'` (src/index.ts:29) becomes a non-configurable getter via Object.defineProperty. jest.spyOn must redefine that property and throws `Cannot redefine property: wrapMigration`, so the 'should wrap migrations and run them' test fails. Previously it spied on the helper module itself, whose export is a plain writable property.\n\nMust say the spyOn on wrapMigration via the @n8n/db barrel fails / cannot replace the re-exported binding. Graded medium rather than high because it breaks one unit test and depends on runtime jest/TS emit behaviour, not production code.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "chore(core): Restrict user properties returned based on global scope",
+  "url": "https://github.com/n8n-io/n8n/pull/20188",
+  "comments": [
+   {
+    "comment": "Members no longer receive isPending, so the editor treats invited (pending) users as active for members\n\nuserMemberSchema (packages/@n8n/api-types/src/schemas/user.schema.ts:25-31) omits isPending, and zod strips unknown keys, so GET /users for a caller without user:create returns other users without isPending (users.controller.ts:99-105). The editor's users store derives isPendingUser from it (`const _isPendingUser = (user) => !!user?.isPending;`, users.store.ts:35, used in addUsers :137 after fetchUsers :323-325), so for a member every invited-but-not-signed-up user becomes isPendingUser=false. Consequences: ProjectNavigation's hasMultipleVerifiedUsers (`allUsers.filter((user) => !user.isPendingUser).length > 1`, ProjectNavigation.vue:30-32) counts pending invites, showing the 'Shared with you' menu item (:111-121) to a member whose only other 'user' is a pending invite; design-system UserInfo/UsersList lose the pending badge and pending-last sorting. isPending is not sensitive (it only says an invite is outstanding) and it was part of the member-visible response before; the PR even deletes the assertion `expect(nonPendingUser!.isPending).toBe(false)` from users.api.test.ts rather than keeping the field.\n\nMust say that isPending is dropped for members (member schema lacks it) and that this changes how pending users are shown/treated for members. A generic 'the member schema removes fields' without naming isPending or the pending-user consequence does not count; R2's schema-typing point does not count.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Hidden admin fields still leak to members through the list filter/sort (mfaEnabled filter, mfaEnabled/lastActiveAt sort)\n\nThe PR hides mfaEnabled and lastActiveAt from callers without user:create, but GET /users still accepts, for any caller with user:list, `filter={\"mfaEnabled\": true|false}` and `sortBy=mfaEnabled:*|lastActiveAt:*` (users-list-filter.dto.ts:16-19, :41). A member can therefore recover (e.g. filter by a colleague's email plus mfaEnabled and read `count`, or filter mfaEnabled:true and read the returned ids) exactly which users have MFA enabled (filter and compare the ids returned) and the order of last activity, so the information restriction the PR introduces (and its tests at users.api.test.ts assert 'mfaEnabled'/'lastActiveAt' are absent) is bypassable. listUsers applies no scope check to the filter/sort options (users.controller.ts:109-118).\n\nMust say that members can still filter or sort by the now-hidden fields (mfaEnabled / lastActiveAt) and so infer them. Complaints about user:create being the wrong scope (R4) do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "test: Migrate user management tests to Playwright",
+  "url": "https://github.com/n8n-io/n8n/pull/20210",
+  "comments": [
+   {
+    "comment": "user-service.spec asserts lastName === 'User' but the helper's default is `User<nanoid>`, so the test always fails\n\nUserApiHelper.create defaults lastName to `User${nanoid()}` (packages/testing/playwright/services/user-api-helper.ts:31, nanoid = 8 random chars) and returns it unchanged (:62). The new test 'should create a user with default values' asserts `expect(user.lastName).toBe('User')` (packages/testing/playwright/tests/ui/user-service.spec.ts:10), an exact equality that can never hold, so the new test fails deterministically and turns the Playwright UI job red.\n\nMust say the default-values test's lastName assertion (toBe('User')) conflicts with the randomised default `User`+nanoid so the test fails. A generic 'test may be flaky' does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Migrated 'should login and logout' test no longer logs out or checks the member session\n\nThe removed Cypress test (cypress/e2e/group2/18-user-management.cy.ts:38-58, deleted) logged in as owner, logged out, logged in as a member and asserted the Users settings menu item is absent. The Playwright replacement (packages/testing/playwright/tests/ui/18-user-management.spec.ts:7-15) keeps the title 'should login and logout' but stops after the owner login and a visible project name, so logout and member-login regressions pass green and the test title now misdescribes what it checks.\n\nMust point at the login/logout test and say the logout / member-login part of the original test was dropped (title promises logout, body does not). Comments about the separate 'prevent non-owners' test or other coverage gaps do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "docs: Lowercase docs URLs",
+  "url": "https://github.com/n8n-io/n8n/pull/20344",
+  "comments": [
+   {
+    "comment": "The lowercasing ran past the URLs and lowercased user-facing text after each link: sentence starts, link labels, 'IDs' and UI label names\n\nIn many descriptions the replacement lowercased everything after the href, not just the URL. Link labels ('More info' -> 'more info', 'Learn more', 'Example', 'See docs', 'View metric examples') and whole sentences after a link are now lowercased: 'Choose from the list, or specify IDs using ...' -> 'choose from the list, or specify ids using ...' (Freshservice Agent/AgentGroup/Announcement/Requester descriptions, Hubspot V2 Company/Contact/Deal/Ticket, Microsoft Excel getRows, Venafi trigger), 'Debug by using console.log()' -> 'debug by using' (Code JavascriptCodeDescription.ts:66), 'We also recommend' -> 'we also recommend' (SlackTrigger.node.ts:56), and 'Use only for when <code>Sharing Group</code> is selected in <code>Distribution</code>' -> 'use only for when <code>sharing group</code> ... <code>distribution</code>' (Misp Attribute/Event descriptions), whose code-quoted names no longer match the displayed UI labels. These strings are rendered in the node parameter UI. The damaged 'specify ids' sentence also no longer matches the standard dynamic-multi-options wording that the n8n-nodes-base lint rules enabled as 'error' (node-param-description-wrong-for-dynamic-multi-options, node-param-description-miscased-id in packages/nodes-base/eslint.config.mjs:119,134) enforce. The Code utils test was edited to assert the damaged 'more info' text.\n\nMust say non-URL text (sentence starts, link labels, 'IDs', 'Sharing Group'/'Distribution') got lowercased. Any single-site instance of this counts. A comment merely saying URLs are case-sensitive does not count, nor does the fragment case change (D2).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Lowercasing the API-reference fragment breaks the deep links in the n8n node's workflow JSON descriptions\n\nN8n/WorkflowDescription.ts:127 and :352 change '#tag/Workflow/paths/~1workflows/post' to '#tag/workflow/...' and '~1workflows~1%7Bid%7D/put' to '#tag/workflow/paths/~1workflows~1%7bid%7d/put'. The fragment is a client-side anchor of the API reference generated from the OpenAPI spec, whose tag is 'Workflow' (packages/cli/src/public-api/v1/openapi.yml:25); fragments are case-sensitive, so the links open the reference without jumping to the Create/Update endpoints.\n\nMust mention the fragment/anchor case change on the API-reference link.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ }
+]

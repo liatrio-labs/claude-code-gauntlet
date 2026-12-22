@@ -39,7 +39,7 @@ marginal cost. Mechanics, prerequisites, and cost-honesty rules:
 |------|---------------|-----|
 | Always-on suites | n/a | $0 already; no `claude` invocation |
 | Functional smoke | **Yes — recommended** | Mechanical pass/fail, not measurement; the recurring per-sub-release cost |
-| Dev iteration (`--prs`, `--anchor naive`) | **Yes** | Not of record |
+| Dev iteration (`--prs`, `--anchor`) | **Yes** | Not of record |
 | Paired mini-subset | **No** | Of record: clean cost accounting, no throttle-induced timeouts mid-leg |
 | Full-15 / holdout | **No** | Same, at release grade |
 
@@ -96,7 +96,7 @@ python3 bench/run.py --check <RUN_ID>
    each present exactly once, non-empty, and JSON members are parseable
 
 Exit code is the smoke verdict. The checker never imports or calls the scorer.
-`--check` applies to skill runs only — naive-anchor runs are refused (exit 2).
+`--check` applies to skill runs only — `--anchor` runs are refused (exit 2).
 
 New outcomes also retain hashed immutable copies under
 `attempts/<pr-key>/<attempt-id>/`; checkpoints select the latest attempt.
@@ -298,6 +298,11 @@ and file shapes live in [README.md](README.md).
 | dev-pool | 23 uncontaminated PRs outside gate and holdout; iteration |
 | mini | Six original mini PRs; descriptive A/A only |
 | holdout | 10 PRs; one final-treatment unseal receipt at #101 close |
+| tuning | 61 PRs of the second bug set; iteration |
+| held-out | 123 PRs of the second bug set; final comparisons only |
+
+The [second bug set](sets/aacr/README.md) states the smallest difference its held-out part
+can detect. A comparison planned to find a smaller one needs more pull requests or repeats.
 
 Named populations derive from the epoch's subsets and reviewed contamination manifest.
 A named identifier or concrete scenario match excludes its entire PR. A narrow

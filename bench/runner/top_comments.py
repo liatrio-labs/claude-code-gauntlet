@@ -13,10 +13,9 @@ from typing import Any
 
 from bench.runner.epochs import in_profile, load_epoch, read_json
 from bench.runner.observations import judge_score_dir
+from bench.runner.profiles import COMMENT_LIMITS, severity_of
 from bench.runner.provenance import ROOT
-from bench.runner.score import _severity_of
 
-CUTS = (4, 5, 8)
 SEVERITIES = ("critical", "high", "medium", "low", "unknown")
 
 RANK = """
@@ -93,7 +92,7 @@ def load_reviews(run: Path, judge: str) -> dict[str, Review]:
         comments = tuple(
             Comment(
                 next((leads[t] for t in c["source_trace_ids"] if t in leads), None),
-                _severity_of(c["text"]).lower(),
+                severity_of(c["text"]).lower(),
                 frozenset(matched.get(c["candidate_id"], ())),
             )
             for c in candidates
@@ -145,7 +144,7 @@ def summarize(reviews: list[Review]) -> dict[str, Any]:
     return {
         "reviews": len(reviews),
         "known_bugs": known,
-        "kept": {str(cut or "all"): kept(cut) for cut in (*CUTS, None)},
+        "kept": {str(cut or "all"): kept(cut) for cut in (*COMMENT_LIMITS, None)},
         "severity": {
             s: {"comments": labels[s], "matched": matched[s]} for s in SEVERITIES
         },

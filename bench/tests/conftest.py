@@ -40,6 +40,37 @@ def git_repo(tmp_path):
 
 
 @pytest.fixture
+def pinned(tmp_path, git_repo, monkeypatch):
+    """A pull request pinned one commit before the head its author ended on."""
+    root, git = git_repo
+    (root / "a.py").write_text("one\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("checkout", "-qb", "feature")
+    (root / "a.py").write_text("one\ntwo\n", encoding="utf-8")
+    (root / "né w.py").write_text("x\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "reviewed")
+    head = git("rev-parse", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "pushed after the review")
+    for key in ("allowFilter", "allowAnySHA1InWant"):
+        git("config", f"uploadpack.{key}", "true")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.file://{root}.insteadOf")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/octo/widget.git")
+    return {
+        "owner": "octo",
+        "repo": "widget",
+        "pr_number": 7,
+        "head_sha": head,
+        "base_sha": base,
+        "base_ref": "main",
+        "checkout": "commit",
+    }
+
+
+@pytest.fixture
 def forge_factory(monkeypatch, request):
     factory = install_forge_factory(monkeypatch, post)
     if request.instance is not None:
@@ -89,6 +120,13 @@ def score_case(tmp_path):
             for url, tools in candidates.items():
                 for tool, entries in tools.items():
                     claims = golden[url]["golden_comments"]
+                    groups.setdefault(url, {})[tool] = []
+                    if not claims:
+                        evaluations.setdefault(url, {})[tool] = {
+                            "skipped": True,
+                            "reason": "No golden comments",
+                        }
+                        continue
                     hits = (
                         self.hits.get(tool, self.hits.get("*", (0, 1)))
                         if entries
@@ -141,6 +179,34 @@ def score_case(tmp_path):
     )
     score._write_json(run / "run.json", dict(run_id="run", urls=[url]))
     return ScoreCase(run, tmp_path / "ledger.jsonl", url, payload, [], {})
+
+
+@pytest.fixture
+def scored_run(score_case, tmp_path):
+    """Score a run whose every PR has three comments, the first matching bugs ``hits``."""
+
+    from dataclasses import replace
+
+    from bench.runner import score
+
+    def build(run_id, urls, hits, **manifest):
+        run = tmp_path / "runs" / run_id
+        (run / "state").mkdir(parents=True)
+        for index, url in enumerate(urls):
+            score._write_json(run / f"state/{index}.json", {"url": url, "status": "ok"})
+            pr = run / score.io.pr_dir_name({"url": url})
+            pr.mkdir()
+            for name in ("post-review-payload.json", "diff.patch"):
+                (pr / name).write_bytes((score_case.payload.parent / name).read_bytes())
+        score._write_json(
+            run / "run.json", {"run_id": run_id, "urls": list(urls), **manifest}
+        )
+        for judge, matched in hits.items():
+            replace(
+                score_case, run=run, hits={"*": matched}, ledger=tmp_path / "ledger"
+            ).execute(judge=judge, epoch_id=manifest.get("epoch_id"))
+
+    return build
 
 
 @pytest.fixture

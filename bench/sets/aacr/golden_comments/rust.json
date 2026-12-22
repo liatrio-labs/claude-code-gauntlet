@@ -1,0 +1,119 @@
+[
+ {
+  "pr_title": "Add test for install from remote requirements.txt",
+  "url": "https://github.com/astral-sh/uv/pull/12941",
+  "comments": [
+   {
+    "comment": "The 'updated requirements.txt' step is dead: the original mock still wins and the assertion cannot tell the two bodies apart\n\nwiremock selects among matching mocks by priority then mount order, and all mocks here have the default priority. The Flask mock with basic_auth (pip_install.rs:504-509) was mounted first and matches every authenticated GET /requirements.txt, so the later 'Update the mock server to serve the new requirements.txt' mock (pip_install.rs:561-573) is never selected (the server is never reset). Even if it were, the third invocation's expected output 'Audited 1 package' (pip_install.rs:575-585) is identical for 'Flask' and for 'Jinja2' (already installed as a Flask dependency), and the final check is again `import flask`. The step therefore verifies nothing about re-fetching changed remote contents while its comment claims it does.\n\nCounts if the comment says the updated/second mock does not take effect (first-mounted mock still matches / server not reset) or that the final assertion cannot distinguish the new body from the old, so the step does not test the changed remote file. Generic 'add more tests' does not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "chore: resolve v2 warnings in api_models",
+  "url": "https://github.com/juspay/hyperswitch/pull/7353",
+  "comments": []
+ },
+ {
+  "pr_title": "chore: fix typos in the repo",
+  "url": "https://github.com/juspay/hyperswitch/pull/8063",
+  "comments": [
+   {
+    "comment": "Renaming the public request field ctp_service_details.encypted_payload to encrypted_payload without a serde alias silently drops the payload for existing clients (and renames the key sent to the UAS service)\n\napi_models::payments::CtpServiceDetails (crates/api_models/src/payments.rs:1169-1183) is deserialized from the payments request field `ctp_service_details` (:1157), has no deny_unknown_fields and no `#[serde(alias = \"encypted_payload\")]`. Clients integrated against the previously published key `encypted_payload` now have it silently ignored, so `payment_data.service_details.encrypted_payload` is None and click-to-pay pre-authentication (crates/router/src/core/unified_authentication_service.rs:79-82) is sent without the encrypted payload. The domain AuthenticationInfo (hyperswitch_domain_models/src/router_request_types/unified_authentication_service.rs:24) derives Serialize and is embedded in the outbound UAS pre-authentication request, so the JSON key sent to the UAS service also changes. The PR is labelled a typo fix with 'This PR modifies the API contract' unchecked.\n\nMust say renaming encypted_payload breaks the request/serialization contract (old key silently ignored or outbound key changed; needs a serde alias/rename). A comment only approving the typo fix does not count.",
+    "severity": "Medium",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat(connector): [Checkout] Add Google Pay Predecrypt Flow",
+  "url": "https://github.com/juspay/hyperswitch/pull/9130",
+  "comments": [
+   {
+    "comment": "Checkout Google Pay pre-decrypt hardcodes ECI \"06\" and discards the decrypted token's eci_indicator\n\nIn the GooglePayDecrypt arm the request always sends `eci: Some(\"06\".to_string())` (crates/hyperswitch_connectors/src/connectors/checkout/transformers.rs:369), although GPayPredecryptData carries the network-provided `eci_indicator: Option<String>` (crates/common_types/src/payments.rs:457-459), and the Apple Pay pre-decrypt arm in the same file forwards the real value (`eci: decrypt_data.payment_data.eci_indicator`, transformers.rs:405). Every Google Pay network-token authorization therefore reports ECI 06 to Checkout regardless of the token's actual indicator (e.g. 05/07, or absent for Mastercard), sending wrong authentication data that can lead to declines or wrong liability shift.\n\nMust point at the hardcoded ECI '06' and say the decrypted eci_indicator should be forwarded (or that 06 is wrong for some tokens/networks). Comments on expiry validation, CardNumber typing or PAN_ONLY do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat: Make the communicate_with_quorum grace period configurable",
+  "url": "https://github.com/linera-io/linera-protocol/pull/3075",
+  "comments": [
+   {
+    "comment": "The grace period is not actually configurable: no ChainClientOptions/builder wiring, every caller hard-codes None\n\nThe PR's stated purpose (issue #2836; body: 'added that value to ChainClientOptions and threaded through the Client builder') is a configurable grace period, but the change only adds a parameter to the crate-internal updater::communicate_with_quorum (linera-core/src/updater.rs:109) and all four call sites in linera-core/src/client/mod.rs (1114, 1150, 1521, 1679) pass a literal None. No ChainClientOptions field, CLI flag or builder method exists, so users cannot set it; the only observable effect is the hard-coded default.\n\nMust say the grace period is never plumbed from ChainClientOptions/client config, i.e. all callers pass None so it is not configurable. A comment only about the parameter type (impl Into<Option<f64>>) or input validation does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "New comment lines carry trailing whitespace, failing the `cargo fmt -- --check` CI lint\n\nTwo added comment lines end with a trailing space: updater.rs:34 (`/// The default amount of time we wait for additional validators to contribute `) and updater.rs:178 (`// If a key reaches a quorum, wait for the grace period to collect more values `). rustfmt trims trailing whitespace when it rewrites comments, so the lint-cargo-fmt job (.github/workflows/rust.yml:284-296, `cargo fmt -- --check`) reports a diff and fails.\n\nMust point at the trailing whitespace / rustfmt check failing on these comment lines. Generic formatting nits elsewhere do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Early break when no quorum is possible drops the grace window, so trusted errors (e.g. InactiveChain) degrade to Sample\n\nBefore, when highest_key_score + remaining_votes < quorum_threshold, the loop still waited a grace period so further error responses could push one error past validity_threshold and return CommunicationError::Trusted. Now it does `break 'vote_wait` at once (updater.rs:173-175) and falls through to Sample/NoConsensus (:197-208), discarding outstanding responses that would have made the error trusted. The caller at client/mod.rs:1524-1530 treats only Trusted(InactiveChain) as a benign `return Ok(())`, so with mixed early responses it now surfaces an error instead.\n\nMust say the immediate break removes the chance to collect a trusted error / changes which error variant is returned. Saying only that the loop label is unnecessary or the loop was restructured does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Default grace period silently halved from 0.2 to 0.1 for every caller, contrary to the PR description\n\nAll callers pass None, so behaviour is governed by DEFAULT_GRACE_PERIOD = 0.1 (updater.rs:36), replacing GRACE_PERIOD = 0.2. The PR body strikes through 'and altered its value', i.e. says the value change was dropped, yet the head still ships 0.1: lagging validators get half the time to answer after a quorum for block submission, chain updates, certificate sync and committee updates.\n\nMust note that the default value changed (0.2 -> 0.1) for existing callers, not just that a parameter was added.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix grammar errors",
+  "url": "https://github.com/linera-io/linera-protocol/pull/3151",
+  "comments": [
+   {
+    "comment": "Import renamed to non-existent trait `CloneableView` breaks compilation of linera-core\n\nlinera-core/src/chain_worker/state/mod.rs:31 now imports `linera_views::views::{CloneableView, ViewError}`, but the trait is declared as `pub trait ClonableView<C>` (linera-views/src/views/mod.rs:248) and no `CloneableView` exists anywhere in the repo. The unresolved import is a hard compile error (E0432), and the trait is also needed in scope for `self.chain.clone_unchecked()` at mod.rs:115, so linera-core (and everything depending on it) fails to build.\n\nA finding must say the renamed import `CloneableView` does not match the actual trait name `ClonableView` (unresolved import / compile failure). Comments about spelling or capitalization in doc comments do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add a limit for the number of received_log entries in a chain info response",
+  "url": "https://github.com/linera-io/linera-protocol/pull/4639",
+  "comments": [
+   {
+    "comment": "Client pagination loop is unbounded: a validator returning full pages keeps it running forever and growing remote_log\n\nThe new loop in synchronize_received_certificates_from_validator exits only when a page has fewer than CHAIN_INFO_MAX_RECEIVED_LOG_ENTRIES entries. Nothing bounds iterations, checks for progress, or compares against count_received_log. The client verifies only the response signature, not that the entries belong to the requested offset. A faulty or Byzantine validator (or, in theory, log growth that outpaces paging) can therefore keep returning 1000-entry pages, and the client loops forever, appending to remote_log and never reaching certificate processing. On the per-validator notification path (process_notification -> find_received_certificates_from_validator) no timeout applies, so that task hangs while the client's memory grows without limit. Before this PR the client made a single request, bounded by the gRPC message limit.\n\nTo count, a comment must say the new pagination loop can fail to terminate, or grows without bound, because its only exit is receiving a page shorter than the limit, and must name a trigger: a malicious or faulty validator that keeps returning full pages or ignores the offset, or entries being appended as fast as the client pages. It should ask for a bound: an iteration or size cap, a progress or offset check, or stopping at count_received_log taken from the first response. Comments that only call this a missing test (\"add a test that the loop terminates\") do not count. Neither does the observation that an exact multiple of 1000 costs one extra request, or the suggestion to break on `<=`.",
+    "severity": "Medium",
+    "category": "security"
+   },
+   {
+    "comment": "Hotfixed validators silently truncate the received log for existing (pre-PR) SDK clients\n\nThe PR ships as a validator hotfix. After it, every existing SDK client, which makes exactly one request_received_log_excluding_first_n query per sync and treats the vector it gets back as the complete tail, receives only the first 1000 unseen entries. Nothing in the response marks it as truncated, and legacy clients ignore count_received_log. For a chain with more than 1000 unseen entries, one sync by an old client now delivers only part of its incoming messages. Its tracker advances only past the returned entries, so it catches up only 1000 entries per later sync (or notification). Previously a single call returned the whole tail, for backlogs up to the gRPC size limit.\n\nTo count, a comment must say that the validator-side cap changes behaviour for older or already-deployed clients that make a single request: they silently get only the first 1000 entries per sync, so syncs are partial and catch-up is slow. Ideally it also suggests gating the cap behind a pagination-aware or versioned request, or at least acknowledges the rollout skew. Comments about the new client's loop, or about the server clamping arithmetic, do not count here. This is a deliberate trade-off: old clients still make progress and lose no data, so it is low severity.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Never store requests",
+  "url": "https://github.com/openai/codex/pull/3212",
+  "comments": [
+   {
+    "comment": "codex-core unit tests no longer compile: `store` is removed from the ResponsesApiRequest test literals but the field still exists\n\nThe PR keeps `pub(crate) store: bool` on `ResponsesApiRequest` (client_common.rs:128) but deletes `store: true,` from both struct literals in the client_common.rs test module. Neither literal uses `..Default::default()`, and the struct derives only Debug and Serialize. The lib's test target therefore fails with E0063 (missing field `store`), which breaks `cargo test` and `cargo clippy --tests` for codex-core in CI.\n\nTo count, a finding must say that the ResponsesApiRequest literals in the client_common.rs tests no longer initialize the still-required `store` field, so the core test target fails to compile (missing field). Either literal, or both, is enough. Near-misses that do not count: comments about the misleading `store` doc comment being removed, or suggestions to drop the `store` field as dead or constant without saying the tests fail to compile.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "mcp-server integration tests no longer compile: they still set the removed `Profile.disable_response_storage` field\n\nThe PR removes `disable_response_storage` from `codex_protocol::mcp_protocol::Profile`, but the unchanged `codex-rs/mcp-server/tests/suite/config.rs` still builds a `Profile { ..., disable_response_storage: Some(false), ... }`. That file is compiled into the mcp-server `all` integration-test binary through `tests/all.rs` -> `mod suite;` -> `mod config;`, so the mcp-server test build fails with E0560 (no field `disable_response_storage`) and CI fails.\n\nTo count, a finding must say that the mcp-server test `Profile` literal (tests/suite/config.rs) still sets `disable_response_storage`, which no longer exists on `Profile`, so that test target fails to compile. Near-misses that do not count: saying only that the TOML fixture line `disable_response_storage = false` (config.rs:54) is stale. It is silently ignored because Profile/ConfigProfile have no deny_unknown_fields. Generic 'update the tests' remarks that do not name the compile failure also do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Reasoning items are written to rollouts without their required `id`, so resumed sessions silently drop all reasoning\n\n`ResponseItem::Reasoning { #[serde(skip_serializing)] id: String, ... }` has no `#[serde(default)]`, unlike the other skipped ids, which are `Option`s and default to None. The rollout writer serializes ResponseItems with the same serde impl, so every persisted Reasoning line lacks `id`. On resume, `serde_json::from_value::<ResponseItem>` fails with 'missing field `id`', and `get_rollout_history` only logs a warning and skips the line. Every reasoning item, including its `encrypted_content`, is therefore lost when a session is resumed from the TUI (resume/continue), through MCP resumeConversation or through experimental_resume. With store now always false, that encrypted content is the only way the model's prior reasoning carries across turns.\n\nTo count, a finding must connect the non-optional `Reasoning.id: String` + `skip_serializing` to local persistence: rollout items are written without `id` and cannot be deserialized back (missing required field), so resume drops reasoning items. Accepted fixes include `#[serde(default)]`/Option, or a separate wire representation. Near-misses that do not count: claiming API responses fail to parse because they contain `id` (skip_serializing does not affect deserialization, so that is wrong); vague 'id may be dropped in other serialization paths' remarks that never say the item becomes unreadable or lost on resume; and complaints only that the field should be Option for consistency.",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "Now-unused `request_body` bindings in two auth tests fail `cargo clippy --tests -D warnings`\n\nIn `prefers_chatgpt_token_when_config_prefers_chatgpt` and `prefers_apikey_when_config_prefers_apikey_even_with_chatgpt_tokens`, the PR replaces the only use of `request_body` (the store assertion) with a comment but keeps `let request_body = request.body_json::<serde_json::Value>().unwrap();`. That triggers rustc's `unused_variables` warning, which CI's clippy step promotes to an error with `-- -D warnings`. The core test job therefore still fails after the compile errors are fixed. The replacement comment also says 'store flag removed' even though every request still sends `store: false`.\n\nTo count, a finding must say that `request_body` is left unused at client.rs ~580 and/or ~661, which produces an unused-variable warning or clippy -D warnings failure (a dead binding). Near-misses that do not count: comments that only ask to restore or assert `store == false` for coverage without noting that the binding is now unused (a test request); and remarks that the comment wording is misleading.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ }
+]

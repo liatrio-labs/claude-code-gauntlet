@@ -1,0 +1,532 @@
+[
+ {
+  "pr_title": "Feature: Adding metadata in response",
+  "url": "https://github.com/gofr-dev/gofr/pull/1325",
+  "comments": [
+   {
+    "comment": "Responses without metadata now serialise `\"metadata\": null` instead of omitting the field (contradicting the docs)\n\npkg/gofr/http/responder.go:32 copies v.Metadata (a map[string]any, nil when unset) into the envelope's `Metadata interface{}` field with omitempty (pkg/gofr/http/responder.go:97). A nil map stored in an interface is a non-nil interface, so encoding/json does not omit it: every handler returning response.Response without Metadata (e.g. existing users who only set Headers) now gets an extra `\"metadata\":null` key. The new test pins this (responder_test.go:59 expects `{\"metadata\":null,…}`) while the docs say the body is just `{\"data\": …}` (docs/advanced-guide/setting-custom-response-headers/page.md:30-36, 105-114).\n\nMust identify that absent metadata is emitted as `\"metadata\":null` (typed-nil map in interface defeats omitempty), or that the test pins null contrary to the docs. R2 and C9 claim the opposite (that omitempty omits it and the test would fail) and do not count.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "Removing the unwrap of resp.Data makes status codes be computed on the Response wrapper: errors return 206 and POST with nil data returns 201\n\npkg/gofr/handler.go:99-102 no longer sets `result = resp.Data`, so Respond/getStatusCode receive the response.Response struct. getStatusCode (pkg/gofr/http/responder.go:57-64) returns 206 PartialContent whenever err != nil and data is non-nil — a struct value is never nil per isNil — so a handler returning `response.Response{Headers: h}, err` now gets 206 instead of the error's own status (404/400/500). handleSuccess (pkg/gofr/http/responder.go:75-80) returns 201 Created for a POST whose Response.Data is nil where it previously returned 202 Accepted.\n\nMust connect passing the Response wrapper (not its Data) to status selection with a wrong status code (206 on error, or 201 vs 202 on POST).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "A File or Raw payload wrapped in response.Response is no longer written in its own wire format\n\nPreviously the handler unwrapped response.Response to resp.Data, so `response.Response{Headers: …, Data: response.File{…}}` (e.g. to add Content-Disposition to a download) reached the File branch (pkg/gofr/http/responder.go:33-39) and wrote raw bytes with its content type, and a wrapped Raw reached the Raw branch. Now the Response case (pkg/gofr/http/responder.go:31-32) JSON-encodes the File/Raw struct under `data` with application/json, so such downloads return a JSON document (base64 content) instead of the file.\n\nMust say nested File/Raw inside a Response lose their raw/file serialization (JSON-encoded instead).",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "Response branch skips the typed-nil normalisation, so a nil pointer in Response.Data is now emitted as \"data\":null\n\npkg/gofr/http/responder.go:31-32 builds `response{Data: v.Data, ...}` directly from the wrapped Data, while the default branch (responder.go:40-44) first does `if isNil(data) { data = nil }`. Because handler.go:99-102 no longer unwraps `result = resp.Data`, a handler returning `response.Response{Data: (*T)(nil), Headers: ...}` now reaches the Response branch: the typed-nil pointer held in the interface defeats `omitempty` (responder.go:98 `Data interface{} json:\"data,omitempty\"`), so the body contains `\"data\":null` where the previous unwrap-and-default path omitted the key.\n\nMust say that the new Response case does not apply the isNil/typed-nil cleanup to Response.Data, so a nil pointer Data serialises as \"data\":null (previously omitted). The metadata-null issue is D1 and the 206/201 status-code issue is D2; neither counts here.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix : Incorrect MongoDB Connection Logs",
+  "url": "https://github.com/gofr-dev/gofr/pull/1355",
+  "comments": [
+   {
+    "comment": "Credentials are double-encoded (QueryEscape then url.UserPassword), so users/passwords with special characters fail authentication\n\ngenerateMongoURI sets `u.User = url.UserPassword(url.QueryEscape(config.User), url.QueryEscape(config.Password))` (pkg/gofr/datasource/mongo/mongo.go:156). url.UserPassword stores raw values and URL.String() (line 163) percent-encodes the userinfo itself, so the '%' produced by QueryEscape is escaped again ('a@b' -> 'a%40b' -> 'a%2540b'; spaces become '+'). The driver decodes once and authenticates with 'a%40b', so any credential containing a character outside the unreserved set fails to authenticate after this PR.\n\nMust say QueryEscape before url.UserPassword double-encodes credentials (or that reserved-character passwords now fail auth). A generic 'escape the password' remark does not count; database-path double-encoding (C3/C8/C17) is a different, excluded claim.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Configured mongodb+srv:// URIs are rejected by the new scheme check, so Connect aborts and never connects\n\nWhen Config.URI is set, generateMongoURI (mongo.go:131-137) always calls getDBHost, which returns errIncorrectURI unless `parsedURL.Scheme == \"mongodb\"` (lines 172-174). Valid `mongodb+srv://` connection strings (Atlas / DNS seed lists), which base code passed straight to ApplyURI, now make Connect log 'error generating mongo URI' and return (lines 93-95), leaving c.Database nil so every later operation panics. Only meant to derive a log label, the check now gates connectivity.\n\nMust say mongodb+srv (SRV) URIs are rejected by the exact-scheme check, breaking connection. A remark only about multi-host log output is a near-miss that does not count alone.",
+    "severity": "High",
+    "category": "api"
+   },
+   {
+    "comment": "Malformed configured URI logs its credentials at error level via the url.Parse error\n\ngetDBHost returns the url.Parse error unchanged (mongo.go:167-169) and Connect logs it with Errorf (line 94). *url.Error's message embeds the full input (`parse \"mongodb://alice:Secret@db:27017/app%ZZ\": invalid URL escape ...`), so a credential-bearing URI that fails to parse (bad escape, bad port) writes the password into ERROR-level logs, the very leak this PR sets out to remove.\n\nMust say the parse error returned from getDBHost includes the raw URI (with credentials) and is logged. Only on a malformed-URI failure path, hence low.",
+    "severity": "Low",
+    "category": "security"
+   },
+   {
+    "comment": "'connecting to MongoDB' debug log prints an empty host for URI-based configs\n\nConnect computes `host` from generateMongoURI but the debug log uses `c.config.Host` (mongo.go:98), which is empty when the config supplies URI, so the log reads 'connecting to MongoDB at  to database ...' while the later logs use `host`.\n\nMust point to c.config.Host vs the derived host in the debug log.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "add test support for port and env",
+  "url": "https://github.com/gofr-dev/gofr/pull/1395",
+  "comments": [
+   {
+    "comment": "sftp datasource go.mod/go.sum deleted while its sources stay: the package falls into the root module, which does not require github.com/pkg/sftp\n\nThe PR deletes pkg/gofr/datasource/file/sftp/go.mod and go.sum but leaves fs.go, file.go, fs_test.go etc. Without its own go.mod the directory becomes a package of root module gofr.dev; fs.go imports github.com/pkg/sftp and golang.org/x/crypto/ssh, and the root go.mod does not require github.com/pkg/sftp, so `go test gofr.dev/pkg/...` (PKG Unit Testing job) fails with 'no required module provides package github.com/pkg/sftp', and the package drops out of the per-submodule test/lint loops (`find pkg -name go.mod`).\n\nDeleted file: lines are base-side of sftp/go.mod. Must say removing the sftp go.mod/go.sum while its code remains breaks dependency resolution/build (or drops the package from module-based CI). Remarks only about go/toolchain version bumps do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "examples/using-cron-jobs/main_test.go imports gofr.dev/pkg/gofr/testutil twice: compile error\n\nThe edit adds \"gofr.dev/pkg/gofr/testutil\" at line 4 while keeping the existing import at line 9. Importing the same package name twice in one file is a compile error ('testutil redeclared in this block'), so the example's test package fails to build and `go test gofr.dev/examples/...` fails.\n\nMust point at the duplicate testutil import / compile failure. An import-ordering-only remark does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "external_db_test.go drops the strconv import but TestApp_AddScyllaDB still calls strconv.Itoa: pkg/gofr test package does not compile\n\nThe PR removes `\"strconv\"` from pkg/gofr/external_db_test.go's imports while converting the other tests to NewServerConfigs, but TestApp_AddScyllaDB (unchanged) still does `t.Setenv(\"METRICS_PORT\", strconv.Itoa(port))` at line 188. Go imports are per file, so this is 'undefined: strconv' and the whole gofr package test build fails, breaking `go test gofr.dev/pkg/...`.\n\nMust say strconv is still used (Scylla test) after its import was removed, so the test file/package fails to compile.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "http-server example: _Errors and _Health tests request fresh random ports where no server listens\n\nPreviously all three integration tests hit http://localhost:9000, served by the main() started in TestIntegration_SimpleAPIServer. Now each test calls testutil.NewServerConfigs(t), which allocates new ports, but only the first test starts main(). TestIntegration_SimpleAPIServer_Errors (main_test.go:70, request :99) and _Health (:126, request :138) target ports nothing listens on: c.Do errors with nil resp, so Errors panics at io.ReadAll(resp.Body) (:109) and Health fails require.NoError.\n\nMust say the Errors/Health tests use new ports from NewServerConfigs on which no server runs. Generic port-allocation race remarks do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "http-server example: /trace case fails because main.go still points anotherService at localhost:9000 while the server now runs on a random port\n\nTestIntegration_SimpleAPIServer now starts main() on the random HTTP_PORT from NewServerConfigs (main_test.go:25) instead of 9000 from configs/.env. main.go:22 registers `anotherService` at the hard-coded http://localhost:9000, which TraceHandler calls (main.go ~79) for /redis. Nothing listens on 9000, so /trace returns an error (500) and the test's expectations for the \"trace handler\" case (empty data, 200) fail.\n\nMust connect the dynamic HTTP port to the hard-coded :9000 downstream used by the trace handler. Comments only about the Errors/Health tests belong to D4.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "TestContext_WriteMessageToSocket dials right after `go app.Run()` with no wait: racy/flaky\n\nThe PR replaces the synchronously listening httptest.NewServer with `go app.Run()` and dials ws://localhost:<HTTPPort>/ws on the next lines. app.Run starts the listener asynchronously, so the Dial can race ahead and get connection refused, failing require.NoError. Other tests using go app.Run() sleep 100ms first (websocket_test.go:38-39).\n\nMust identify the missing wait/readiness between go app.Run() and the Dial (or that removing httptest made it racy).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Edited test files violate enabled golangci-lint rules (gci grouping, thelper, whitespace)\n\nThe root-module lint job runs golangci-lint with gci (standard/default/localmodule), thelper and whitespace enabled and no _test.go exclusion for them. The PR puts \"gofr.dev/pkg/gofr/testutil\" in the standard-library group in pkg/gofr/websocket_test.go:6 and context_test.go:7 (and into the third-party group in examples/grpc/grpc-server/main_test.go and using-cron-jobs), removes t.Helper() from setupTestEnvironment (gofr_test.go:862), and leaves blocks starting with a blank line (gofr_test.go:61-62, 202-203). The Code Quality lint step fails.\n\nCounts if a comment flags the misplaced gofr.dev testutil import grouping, the removed t.Helper(), or the leading blank lines as lint failures.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Test_AddDuplicateHTTPService lost its METRICS_PORT isolation: New() now checks default port 2121 and Fatalf's the test binary if it is taken\n\nThe PR deletes the METRICS_PORT setup inside Test_AddDuplicateHTTPService (gofr_test.go:202-205) without replacing it with NewServerConfigs. New() (gofr.go:77-84) then falls back to defaultMetricPort 2121 and calls Logger.Fatalf if that port is unavailable, which exits the whole test process whenever 2121 is occupied (another gofr app or a leaked server).\n\nMust say this test no longer sets an isolated metrics port so New() uses the default and can fail/abort.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Unrelated go.mod bump to go 1.22.7 / toolchain go1.23.4 in root, ftp and s3\n\nA test-helper PR changes root go.mod from `go 1.22`/`toolchain go1.22.10` to `go 1.22.7`/`toolchain go1.23.4` (ftp/s3 likewise). The go line raises the minimum Go for consumers (1.22.0-1.22.6 with GOTOOLCHAIN=local can no longer build), and the toolchain line makes GOTOOLCHAIN=auto switch CI's Go 1.22 lanes to 1.23.4, so they no longer test 1.22.\n\nCounts if a comment questions the go/toolchain directive bump as unintended or inconsistent with supported versions/CI.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Doc comment of exported NewServerConfigs names a nonexistent ServerConfigsProvider\n\ntestutil/port.go:37 begins `// ServerConfigsProvider sets up server configurations...` but the function is NewServerConfigs (line 40), so godoc does not associate the comment correctly and golint-style checks flag it.\n\nMust point out the comment/function name mismatch. The Server vs Service naming nit alone does not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "FIX/NATS connection setup",
+  "url": "https://github.com/gofr-dev/gofr/pull/1617",
+  "comments": [
+   {
+    "comment": "retryConnect goroutine writes connManager/streamManager/subManager without synchronization while request paths read them: data race and a window where checkClient passes but streamManager/subManager are still nil\n\nClient.Connect starts `go c.retryConnect()` (client.go:52) when the first connect fails; AddPubSub ignores the error and the app keeps serving. retryConnect assigns c.connManager (client.go:83) and only later c.streamManager and c.subManager (client.go:93-94), with no mutex/atomic, while checkClient (client.go:358-362), Publish (144), Subscribe (156-158), the admin methods (301-340), Health and Close read those fields concurrently. This is a Go data race; concretely, between line 83 and line 93 checkClient already passes (connManager set and CONNECTED) while streamManager/subManager are still nil, so a concurrent CreateTopic/CreateStream/DeleteStream/CreateOrUpdateStream or Subscribe passes the new guard and dereferences a nil manager - the panic the PR set out to prevent.\n\nCounts if the comment says the background retry goroutine mutates the client's connManager/streamManager/subManager without synchronization while other methods read them (data race), or that connManager is published before the managers so a caller can pass checkClient and hit a nil manager. A comment only about the jetStream()-failure branch leaving connManager set (R2) does not count by itself; nor does a comment only about retry cancellation on Close.",
+    "severity": "Medium",
+    "category": "concurrency"
+   },
+   {
+    "comment": "SubscribeWithHandler was left without the new guard and now nil-derefs connManager when the initial connect failed\n\nBefore the PR ConnectionManager.Connect always returned nil, so Client.Connect always set c.connManager and SubscribeWithHandler got an error from jetStream() while disconnected. Now a failed first connect returns before `c.connManager = connManager` (client.go:49-57), leaving it nil until retryConnect succeeds. The PR added checkClient to Publish/Subscribe/admin methods but not to SubscribeWithHandler, which calls `c.connManager.jetStream()` directly (client.go:178): a nil-interface method call panic instead of an error.\n\nMust name SubscribeWithHandler (or the remaining unguarded connManager use) as panicking/lacking the nil/connected guard after a failed initial connect. Exported method with no framework caller, hence low.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "fix: disable logs for healthcheck endpoints",
+  "url": "https://github.com/gofr-dev/gofr/pull/1681",
+  "comments": [
+   {
+    "comment": "Logging middleware moved behind CORS: OPTIONS/preflight requests are no longer logged and no longer get X-Correlation-ID, for every app (flag on or off)\n\nBefore, the chain was Tracer -> Logging -> CORS -> Metrics. The PR removes Logging from the first r.Use and appends it afterwards (http_server.go:36-46), making it Tracer -> CORS -> Metrics -> Logging. CORS (cors.go) short-circuits every OPTIONS request with `w.WriteHeader(http.StatusOK); return` without calling inner, so Logging never runs for them: preflight requests silently disappear from the request log and lose the X-Correlation-ID response header that Logging sets. This behaviour change applies regardless of LOG_DISABLE_PROBES (the default `false` path also registers Logging last).\n\nMust point out that the logging middleware's position in the chain changed (now after CORS/Metrics) with a concrete consequence (OPTIONS not logged / correlation header missing / changed panic-recovery scope). A comment only about code style of the if/else does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "With LOG_DISABLE_PROBES=true, health/alive responses also lose the X-Correlation-ID header\n\nloggingMiddleware returns early for skipped requests (`if !shouldLog(r) { inner.ServeHTTP(w, r); return }`, logger.go:111-114) before `srw.Header().Set(\"X-Correlation-ID\", traceID)` at logger.go:121. So enabling the option, documented as only suppressing probe logs, also changes probe responses: GET /.well-known/health and /.well-known/alive no longer carry X-Correlation-ID.\n\nMust say the skipped (probe) path no longer sets X-Correlation-ID. The OPTIONS/preflight correlation-header loss from reordering is D1, not this.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Exported middleware.GetConfigs changes its return type from map[string]string to MiddlewareConfig, breaking external callers\n\nGetConfigs in the public package gofr.dev/pkg/gofr/http/middleware previously returned map[string]string (the CORS header map, which middleware.CORS still takes). It now returns a MiddlewareConfig struct (config.go:12-17), so any user code doing `middleware.CORS(middleware.GetConfigs(conf), routes)` or ranging over the returned map no longer compiles after upgrading.\n\nMust say the exported GetConfigs signature/return type changed, breaking existing callers. R1/R3 (make LogDisableProbes a bool) do not count.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add correlationID in user logs",
+  "url": "https://github.com/gofr-dev/gofr/pull/1696",
+  "comments": [
+   {
+    "comment": "Per-request swap of the shared container.Logger races across concurrent requests: trace IDs leak between requests and a stale request logger can stay installed\n\nhandler.container is one *container.Container shared by every route and in-flight request (handler.go:41), and gofr.Context embeds it, so c.Logger reads the shared embedded field. ServeHTTP (handler.go:71-75) does origLogger := h.container.Logger; h.container.Logger = NewContextLogger(c.Context, origLogger); defer restore — unsynchronised writes of shared state (a data race). With overlapping requests A and B: A installs ctxA; B captures origLogger=ctxA and installs ctxB(base ctxA); A's handler logs through ctxB and gets B's trace ID; A's defer restores the base logger; B's defer then restores ctxA, leaving request A's ContextLogger installed permanently, so every later log (other requests, cron, subscribers) carries A's stale trace ID. Wrappers also nest, appending several __trace_id__ maps of which extractTraceIDAndFilterArgs (logger.go:251-267) strips only the first, so extra maps print inside messages. The developer note at :66-70 claiming the restore avoids leaking context is therefore wrong.\n\nMust say the request-scoped logger is written onto the shared container (global mutable state) so concurrent requests race / log each other's trace IDs / a stale wrapper can remain installed. Saying logError/panic recovery should use the local ctxLogger because of this race also counts (R2). A bare comment about multiple trace maps in the filter without the shared-container race does not count.",
+    "severity": "High",
+    "category": "concurrency"
+   },
+   {
+    "comment": "On request timeout the deferred restore removes the trace logger while the handler goroutine is still running, so its later logs and error log lose the trace ID\n\nWhen requestTimeout fires, ServeHTTP takes the c.Context.Done() branch (handler.go:96-100), responds and returns; the defer at :75 restores the original logger while h.function is still running in the goroutine started at :85. Its subsequent c.Logger calls and h.logError(h.container.Logger, err) at :91 (and panic recovery at :87) then read the restored base logger (or another request's wrapper), so the handler error log of a timed-out request no longer carries the trace ID. Before the PR the error log captured traceID in a local at request start, so this is a regression reachable with a single request whenever REQUEST_TIMEOUT is configured.\n\nMust describe the timeout path: ServeHTTP returns/restores before the handler goroutine finishes so its later logs/error log lack the request trace ID. The concurrent-request race alone is D1.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Removing the exported ErrorLogEntry.TraceID field breaks callers that set or read it\n\nErrorLogEntry is an exported type in package gofr; the PR deletes its exported TraceID field (handler.go:45-47). Any downstream code constructing ErrorLogEntry{TraceID: ...} or reading entry.TraceID stops compiling against this version, with no deprecation path.\n\nMust name the removal of the exported TraceID field as a public API/compile break. Comments about the JSON log schema moving trace_id (C17) do not count.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Get declaration diagnostics in LSP",
+  "url": "https://github.com/microsoft/typescript-go/pull/1000",
+  "comments": [
+   {
+    "comment": "toLSPDiagnostics passes nil converters, so every non-empty diagnostic report panics\n\nThe new helper calls toLSPDiagnostic(diag, nil) (diagnostics.go:44) instead of passing l.converters as the old code did. toLSPDiagnostic unconditionally calls converters.ToLSPRange for the diagnostic range (diagnostics.go:86) and for each related-information entry (:68); ToLSPRange -> PositionToLineAndCharacter calls c.getLineMap on the receiver (converters.go:207-210), a nil pointer dereference on a nil *Converters. Any file with at least one syntactic/semantic/suggestion/declaration diagnostic therefore panics the textDocument/diagnostic request instead of returning diagnostics; the comment 'converters can be nil if not needed' is false.\n\nMust identify the nil converters argument (lost l.converters) and that it crashes/panics when diagnostics exist. Removal of `Kind: StringLiteralFull{}` is NOT a defect (zero-value struct marshals \"full\").",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Clean up host related code",
+  "url": "https://github.com/microsoft/typescript-go/pull/1354",
+  "comments": [
+   {
+    "comment": "Watch-mode status lines print a doubled space after switching Fprint to Fprintln with trailing-space literals\n\ninternal/execute/watch.go:45 and :48 changed fmt.Fprint(w, \"build starting at \", now, newline) to fmt.Fprintln(w.sys.Writer(), \"build starting at \", w.sys.Now()) (likewise \"build finished in \", duration). fmt.Fprint adds a space between operands only when neither is a string, so the old output had one space; fmt.Fprintln always adds a space between operands, so the new output is \"build starting at  <time>\" / \"build finished in  <dur>\" with two spaces — a user-visible formatting regression in watch mode.\n\nMust point at watch.go 45/48 and say Fprintln adds a separator so the trailing space yields a double/extra space. Comments about the commented-out Fprintln lines in watcher.go do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Adding manual tests list",
+  "url": "https://github.com/microsoft/typescript-go/pull/1446",
+  "comments": [
+   {
+    "comment": "convertFourslash crashes with ENOENT because manualTests.txt is never shipped and is read without an existence check\n\ngetManualTests() calls fs.readFileSync(manualTestsPath) without checking that the file exists, and the PR does not add internal/fourslash/_scripts/manualTests.txt. Only makeManual ever creates the file. So `npm run convertfourslash` and `npm run updatefailing` throw ENOENT on every checkout. By that point main() has already rm'd tests/gen, leaving only util_test.go, and updateFailing has already emptied failingTests.txt. The CI `generate` job, which runs `npm run updatefailing`, fails on this PR.\n\nTo count, a comment must say that the converter's read of manualTests.txt throws (or crashes, or fails) when the file is absent, AND that the file is absent by default: the PR does not add it, or only makemanual creates it. Mentioning that updatefailing, CI or the regeneration workflow breaks is supportive but not required. Near-misses that should not count: generic advice to add try/catch or error handling around file reads with no claim that the file is missing, and comments about the .gitignore of *.txt alone, which is D4.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "makeManual records the filename, but the converter checks the capitalized test name, so manual tests are never skipped\n\nmakeManual joins its argument to gen/ without appending `_test.go`. To pass the existence check, the argument must be the full generated filename, e.g. `basicClassMembers_test.go`, and makeManual records that raw string in manualTests.txt. convertFourslash looks up `test.name[0].toUpperCase() + test.name.substring(1)`, e.g. `BasicClassMembers`. No argument satisfies both scripts, so the skip never fires. Every moved test is regenerated into tests/gen on the next convert or updatefailing run, and the test then exists in both gen/ and manual/. The PR's stated guarantee, 'tests in manualTests.txt will be skipped and not regenerated', does not hold. In CI, the generate job's `git diff --staged --exit-code` fails because the removed gen file comes back.\n\nTo count, a comment must say that the identifier written to manualTests.txt, the raw argument or filename, differs from the key convertFourslash checks, the capitalized base test name, so listed tests are still regenerated or the skip does not work. A comment framed as 'the manual list is not stripped of a Test prefix the way failing tests are, so filtering may fail' is a weaker version of the same mismatch and counts only if it claims the skip or filter fails. Near-misses that should not count: saying only that makeManual should validate the argument ends in _test.go without linking it to the converter lookup; the PR-body command-name mismatch (manualtest vs makemanual); and path-traversal comments.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Tests moved to tests/manual lose the util_test.go helpers and fail to compile\n\nGenerated tests use package-local helpers defined in util_test.go, such as defaultCommitCharacters, ignored, ptrTo and the completionGlobals vars. The converter copies that file only into tests/gen. makeManual moves just the one _test.go file into tests/manual, which is a separate Go package directory with no copy of the helpers. Moving any helper-using test, which covers roughly 730 of the 1308 files in gen/ (e.g. basicClassMembers_test.go), gives `undefined: defaultCommitCharacters` and similar errors. That breaks `hereby test` (`go test ./...`) and CI.\n\nTo count, a comment must say that a test moved into tests/manual no longer has the shared helper definitions (util_test.go or the named helpers) because it is a separate Go package or directory and only gen gets the copy, so the moved test fails to compile. Near-misses that should not count: saying that updateFailing does not run the manual tests, which the PR body acknowledges and is not a compile failure; and generic comments that 'manual tests might break' with no helper or package mechanism.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "manualTests.txt matches the repo's `*.txt` gitignore rule, so the manual-test list is never committed\n\n.gitignore ignores `*.txt` and re-includes only specific files, among them `internal/fourslash/_scripts/failingTests.txt`. The PR introduces a new state file, manualTests.txt, in the same directory without adding a matching `!` exception or committing the file. When makeManual creates the list, `git add .` and `git status` do not see it. The developer commits the moved manual test but not the list. On every other checkout and in CI the list is absent: at head the converter crashes (D1), and once the missing-file read is guarded, the moved tests are silently regenerated into gen/, which fails the CI generate job's diff check.\n\nTo count, a comment must say that manualTests.txt is ignored by .gitignore (the *.txt rule, with only failingTests.txt excepted), so the list created by makemanual will not be committed or persist across checkouts. Near-misses that should not count: saying only that the PR forgot to add manualTests.txt or that the converter crashes when it is missing, which is D1, unless the comment also names the gitignore mechanism.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "convertFourslash defines manualOutputDir only to mkdir an empty directory it never uses\n\nThe converter adds manualOutputDir and runs mkdirSync on it every time, but it never writes to, reads from, formats or tests that directory. All generation still targets outputDir, i.e. gen. So every convertfourslash run creates an empty tests/manual directory, and the constant falsely suggests the converter manages manual output.\n\nTo count, a comment must say that manualOutputDir or tests/manual is created by the converter but never used, written or read. Near-misses that should not count: comments about makeManual's own mkdir of manualDir, which is used for the rename.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Implement `containerSeemsToBeEmptyDomElement` (regex free)",
+  "url": "https://github.com/microsoft/typescript-go/pull/691",
+  "comments": []
+ },
+ {
+  "pr_title": "Port more of tsc help from strada",
+  "url": "https://github.com/microsoft/typescript-go/pull/698",
+  "comments": [
+   {
+    "comment": "formatDefaultValue does not render a nil default as 'undefined' like Strada, so --lib loses its 'default: undefined' line (and non-enum options would print '<nil>')\n\nStrada's formatDefaultValue returns String(undefined) = \"undefined\" whenever the default is undefined. The port (internal/execute/outputs.go:326-342) maps only core.TSUnknown to \"undefined\". A nil DefaultValueDescription on a list/enum option (--lib, declscompiler.go:300-313, which sets no DefaultValueDescription) goes to the enum branch, matches no entry and returns \"\", and the `if defaultValueDescription != \"\"` guard (outputs.go:314) drops the default line; for a non-enum option with a nil default, fmt.Sprintf(\"%v\", nil) would print 'default: <nil>'. The ported help therefore diverges from the tsc output it ports: the help.js baseline's --lib block has no 'default: undefined' line.\n\nA comment must say a nil/undefined default is not rendered as 'undefined' (missing default line for --lib, or '<nil>' output). Comments about backticks on --declaration's default or missing trailing periods do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "showAdditionalInfoOutput dereferences valueCandidates without a nil check, but getValueCandidate returns nil for object options (latent panic)\n\ngetValueCandidate returns nil for CommandLineOptionTypeObject (outputs.go:370-372). showAdditionalInfoOutput then reads valueCandidates.possibleValues unconditionally (outputs.go:354), whereas Strada uses `valueCandidates?.possibleValues`; the caller itself guards `valueCandidates != nil` (outputs.go:310, 313), showing nil is expected. Today only simplified-view options reach it and none is object-kind, but the --all help path (still a TODO) will feed object options such as `paths` through this formatter and panic.\n\nMust point at the missing nil check on valueCandidates in showAdditionalInfoOutput / nil candidates for object options. A comment about a nil *diagnostics.Message after the DefaultValueDescription type assertion does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Reparse `@import` as synthetic type-only import declaration",
+  "url": "https://github.com/microsoft/typescript-go/pull/831",
+  "comments": [
+   {
+    "comment": "`@import` with no import clause (`/** @import \"mod\" */` or a half-typed tag) dereferences a nil ImportClause and panics the parser\n\nreparser.go:120 calls `importTag.ImportClause.Clone(&p.factory)` unconditionally. parseImportTag (jsdoc.go:855-868) takes the clause from tryParseImportClause, which returns nil when no identifier, `*` or `{` follows `@import` (parser.go:2195-2205) - a side-effect `@import \"mod\"` or any incomplete tag. Node.Clone dereferences n.data, so a nil clause panics (and lines 121-122 would deref the nil result). Any JS/JSX file whose JSDoc on a statement contains such a tag crashes parsing, taking down tsgo or the language server while the user types.\n\nMust say the import clause can be nil (side-effect / clause-less / malformed @import) and that the unguarded Clone/deref crashes. A generic 'add nil checks' not naming the clause is a near miss.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Synthetic import shares its bindings/specifier with the JSDoc tag; for a non-function host the binder re-parents them to the JSDocImportTag, so resolving a named or namespace @import panics (and the '/' completion trigger is lost)\n\nThe reparser clones only the ImportClause shell; NamedBindings, the default name, ModuleSpecifier and Attributes are the same nodes as in the JSDocImportTag (reparser.go:120-123; ImportClause.Clone reuses node.NamedBindings). parseListIndex inserts the synthetic declaration BEFORE its host statement (parser.go:477-481). bindEachStatementFunctionsFirst binds function declarations first, but for any other host (variable statement, class, export const, expression statement) the synthetic import is bound first and the host afterwards; binding the host calls setJSDocParents -> ast.SetParentInChildren(jsdoc) (binder.go:757-761), which overwrites the shared children's Parent back to the original ImportClause / JSDocImportTag. The checker then walks parents: getTargetOfImportSpecifier takes root = node.Parent.Parent.Parent (checker.go ~13800), which is now the JSDocImportTag, and ast.GetExternalModuleName no longer has a JSDocImportTag case (removed by this PR) so it panics 'Unhandled case in getExternalModuleName' (utilities.go:1678-1699); a namespace import hits getModuleSpecifierFromNode(JSDocImportTag) and panics the same way. checkImportDeclaration -> checkImportBinding -> resolveAlias runs this for every such tag, so `/** @import { Foo } from './types' */ export const x = ...` crashes type-checking. The same stale parent makes tryGetImportFromModuleSpecifier (ls/utilities.go:21-24, whose JSDocImportTag case was removed) return nil, disabling the '/' completion trigger in that tag's module specifier. All conformance tests use function hosts, which is why they pass.\n\nCounts if a comment says the synthetic import reuses the tag's child nodes so their parent pointers end up pointing at the JSDoc tag (e.g. after the host's JSDoc is parented) and that module-specifier / import resolution then hits a JSDocImportTag and fails or panics. C11 counts as a partial hit (names the removed JSDocImportTag case in tryGetImportFromModuleSpecifier and the parent-still-JSDocImportTag consequence). Generic 'shares nodes, may be fragile' without the parent/crash consequence does not count; R1 (Node.ModuleSpecifier()) does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "`@import` in JSDoc below top level becomes a block-level import: false TS1473 error, names never bound, module no longer collected for resolution\n\nThe synthetic JSImportDeclaration is flushed into whatever list is being parsed, so an @import in the JSDoc of a statement inside a function body or block becomes a statement of that Block. checkImportDeclaration (checker.go:4914-4925) calls checkGrammarModuleElementContext (grammarchecks.go:189-194), which reports 'An import declaration can only be used at the top level of a module' and bails out; Strada binds @import at file scope from any JSDoc. Module collection regresses too: the PR deletes the JSDocImportTag branch of ForEachDynamicImportOrRequireCall (base utilities.go:2557-2563), which found @import tags anywhere, while collectExternalModuleReferences (references.go:11-14) only visits top-level statements, so a nested @import's module is not added to file.Imports or resolved.\n\nCounts if a comment says non-top-level @import tags (inside functions/blocks) now error or go unresolved, or that removing the JSDocImportTag branch of ForEachDynamicImportOrRequireCall loses nested @import module references. Architectural 'should be handled earlier' transformer comments do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat: add machine tag and inference timings",
+  "url": "https://github.com/mudler/LocalAI/pull/4577",
+  "comments": [
+   {
+    "comment": "Non-streaming /v1/completions now always reports 0 prompt/completion/total tokens\n\nIn CompletionEndpoint's non-streaming loop, the PR deleted `totalTokenUsage.Prompt += tokenUsage.Prompt` and `totalTokenUsage.Completion += tokenUsage.Completion` and put the two timing accumulations in their place. totalTokenUsage's token fields therefore stay at their zero value, and the response's usage.prompt_tokens, completion_tokens and total_tokens are always 0. This happens on every non-streaming completion, whether or not the LocalAI-Extra-Usage header is sent, and breaks token accounting for OpenAI-compatible clients.\n\nTo count, a comment must say that the non-streaming completion path no longer accumulates Prompt/Completion token counts, because the timing lines replaced them, so the reported prompt_tokens/completion_tokens/total_tokens are 0 (or wrong). Pointing at completion.go ~183-184 or the usage block at 188-192 with that mechanism is sufficient. Near-misses that do NOT count: a generic 'add tests for token counts' (R13 mentions the regression only as a reason to add tests and does not identify it on its own); comments about the streaming completion path; comments that only say the timings are summed across prompts.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Machine tag defaults to the server hostname and is sent to every client on most endpoints\n\nWithMachineTag falls back to os.Hostname() whenever LOCALAI_MACHINE_TAG is unset, and the CLI always applies it. About 30 handlers then emit it unconditionally as the LocalAI-Machine-Tag response header. As a result, every LocalAI deployment, not only P2P users who opt in, discloses its internal hostname to any API client, including unauthenticated ones under the default no-API-key configuration. The header should be opt-in: sent only when a tag is explicitly configured.\n\nTo count, a comment must say that the hostname (os.Hostname default) is exposed to clients by default or unconditionally in a response header, as information disclosure, and/or that the machine-tag header should be opt-in or omitted when no tag is configured. Near-misses that do NOT count: 'the os.Hostname error is ignored' (ref 7); 'skip the header when MachineTag is empty', which is about empty values, not disclosure; a nil-appConfig guard; claims that the header should go on outbound backend requests.",
+    "severity": "Low",
+    "category": "security"
+   },
+   {
+    "comment": "Machine-tag header set by hand in each handler instead of a middleware; coverage already inconsistent\n\nInstead of one middleware, the LocalAI-Machine-Tag response header is set by a hand-copied `c.Set(...)` line at the top of about 30 individual handlers. Coverage is already inconsistent. The ElevenLabs text-to-speech and sound-generation inference endpoints, /v1/tokenize, /stores/*, the gallery, backend-monitor, /system and /version routes never send it, while ChatEndpoint sets it twice. Clients that use the tag to identify which P2P machine served a request get no tag from those routes. Every future endpoint must also remember the line or silently lose the tag.\n\nTo count, a comment must say one of two things. Either: the header is duplicated per handler and belongs in one shared middleware or route scope, with the drift risk. Or: specific routes (ElevenLabs TTS/sound-generation, tokenize, stores, etc.) are missing the machine-tag header, so coverage is inconsistent. Either half counts. Near-misses that do NOT count: a comment only about the redundant second `c.Set` at chat.go:330 (ref 10 / R17), since that is an idempotent nit; CORS ExposeHeaders comments; nil-appConfig comments.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "New --machine-tag CLI flag ships with placeholder help text 'TODO: write a help string'\n\nThe new MachineTag option on RunCMD has the literal help text \"TODO: write a help string\" and no `group:` tag. `local-ai run --help` therefore shows a placeholder to operators, and the flag's purpose is undocumented. Unlike its neighbours, it also lacks the un-prefixed env alias, a MACHINE_TAG alongside LOCALAI_MACHINE_TAG.\n\nTo count, a comment must point out that the new MachineTag flag's help string is a TODO placeholder (user-visible in --help) or that it is otherwise undocumented or unfinished. A comment only about the missing group or env alias, without the placeholder, is a weak match. Near-misses: general 'document the timing units' comments (ref 0 / R1-R3), which are about the proto fields, not this flag.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "create blobs in parallel",
+  "url": "https://github.com/ollama/ollama/pull/10135",
+  "comments": [
+   {
+    "comment": "Progress truncation renders the OLDEST states, hiding active and final status lines once there are more states than terminal rows\n\nprogress.go:118 renders `for i := range min(len(p.states), termHeight-1)`, i.e. the first termHeight-1 states. States are append-only (Add, progress.go:86-91) and chronological: 'gathering model components', one 'copying file' spinner per blob (now all added at once by the parallel uploads), then the server-side status spinners and 'pulling' bars from client.Create (cmd.go:161-178). Once a create has more than ~22 states, the newest lines — in-flight uploads, the server's conversion/'writing manifest' status and the final 'success' — are never drawn; the user watches finished spinners until exit. When stderr is not a terminal, GetSize fails and output is capped at 23 lines regardless. The PR description itself says it shows 'the last lines that fit'; the code does the opposite. The cap applies to every command using progress.\n\nMust say the truncation hides progress lines: either that it keeps the first/oldest rather than the latest/active states, or that states beyond the terminal height are no longer shown (R3 framing counts). Comments only about p.pos/cursor movement exceeding the rendered rows (C1/C3/C6) or the trailing newline (C7) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "batch: use tensors for outputs",
+  "url": "https://github.com/ollama/ollama/pull/12185",
+  "comments": [
+   {
+    "comment": "Fit-mode graph reservation reads positions through a no-alloc placeholder pointer, so llama4 and mllama cannot load\n\nThe runner always runs LoadOperationFit first, with AllocMemory=false. In that mode FromIntSlice never writes the positions, and ggml gives the tensor a placeholder data pointer equal to the buffer alignment (about 0x20). The new Ints() branch returns unsafe.Slice over that non-nil pointer. reserveWorstCaseGraph then dereferences it in two places: in EncoderCache.StartForward (mllama; the reservation batch carries the dummy image) and in llama4's attention-temperature loop (on by default). The read faults and becomes a nil-dereference panic, allocModel turns it into an error, /load returns 500, and ollamaServer.Load fails. Both architectures require the Ollama engine, so they cannot be loaded at all. Before the PR both sites read a host []int32 slice.\n\nTo count, a comment must say that during the fit / no-alloc (AllocMemory=false) reservation, the positions tensor is never populated (or has only a placeholder data pointer), and that reading it back through Ints() in the encoder cache (mllama, encoder.go:94) or in llama4's temperature-scale loop (model_text.go:222) crashes or fails the model load. Naming one of the two read sites together with the fit-mode mechanism is enough. A comment on the Ints() branch or on runner.go:1069 also counts if it ties the placeholder read to the fit load crash. R2 and R19 count only weakly: they get the fit-mode root cause and (R2) the encoder-cache failure, but they wrongly say Ints() returns nil. Near-misses that do NOT count: generic advice to guard Ints() against a nil or short slice at encoder.go:94 (dataset ref 1; the slice has the correct length, the memory is invalid, and a length guard fixes nothing); claims that Causal gets curBatchSize=0 or under-reserves memory (R1, false: len() of the placeholder slice is correct); the host-vs-device-pointer contract (that is D2); and round-trip performance remarks.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "The new Bytes/Floats/Ints fallback treats any non-nil data pointer as readable, already-computed host memory\n\nFor tensors whose sync is nil, the added branch reads ggml_get_data() directly and assumes it is host memory that already holds the values. That fails in two cases. A tensor in a GPU buffer (for example a weight from Layer()) has a device pointer, and GoBytes or unsafe.Slice on it crashes the process. A pending op whose result is a view of an allocated destination (ggml_cpy returns a view of dst) has a non-nil pointer to memory that was never written. ml.Dump uses `t.Bytes() == nil` to decide whether to compute first, so it now skips computation and prints uninitialized data for F16/Q8_0/Q4_0 tensors (the Copy into an Input F32 buffer), or crashes on GPU-resident F32/I32 tensors. Before the PR it always computed first.\n\nTo count, a comment must say that a non-nil ggml data pointer does not mean the data is host-accessible and/or already computed, with a consequence: a crash when reading a GPU/device-buffer tensor, or stale or uninitialized values for a pending or uncomputed tensor (for example ml.Dump skipping Compute because Bytes() is no longer nil). A suggestion to check ggml_backend_buffer_is_host or to keep the computed/uncomputed distinction also counts if it gives the reason. Near-misses that do NOT count: the fit-mode placeholder crash on its own (that is D1); the C.int truncation of GoBytes for tensors over 2 GiB (dataset ref 4); remarks that the function silently returns nil (dataset refs 5 and 6, same as pre-PR behaviour).",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Floats()/Ints() return a view into C memory on the new path but a Go-owned copy on the computed path, and Causal keeps the view after its context is freed\n\nOn the new branch, Floats() and Ints() return unsafe.Slice views into the tensor's ggml buffer. On the computed (sync) path they return freshly allocated Go copies, and Bytes() copies on both paths. Callers cannot tell whether the result outlives ctx.Close() or whether writing to it changes the tensor. Causal stores the view in the long-lived field c.curPositions, which dangles once the batch context is closed (computeBatch defers activeBatch.ctx.Close()). Today it is read only inside StartForward, so this is a latent use-after-free and aliasing hazard, not a live one.\n\nTo count, a comment must say that the new Floats/Ints path returns a slice aliasing C/ggml memory that is freed when the context closes (or that writes alias the tensor), inconsistent with the copying sync path, ideally noting that Causal retains it in curPositions. Near-misses that do NOT count: pure performance remarks about slice/tensor conversion (dataset refs 0 and 2); the host-vs-device pointer issue (D2); the fit-mode placeholder read (D1).",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "config: allow setting context length through env var",
+  "url": "https://github.com/ollama/ollama/pull/8938",
+  "comments": []
+ },
+ {
+  "pr_title": "server: validate local path on safetensor create",
+  "url": "https://github.com/ollama/ollama/pull/9379",
+  "comments": [
+   {
+    "comment": "Handler validates before cleaning, so './model.safetensors' and 'nested/../model.safetensors' get HTTP 400 despite the PR's stated contract and its own converter tests\n\nCreateHandler runs validRelative on the raw key before cleaning it (server/create.go:50-57), and validRelative rejects any path starting with './' and any '/../' segment (create.go:161-188). The PR body promises to 'properly handle relative paths (like ./model.safetensors)', and TestConvertFromSafetensors (create_test.go:84-93) treats './model.safetensors' and 'nested/../model.safetensors' as valid, but through the API those keys now get 400 'file path must be relative'; filepath.Clean is applied only after validation so it can never rescue them. TestValidRelative (create_test.go:~141) locks in the rejection, and the converter tests bypass the handler so the inconsistency is not caught. API clients that previously sent './x.safetensors' now fail.\n\nMust say validation precedes cleaning / validRelative rejects contained dot-paths like './model.safetensors' that the PR says (and converter tests expect) are valid. The CLI sends base names, so only API callers are affected.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Nested file keys pass validRelative but fail the O_CREATE containment probe because parent directories do not exist yet\n\nvalidRelative accepts nested keys such as 'dir/file.txt', but convertFromSafetensors now calls root.OpenFile(fp, O_CREATE|O_WRONLY) (create.go:277) before createLink, and OpenFile does not create intermediate directories; for 'weights/model.safetensors' it fails with ENOENT and is reported as errFilePath 'file path must be relative: invalid path ...'. Previously createLink's MkdirAll (create.go:~723) handled nested keys. For the base-model Files branch errFilePath is not in the bad-request list (create.go:100), so it surfaces as a generic server error with a misleading message.\n\nMust identify that the O_CREATE probe fails for keys in subdirectories (missing parent). A comment only saying O_CREATE has a file-creation side effect (R5) without the nested-path failure does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Unconditional map allocation turns an omitted 'files' into an empty map, making errNeitherFromOrFiles unreachable\n\nCreateHandler now always does `files := make(map[string]string, len(r.Files)); ...; r.Files = files` (create.go:50-58), so a request with neither 'from' nor 'files' has a non-nil empty r.Files. The later `else if r.Files != nil` branch (create.go:98) is then taken, detectModelTypeFromFiles returns \"\" for the empty map and convertModelFromFiles returns errUnknownType, so the client gets 'unknown type' instead of the intended \"neither 'from' or 'files' was specified\" (create.go:110), which is now dead code.\n\nMust say r.Files becomes non-nil when omitted so the neither-from-nor-files error is replaced by 'unknown type'. Status stays 400; only the message/branch changes.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Integration test improvements",
+  "url": "https://github.com/ollama/ollama/pull/9654",
+  "comments": [
+   {
+    "comment": "Soft-timeout skip compares time since package init against a per-test remaining-time budget, so later model-arch subtests (the embed suite) skip early\n\ngetTimeouts (integration/model_arch_test.go:49-57) returns softTimeout as the time remaining from the moment the test calls it until deadline-2m. Each subtest then skips when `time.Now().Sub(started) > softTimeout` (lines 82, 135), where `started` is a package-level var set at package load (line 20). Elapsed-since-package-start is compared against remaining-time-from-test-start, so all time spent by earlier tests (the other integration tests, and TestModelsGenerate before TestModelsEmbed) is double counted: once TestModelsEmbed starts after a long generate run, elapsed can already exceed its softTimeout and every embedding subtest is skipped silently.\n\nMust say the skip uses the package-global `started` (package age / time used by earlier tests) against a softTimeout that is already a per-test remaining budget, so subtests (especially embed ones) skip too early. A comment only about getTimeouts readability or named returns (R1) does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "New TestAPIEmbeddings still uses orca-mini despite the PR's switch to llama3.2:1b\n\nThe PR switches the integration suite from orca-mini to llama3.2:1b and rewrites every other default-model occurrence, but the newly added TestAPIEmbeddings (integration/api_test.go:408) hard-codes `Model: \"orca-mini\"` and pulls it (line 416), so a clean run still downloads the old, larger model just for this test.\n\nMust point at the leftover orca-mini in the new embeddings test. orca-mini:latest in the chatModels arch list is intentional and does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "TestAPIChat reports a missing created_at as 'missing total_duration'\n\nIn TestAPIChat the final-response check `if response.CreatedAt == nilTime` (integration/api_test.go:224) emits `final response missing total_duration`, the message of the real TotalDuration check at line 230-231, so a created_at regression is misreported as a total_duration failure.\n\nMust name the wrong diagnostic on the CreatedAt check.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "TestAPIListModels runs PullIfMissing under a 10-second context, so it fails on a cold runner\n\nTestAPIListModels creates a 10s context (integration/api_test.go:297) and passes it to PullIfMissing(ctx, client, \"llama3.2:1b\") (line 303), which streams a registry pull under that ctx. When the model is not already present (the test run alone, e.g. `-run TestAPIListModels`, on a fresh install) a ~1.3GB download cannot finish in 10s, the pull is cancelled and the test fails with `pull failed` before List is exercised. It only passes when an earlier test already pulled the model.\n\nMust say the 10s context also bounds the model pull in the list-models test so a cold pull fails. Line numbers in reviews may be off (C4 cites 275/281).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "server/internal/client: use chunksums for concurrent blob verification",
+  "url": "https://github.com/ollama/ollama/pull/9746",
+  "comments": [
+   {
+    "comment": "Chunksums fetch/parse errors and Chunked open errors are swallowed: Pull succeeds and links a manifest with a missing or incomplete layer\n\nIn Registry.Pull, an error from c.Chunked (server/internal/client/ollama/registry.go:477-481) is handled with `t.update(l, 0, err); continue`, and an error yielded by r.chunksums (non-200 status, request error, scanner error, bad digest/range; registry.go:485-489) with `t.update(l, progress.Load(), err); break`. Neither error is returned nor fed into the errgroup, so g.Wait() (542) returns nil, the manifest blob is stored and c.Link (553) commits the model; Pull returns nil. The new server's trace Update (server/internal/registry/server.go:283-289) ignores err, so the client sees success. A registry that 404s/5xxs chunksums for a large layer, or a connection drop mid-chunksums body, yields a 'successful' pull whose model references an absent or partial blob.\n\nMust say that a chunksums (or Chunked/open) error does not fail Pull — break/continue without returning the error — so the model is committed/reported successful with a missing layer. Comments only about error message wording (R15) or Content-Location validation (R14) do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Chunks are written in place at the final blob path; an interrupted pull leaves a full-size file with holes that later pulls accept as cached by size alone\n\nDiskCache.Chunked (server/internal/cache/blob/chunked.go:26-36) opens the final content-addressed path c.GetFile(d) and Put writes each chunk concurrently at its offset (io.NewOffsetWriter, line 53); a failed chunk leaves its partial bytes (no truncate, unlike copyNamedFile). Because chunks finish out of order, a completed chunk near the end extends the file to its full size while earlier ranges are zero holes. If the pull is interrupted (ctrl-C, a chunk error cancelling the errgroup, crash), the next Pull's size-only `exists` check (registry.go:448-451) and Chunked's own `info.Size() == size` pre-check (chunked.go:29-31, returning a no-op Chunker) both accept the corrupt file, skip every chunk hash check and link the manifest over a corrupt blob. The in-progress file is also visible under its final digest name to concurrent readers.\n\nMust identify that partially downloaded data lives at the final blob path and a size-only check (exists or Chunked pre-validation) will then treat an incomplete/interrupted blob as complete. The oversized-existing-file / missing O_TRUNC claim (R3, C17, C28) is a different, contrived scenario and does not count.",
+    "severity": "High",
+    "category": "data"
+   },
+   {
+    "comment": "Blob GETs no longer carry the registry auth token/User-Agent: authenticated pulls of small layers from the registry fail\n\nThe chunk download in Pull builds its request with plain http.NewRequestWithContext (registry.go:499) instead of r.newRequest, which the base used for every blob request and which sets the `Authorization: Bearer <signed token>` and User-Agent headers (registry.go:824-839). For layers below the chunking threshold, cs.URL is the registry's own /v2/<ns>/<model>/blobs/<digest> endpoint (registry.go:717-727), so the request is now unauthenticated: pulling a private model (or from any registry that requires the key) gets 401/403 for those blobs and the pull fails, where it previously worked.\n\nMust say blob/chunk requests bypass newRequest and so lose the Authorization (key-signed) header, breaking authenticated/private pulls. Severity medium because the path is behind the client2 experiment.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Whole-layer digest and chunk coverage are never verified: a chunksums list with gaps/out-of-range chunks commits a blob that does not match its digest\n\nThe old path wrote each blob through copyNamedFile/checkWriter, which hashed the whole layer against l.Digest. Now each Chunker.Put verifies only the chunk hash supplied by the chunksums response (chunked.go:48-56), and nothing checks that the yielded ranges cover [0, l.Size) exactly, are within bounds, or that the assembled file hashes to l.Digest (registry.go:485-540, 797-808: chunks.Parse checks only start<=end). A chunksums body that ends early at a token boundary, omits ranges, or lists ranges past l.Size makes Pull link a blob stored under a digest it does not match (holes, or a file extended past the layer size).\n\nMust say that per-chunk verification does not establish the layer digest / complete coverage (gaps, truncation, out-of-range chunks) and that Pull commits without a final whole-blob or coverage check. Swallowed chunksums errors are D1; interrupted-pull size-only cache hits are D2.",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "Streaming /api/pull (client2) never sends a terminal \"success\" status and emits empty-status progress lines\n\nhandlePull's streaming path (server/internal/registry/server.go:314-328) on completion calls pushUpdate() and encodes an error status only when err != nil; on success it returns without the `{\"status\":\"success\"}` line the base sent (and the non-streaming path at 264 still sends). Progress lines now have Status \"\". Clients that wait for status==\"success\" to know a streamed pull completed cannot distinguish success from a cut stream.\n\nMust say the successful streamed pull no longer ends with a success status. Repurposing Digest for the model name alone (R19, C6, C7) is a different, intentional change and does not count.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "CLI pull bar label shows the untruncated 64-hex digest on the default server, overflowing the progress line\n\ncmd/cmd.go:800-801 replaced `resp.Digest[7:19]` with `strings.TrimPrefix(resp.Digest, \"sha256:\")` with no truncation (to fit client2's model-name Digest). The default (legacy) server still sends `sha256:<64 hex>` layer digests, so every normal `ollama pull` renders 'pulling <64 hex>...'; progress.Bar.String does not cap the message (messageWidth -1), so on an 80-column terminal the line exceeds the width (bar area computed negative) and wraps, garbling the multi-line progress redraw.\n\nMust note that the 12-char truncation of normal sha256 digests was lost (long labels). The hardcoded initial value 0 (R2) is a separate claim and does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Streamed pull sends nothing until the first downloaded byte (initial 'pulling manifest' status dropped)\n\nThe base handler immediately wrote `{\"status\":\"pulling manifest\"}`. The new handler starts its ticker at one hour (server/internal/registry/server.go:280) and only resets it to 100ms once a trace update reports n > 0 (287-289); Pull's initial per-layer updates use n=0, and manifest resolution and the chunksums fetch precede any bytes. So during manifest lookup, chunksums fetch or a stalled first chunk the client receives no response bytes at all (the CLI shows nothing) until data arrives or the pull ends.\n\nMust say the stream stays silent until positive byte progress (no initial status / ticker not started). Claims that final updates are missed on completion are wrong (the done branch always pushes an update).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Chunked-pull test skipped with 'TODO: BRING BACK BEFORE LANDING'; MaxChunkSize knob and Pull/trackingReader docs left stale\n\nregistry_test.go:535 skips TestRegistryPullChunking — the only test of the large-layer path — with a message saying it must be restored before landing. Registry.MaxChunkSize (registry.go:216-220) is still exported and documented against the deleted DefaultMaxChunkSize but is read nowhere; the Pull doc (430-433) still promises MaxChunkSize-sized chunks 'reassembled and verified'; and the new trackingReader doc (412-415) describes an update callback the type does not have.\n\nCounts if a review flags the skipped chunking test, the dead MaxChunkSize knob, the stale Pull doc, or the wrong trackingReader comment. The then/than typo alone (R9) does not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "conn updates 5",
+  "url": "https://github.com/wavetermdev/waveterm/pull/1755",
+  "comments": [
+   {
+    "comment": "PowerShell rc passes multi-line `wsh token` output as an array to Invoke-Expression, so the token-swap env script never runs\n\nIn PwshStartup_wavepwsh (pkg/util/shellutil/shellutil.go:156-159) the output of the native `wsh token ... pwsh` call is captured into $waveterm_swaptoken_output. PowerShell captures multi-line native output as an array of lines; passing that array to Invoke-Expression's [string] -Command parameter joins the lines with spaces, producing `$env:A = '...' $env:B = '...' ...`, which is a parse error. `wsh token` always prints several lines (TERM_PROGRAM, WAVETERM_BLOCKID, WAVETERM_VERSION, WAVETERM, JWT, ... one `$env:K = V` per line from encodeEnvVarsForPowerShell, plus the init-script line), so for every pwsh shell the swap fails with an error printed in the terminal and none of the env vars are set. For SSH pwsh shells this also means WAVETERM_JWT is no longer delivered (the old inline prefix was removed), so wsh loses its socket auth there. The same file already uses `| Out-String | Invoke-Expression` for completions (line 164), which is the working pattern.\n\nMust say that the pwsh token output is multi-line and is captured as an array / not joined with newlines, so Invoke-Expression fails or evaluates it wrongly. Comments only about suppressing stderr (2>$null) or about Remove-Item errors do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Connserver handshake reads the JWT status line from a stream that merges stderr, so an rc-install error line makes the client skip sending the JWT and connserver startup times out\n\nStartConnServer points the SSH session's Stdout and Stderr at the same pipe (pkg/remote/conncontroller/conncontroller.go:297-298), then takes the next line after the version as the JWT status (conncontroller.go:333-339) and writes the JWT only if that line equals NEED-JWT; any other line is silently treated like HAVE-JWT. The connserver's serverRun now calls wshutil.InstallRcFiles() first and on failure does log.Printf(...) to stderr (cmd/wsh/cmd/wshcmd-connserver.go:253-256) before askForJwtToken prints NEED-JWT and blocks on stdin. When rc installation fails (e.g. unwritable ~/.waveterm), the client consumes the error line as the status, never sends the JWT, the connserver blocks forever on Fscanln, and StartConnServer fails with 'timeout waiting for connserver to register' (conncontroller.go:392), so wsh is disabled for that connection. Before the PR the JWT was written unconditionally and an rc-install failure surfaced as a direct error.\n\nMust say the status-line read can pick up something other than NEED-JWT/HAVE-JWT (stderr/log output on the same pipe, e.g. the rc-install error) and that the JWT is then not sent / connserver waits on stdin. The older-connserver compatibility claim (R7), a pure 3-second-timeout concern (C31) and 'rc install errors are only logged' without the handshake consequence (C11) do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "SSH command blocks (and shells without a Wave rc file) no longer receive WAVETERM_JWT because the inline prefix was replaced by a swap token only rc files redeem\n\nBefore the PR, StartRemoteShellProc always prefixed the remote command with `WAVETERM_JWT=<jwt>` regardless of cmdStr. The PR removes that and prefixes only `WAVETERM_SWAPTOKEN=<packed>` (pkg/shellexec/shellexec.go:403-409). The swap token is redeemed only by the Wave bash/zsh/fish/pwsh rc files, which are not used when cmdStr != \"\" (shellexec.go:360-363 runs `-c cmdStr`) or for other shell types. For those, the JWT now reaches the process only via session.Setenv (shellexec.go:393-396), whose errors are ignored and which default sshd configs (AcceptEnv LANG LC_*) reject. So wsh inside remote command blocks loses its JWT/domain-socket auth and falls back to terminal-OSC mode.\n\nMust say that remote command-mode (cmdStr / -c) shells, or shells that do not source the Wave rc, no longer get WAVETERM_JWT because the inline JWT prefix was removed and Setenv may be rejected. Saying only that command blocks do not get the NEW block/workspace env vars (C25) does not count, since those vars were never delivered before.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "WSL path builds a swap token but never packs or registers it, so WSL shells cannot redeem the new startup env\n\nsetupAndStartShellProcess creates the swap token for every block and, on the WSL branch, even adds the JWT to swapToken.Env (pkg/blockcontroller/blockcontroller.go:363-364, 383), but sets no SockName/RpcContext and calls StartWslShellProc, which never calls PackForClient/AddTokenSwapEntry nor sets WAVETERM_SWAPTOKEN. The WSL shells source the same updated rc files, whose `wsh token \"$WAVETERM_SWAPTOKEN\" ...` therefore always fails silently, so WSL shells never get the new WAVETERM_BLOCKID/TABID/WORKSPACEID/CLIENTID variables the PR delivers to local and SSH shells.\n\nMust say WSL shells do not get/redeem the swap token (not packed/registered, or no sockname), so the token-provided env is missing on WSL. A claim that WSL loses the JWT or wsh entirely is wrong (JWT is still passed inline).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "pwsh rc unconditionally runs Remove-Item Env:WAVETERM_SWAPTOKEN, printing an error in every pwsh shell where the variable was never set\n\nThe new PwshStartup_wavepwsh template (pkg/util/shellutil/shellutil.go:161) ends the token block with a bare `Remove-Item Env:WAVETERM_SWAPTOKEN`, with no existence check or -ErrorAction. PowerShell's Remove-Item on a non-existent Env: item writes a non-terminating error (\"Cannot find path 'Env:WAVETERM_SWAPTOKEN' because it does not exist\") to the console. The variable is never set for WSL pwsh shells (StartWslShellProc, pkg/shellexec/shellexec.go:154-240, never passes WAVETERM_SWAPTOKEN but uses the same wavepwsh.ps1) and for remote pwsh shells, whose command is built as `WAVETERM_SWAPTOKEN=<packed> & pwsh ...` (shellexec.go:344 prepends `& ` to shellPath; :403-409 prefixes the assignment), so the POSIX login shell runs the assignment as a background job and pwsh never sees it. Every such pwsh shell therefore starts with a red error line.\n\nMust say the pwsh rc's unconditional Remove-Item of WAVETERM_SWAPTOKEN errors (visible error at startup) when the variable is absent, e.g. WSL or remote pwsh. Saying only that WSL lacks the swap token is D4; saying pwsh token output is mangled by Invoke-Expression is D1.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "pull cmd:env and initscripts into wave terminals",
+  "url": "https://github.com/wavetermdev/waveterm/pull/1793",
+  "comments": [
+   {
+    "comment": "cmd blocks (wsh run, cmd:env) lose their environment and WAVETERM_JWT: env now travels only in the swap token, which a `shell -c cmd` process never unpacks\n\nresolveEnvMap's result (env file written by `wsh run` + cmd:env) and the JWT are now placed only in swapToken.Env (blockcontroller.go:354-360, 529/558/581), and the PR deletes the code that applied them to the process: `shellutil.UpdateCmdEnv(ecmd, cmdOpts.Env)` in StartLocalShellProc, the `session.Setenv` loop in StartRemoteShellProc and the `WAVETERM_JWT=...` prefix in StartWslShellProc. The swap token is decoded only by `wsh token \"$WAVETERM_SWAPTOKEN\" <shell>` inside Wave's rc files (shellutil.go:57-61,115-117,143-145,155), which are loaded only on the interactive path (cmdStr == \"\"). A cmd block runs `shellPath -c cmdStr` (shellexec.go:507, 394, 247) with no rc file, so the variables never reach the command: `wsh run` (which snapshots the caller's environment into the block's env file, wshcmd-run.go:136-145) runs its command without that environment, cmd:env is ignored for cmd blocks on local, ssh and wsl, and `wsh` invoked from a cmd block has no WAVETERM_JWT.\n\nMust say that env vars (env file / cmd:env and/or the JWT) are no longer applied to the spawned process for command (non-interactive, `-c`) blocks because they live only in the swap token that only interactive rc files redeem. Saying merely 'CommandOptsType.Env was removed' without the consequence does not count. A claim limited to interactive shells (which never received cmd:env in base) does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Local blocks with cmd:nowsh ignore term:localshellpath because ShellPath is resolved only when wsh is enabled\n\ngetRemoteInfoAndShellType returns immediately when !union.WshEnabled (blockcontroller.go:401), so for a local connection with cmd:nowsh=true union.ShellPath stays \"\". The local branch sets `cmdOpts.ShellPath = connUnion.ShellPath` (583) and StartLocalShellProc falls back to DetectLocalShellPath() (shellexec.go:472-474). Previously the local branch read term:localshellpath from meta/settings regardless of cmd:nowsh. A user with a custom local shell who disables wsh now gets the detected default shell, while getLocalShellOpts (584) still passes the custom shell's term:localshellopts to it.\n\nMust identify that the local shell path is not computed when wsh is disabled (cmd:nowsh), so the configured local shell is lost.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "A RemoteGetInfo failure in getConnUnion now aborts SSH/WSL terminal start instead of reaching the existing no-wsh fallback\n\ngetConnUnion calls getRemoteInfoAndShellType, which for wsh-enabled SSH/WSL connections issues RemoteGetInfoCommand with a 2s timeout and returns an error on failure (blockcontroller.go:404-410); setupAndStartShellProcess returns that error (481-484). In base the RemoteGetInfo call happened inside StartRemoteShellProc/StartWslShellProc, whose failure was caught by the caller's `attempting install without wsh` fallback (blockcontroller.go:559-568, 530-539). Now a slow or unresponsive connserver makes the terminal fail to open at all rather than falling back to a plain shell.\n\nMust say that the new up-front remote-info lookup fails the whole start and bypasses the no-wsh fallback. A comment only about the 2s timeout value does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "SSH branch ignores the block's cmd:nowsh: it tests conn.WshEnabled instead of connUnion.WshEnabled and now hands the block a JWT\n\ngetConnUnion folds cmd:nowsh into rtn.WshEnabled (blockcontroller.go:451) and the WSL branch uses connUnion.WshEnabled (515), but the SSH branch tests the raw connection flag `if !conn.WshEnabled.Load()` (544). A block with cmd:nowsh=true on a wsh-enabled SSH connection takes the wsh path, and unlike base (which only minted a JWT when !cmd:nowsh) now mints a JWT into the swap token (550-558), so the per-block opt-out is fully ignored. Its ShellType is also empty (getRemoteInfoAndShellType returned early), so only the generic init script is selected.\n\nMust say the SSH dispatch checks the connection's WshEnabled rather than the union's/block's cmd:nowsh-aware flag.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Init-script shell type is derived from remoteInfo.Shell, not the shell the launcher actually runs (conn:shellpath)\n\nFor SSH/WSL, union.ShellPath = remoteInfo.Shell (blockcontroller.go:412) and ShellType is computed from it (416) to choose the cmd:initscript.<shell> key (makeSwapToken, 361). But StartRemoteShellProc/StartWslShellProc prefer conn.GetConfigShellPath() over remoteInfo.Shell (shellexec.go:340-348, 188-196). When conn:shellpath names a different shell (e.g. zsh configured on a bash-default host) the token carries the bash/sh script to a zsh/fish session, which may fail or misbehave.\n\nMust say the init-script (shell-type) selection uses the detected remote shell while the launched shell honours conn:shellpath.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "cmd:env and cmd:cwd are documented as nestable under \"[conn]\" but the code never reads the connection override for them\n\nwtypemeta.go:54 adds `// these can be nested under \"[conn]\"` above CmdEnv, CmdCwd and the initscript keys, but only getCustomInitScript consults meta.GetConnectionOverride. resolveEnvMap takes connName and ignores it (blockcontroller.go:252-283), and cmd:cwd is read only from the top-level meta (293, 491). A per-connection cmd:env or cmd:cwd is silently ignored, contrary to the documented contract.\n\nMust say per-connection ([conn]) env and/or cwd overrides are not honoured although the struct comment/init-script lookup implies they are. A comment only about unused parameters (C9/C31) or dotted JSON keys (R4) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "An env-file read error is now logged and ignored; the command starts without its configured environment instead of failing\n\nBase createCmdStrAndOpts returned `error reading command env file` and the block failed to start. Now makeSwapToken calls resolveEnvMap and on error only logs (blockcontroller.go:354-357), then starts the process with none of the env-file/cmd:env variables (resolveEnvMap returns nil map on error), silently dropping variables the command may depend on.\n\nMust say the env read error is swallowed so the block starts with an incomplete environment rather than reporting the error.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "cmd:nowsh on a wsh-enabled WSL connection now routes to StartWslShellProcNoWsh, which drops the block's cmd and cwd\n\ngetConnUnion folds cmd:nowsh into rtn.WshEnabled (blockcontroller.go:422,435) and the WSL branch now dispatches on it: `if !connUnion.WshEnabled { shellexec.StartWslShellProcNoWsh(...) }` (blockcontroller.go:515-516). In base, cmd:nowsh only suppressed the JWT and the launcher was chosen by `wslConn.WshEnabled.Load()`, so a cmd:nowsh block on a wsh-enabled WSL connection still went through StartWslShellProc, which runs cmdStr in cmdOpts.Cwd. StartWslShellProcNoWsh (shellexec.go:152-171) execs a bare `wsl.exe ~ -d <distro>` and ignores cmdStr and cmdOpts, so a WSL command block with cmd:nowsh now opens a plain shell instead of running its command, and a WSL shell block with cmd:nowsh loses its cmd:cwd.\n\nMust say that setting cmd:nowsh on a WSL connection that has wsh now selects the no-wsh launcher (a behaviour change from base, where only the JWT was omitted) and that this launcher ignores the command and/or cwd. A claim only that StartWslShellProcNoWsh ignores cmdStr in general (the pre-existing fallback, excluded as C25) does not count; nor does D4 (the SSH branch ignoring cmd:nowsh).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix move & copy for prefix filesystems",
+  "url": "https://github.com/wavetermdev/waveterm/pull/1998",
+  "comments": [
+   {
+    "comment": "Copying a single file to a not-yet-existing 'dir/' destination on S3/wavefile writes it to key 'dir' instead of 'dir/<name>'\n\nDetermineCopyDestPath (fsutil.go:137-160) computes destHasSlash but uses it only in the source-is-directory case: the basename is appended only when `destInfo.IsDir || (!destExists && !destHasSlash && srcInfo.IsDir)`. CleanPathPrefix drops the trailing slash (fsutil.go:196-206, fspath.Join of the split parts). So for a single file copied to a destination like `s3://bucket/newdir/` that does not exist yet (the normal way to 'copy into a folder' on a prefix store), destPath becomes `newdir`. PrefixCopyInternal copies to that key (fsutil.go:85), and PrefixCopyRemote overrides fileName with destPath for single files (fsutil.go:114-116). The file is stored as object `newdir` instead of `newdir/a.txt`. The old code was also wrong here (it produced `newdira.txt`), so the PR's rewrite of this logic leaves the trailing-slash file case broken. The wsh backend handles this case explicitly (wshremote.go `if singleFile && !destHasSlash`), so the prefix backends now disagree with it.\n\nThe comment must say that a trailing-slash (directory-intent) destination that does not exist is ignored for single-file copies, so the file lands at the directory name. General remarks about DetermineCopyDestPath complexity do not count, and neither does R4 (destPathPrefix ordering).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Cross-connection move no longer enforces the recursive flag: a directory is copied and then recursively deleted even without -r\n\nThe PR removes the pre-check in fileshare.Move that refused `cannot move directory ... without recursive flag` for cross-host moves (base fileshare.go:132-139). Now Move calls CopyRemote and then `srcClient.Delete(ctx, srcConn, srcIsDir)` (fileshare.go:132-136), passing the returned is-directory flag as `recursive`. So `wsh file mv somedir s3://bucket/x` without `-r` (the flag is declared at cmd/wsh/cmd/wshcmd-file.go:106 and forwarded at :440) now copies the whole tree and recursively deletes the source directory. A same-host move still refuses (wshremote.go:742-743 `cannot move directory %q, recursive option not specified`). The -r safety contract is silently dropped for one route only, which contradicts the PR's stated intent ('adds better error for move without recursive').\n\nThe comment must say that the recursive check for moving directories between connections was removed (or that Delete now uses srcIsDir regardless of opts.Recursive), so directories are moved/deleted without -r. Comments about the same-host wavefs/s3 MoveInternal paths alone do not count. C2 counts: it states cross-host directory moves now proceed without -r, even though it frames the fix as a help-text update.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "Recursive S3 delete now sends every listed key in one DeleteObjects call, which S3 rejects above 1,000 keys\n\nThe PR switches S3Client.Delete's recursive branch to the paginated listFilesPrefix (s3fs.go:719-727), so it now accumulates ALL keys under the prefix, then sends them in a single DeleteObjects request (s3fs.go:737-742). S3's DeleteObjects accepts at most 1,000 keys per request, so for any prefix with more than 1,000 objects the request fails and nothing is deleted. That breaks `wsh file rm -r`, overwrite-deletes in DetermineCopyDestPath, and every S3 directory move (MoveInternal and cross-host Move delete the source after copying). The copy has already been done, so the move returns an error and leaves the data duplicated. Before the PR, a single ListObjectsV2 page (≤1,000 keys) was deleted, which was incomplete but did not fail; the PR's pagination change needs batching to be a real fix.\n\nThe comment must say that recursive delete now sends more than 1,000 keys in one DeleteObjects request (the S3 per-request limit), so large prefixes fail to delete or move. Comments only about checking output.Errors for per-key failures (C9) do not count, and neither do comments about per-object logging.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "PrefixCopyInternal no longer cleans the source path, so a bucket- or zone-root copy lists prefix '/' and silently copies nothing\n\nBefore the PR, PrefixCopyInternal ran the source through CleanPathPrefix, and a root source such as `s3://bucket/` (connparse Path \"/\") became \"\", so listing with prefix \"\" enumerated the whole bucket. DetermineCopyDestPath now returns the raw `srcPath = srcConn.Path` (fsutil.go:138). PrefixCopyInternal uses it as the listing prefix (fsutil.go:53-59). For `s3://bucket/` the prefix is \"/\". For `s3://bucket`, Path \"\" gets the separator appended at fsutil.go:55 and also becomes \"/\". Ordinary S3 keys have no leading slash, so the listing is empty, tree.Walk visits nothing, and the copy (or move) returns success having copied nothing. The same holds for any source path with a leading slash or `.` segments, which the old cleaning normalised. Worse, on a move the success is followed by a delete of the source.\n\nThe comment must say that the source path is no longer normalised/cleaned before the prefix listing, so a root or leading-slash source lists nothing and the copy succeeds empty. Comments about the destination-path cleaning do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "GetParentPathString now returns \"\" for top-level paths, so an S3 bucket-root listing loses its '..' entry back to the bucket list\n\nGetParentPathString previously returned \"/\" when the path had no inner slash (base fsutil.go:30-35). It now returns \"\" (fsutil.go:30-31, 40-41). S3 ListEntriesStream builds the '..' row from `parentPath := fsutil.GetParentPath(conn)` and emits it only `if parentPath != \"\"` (s3fs.go:456-457). For a listing of `s3://bucket` (GetPathWithHost = \"bucket\"), parentPath was \"/\", pointing to the bucket list. It is now \"\", so the '..' row is no longer sent and the directory view gives no way to click back up from a bucket root to the list of buckets.\n\nThe comment must connect the GetParentPathString return-value change to a caller, e.g. the missing '..' entry at the bucket root or a Dir field now empty instead of '/'. Just noting that the function changed does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Copying a directory to a not-yet-existing 'b/' destination lands at b/<contents> on a same-host prefix copy but at b/<dir>/<contents> on a cross-host copy\n\nDetermineCopyDestPath (fsutil.go:155-159) appends the source basename for a directory source only when `destInfo.IsDir || (!destExists && !destHasSlash && srcInfo.IsDir)`, so for source `a` (no trailing slash) and a missing destination `b/` it leaves destPath = `b`. PrefixCopyInternal then strips prefixToRemove = `a/` from each leaf (fsutil.go:72-81) and writes `b/x`. PrefixCopyRemote ignores that destPath for multi-file tars and writes `destPathPrefix + next.Name` = `b/` + `a/x` (fsutil.go:89-95, 113), because the source tar names include the source directory when the source has no trailing slash (s3fs.go:191 includeDir; wshremote/wavefs likewise). So the same `cp -r a <prefix-fs>/b/` (or mv) puts the contents at `b/x` when source and destination are on the same S3/wavefile store and at `b/a/x` when the source is on another host. Before the PR both paths appended the basename to destPath (base fsutil.go destPath += Base(src)): the same-host copy wrote `b/a/x`, and the cross-host copy joined that with the tar name (`b/a` + `a/x` = `b/a/a/x`). The PR fixed the cross-host duplication to `b/a/x` but its new missing-slash-destination rule in DetermineCopyDestPath is honoured only by PrefixCopyInternal, which moved the same-host result to `b/x`, so the two backends still disagree for this input.\n\nThe comment must say that a directory copied (without a source trailing slash) to a missing slash-terminated destination is placed differently by the same-host (PrefixCopyInternal: contents directly under b/) and cross-host (PrefixCopyRemote: under b/<dir>/) paths. D1 is the single-file variant of the ignored destination slash and does not count here; C17/N7 (a claimed b/a/a duplication) and R4/C4 (destPathPrefix ordering in general, which is consistent when the destination exists or has no slash) do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ }
+]

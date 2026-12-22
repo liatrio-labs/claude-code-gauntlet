@@ -1,0 +1,19 @@
+The bug descriptions, categories, severities, pull request selection and commit pins in this
+folder come from quickreview-bench, assembled by Quickchat AI and distributed under the
+Apache License, Version 2.0 (LICENSE).
+https://huggingface.co/datasets/QuickchatAI/quickreview-bench
+revision 7c4a0c49fdcdfff02f59ab8f472684e2b76bb120
+
+quickreview-bench contains material derived from AACR-Bench v1.0
+(https://github.com/alibaba/aacr-bench, dataset commit
+ab8af8d5c74e2a4d1945d247ea4bbc49f93eb33f), licensed under the Apache License, Version 2.0.
+AACR-Bench ships no NOTICE file of its own. Its pull request selection is used here. None
+of its reference comments are. Cite: Zhang et al., "AACR-Bench: Evaluating Automatic Code
+Review with Holistic Repository-Level Context", arXiv:2601.19494 (2026).
+
+MODIFIED WORK: bench/sets/build_aacr.py joined each bug's title and description into one
+text, mapped its kind onto this harness's categories, grouped the bugs by language, left out
+one pull request GitHub no longer serves, split the rest into tuning and held-out parts, and
+reduced the published verdicts to counts of bugs found by unnamed reviewers. The bugs' code
+evidence is not included. A bug description may name or quote code from the repository it
+describes, which stays under that project's own licence.

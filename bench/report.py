@@ -2459,8 +2459,44 @@ def _row_key(row):
     )
 
 
+def _run_ledger_html(rows):
+    # Cents, not raw sums: float summation differs across Python versions, and the
+    # committed page must reproduce byte for byte on every supported one.
+    spend = spend_totals(rows)
+    parts = [
+        "<p>Spend: "
+        + " · ".join(
+            f"{label} {'—' if spend[key] is None else f'${spend[key]:,.2f}'}"
+            for label, key in (
+                ("reviews", "review_cost_usd"),
+                ("scoring", "scoring_cost_usd"),
+                ("attribution", "attribution_cost_usd"),
+            )
+        )
+        + "</p>"
+    ]
+    if not rows:
+        parts.append("<p>Active-epoch measurements pending.</p>")
+    for group in ledger_groups(rows):
+        row = group["row"]
+        label = " / ".join(
+            str(row.get(k, ""))
+            for k in ("profile", "run_id", "score_id", "denominator")
+        )
+        parts.append(
+            "<article>"
+            + html.escape(label)
+            + "; recall "
+            + fmt_pct(row.get("golden_recall"))
+            + "; judge "
+            + html.escape(str(row.get("judge_pin", "unknown")))
+            + "; descriptive score.</article>"
+        )
+    return parts
+
+
 def render_html(rows, baselines, sha, generated):
-    from bench.runner.epochs import load_epoch
+    from bench.runner.epochs import epoch_roots, load_epoch
 
     active = "measurement_status" in baselines
     epoch_id = load_epoch().epoch_id if active else baselines.get("epoch_id")
@@ -2489,39 +2525,13 @@ def render_html(rows, baselines, sha, generated):
     )
     if 'class="release-card"' in releases_html:
         parts += ["<h2>Current release</h2>", releases_html]
-    parts += ["<h2>Run ledger</h2>"]
-    # Cents, not raw sums: float summation differs across Python versions, and the
-    # committed page must reproduce byte for byte on every supported one.
-    spend = spend_totals(epoch_rows)
-    parts.append(
-        "<p>Spend: "
-        + " · ".join(
-            f"{label} {'—' if spend[key] is None else f'${spend[key]:,.2f}'}"
-            for label, key in (
-                ("reviews", "review_cost_usd"),
-                ("scoring", "scoring_cost_usd"),
-                ("attribution", "attribution_cost_usd"),
-            )
-        )
-        + "</p>"
-    )
-    if not epoch_rows:
-        parts.append("<p>Active-epoch measurements pending.</p>")
-    for group in ledger_groups(epoch_rows):
-        row = group["row"]
-        label = " / ".join(
-            str(row.get(k, ""))
-            for k in ("profile", "run_id", "score_id", "denominator")
-        )
-        parts.append(
-            "<article>"
-            + html.escape(label)
-            + "; recall "
-            + fmt_pct(row.get("golden_recall"))
-            + "; judge "
-            + html.escape(str(row.get("judge_pin", "unknown")))
-            + "; descriptive score.</article>"
-        )
+    parts += ["<h2>Run ledger</h2>", *_run_ledger_html(epoch_rows)]
+    # Every other bug set gets its own section, because its numbers do not compare.
+    for other in list(epoch_roots())[1:]:
+        other_rows = [r for r in rows if r.get("epoch_id") == other]
+        if other_rows:
+            heading = f"<h2>Run ledger, bug set {html.escape(other)}</h2>"
+            parts += [heading, *_run_ledger_html(other_rows)]
     historical = load_baselines(HISTORICAL_BASELINES)
     historical_rows = [
         r

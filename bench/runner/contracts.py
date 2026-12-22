@@ -17,6 +17,39 @@ EFFORT_KEYS = (
     "MAX_THINKING_TOKENS",
 )
 
+NAIVE_MAX_TURNS = 40
+
+
+@dataclass(frozen=True, slots=True)
+class Anchor:
+    """What a run by a comparison reviewer records, for the code that reads it back."""
+
+    label: str
+    raw_name: str
+    invocation: str
+    unparseable: str
+    # A comparison of settings needs both recorded, so neither may be left to a default.
+    needs_model_and_effort: bool = False
+
+
+ANCHORS = {
+    "naive": Anchor(
+        label="naive-anchor",
+        raw_name="raw-naive.json",
+        invocation=f"naive:single-pass max-turns={NAIVE_MAX_TURNS}",
+        unparseable="naive_output_unparseable",
+    ),
+    "code-review": Anchor(
+        label="claude-code-review",
+        raw_name="raw.json",
+        invocation="headless:/code-review",
+        unparseable="code_review_output_unparseable",
+        needs_model_and_effort=True,
+    ),
+}
+# The files that can hold a review's result envelope, the plugin's own first.
+RAW_NAMES = tuple(dict.fromkeys(["raw.json", *(a.raw_name for a in ANCHORS.values())]))
+
 
 @dataclass(frozen=True, slots=True)
 class ScoreRef:
@@ -143,6 +176,11 @@ def _repo(pr):
 
 def _slug(part):
     return re.sub(r"[^A-Za-z0-9._-]+", "-", str(part or "")).strip("-")
+
+
+def is_pinned(pr):
+    """Whether ``pr`` is reviewed at a commit its author has since pushed past."""
+    return pr.get("checkout") == "commit"
 
 
 def pr_dir_name(pr):

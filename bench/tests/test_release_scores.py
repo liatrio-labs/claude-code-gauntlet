@@ -13,28 +13,6 @@ EPOCH = load_epoch()
 CONTAMINATION = read_json(DEFAULT_ROOT / "contamination.json")
 
 
-@pytest.fixture
-def scored_run(score_case, tmp_path):
-    """Score a run whose every PR has three comments, the first matching bugs ``hits``."""
-
-    def build(run_id, urls, hits):
-        run = tmp_path / "runs" / run_id
-        (run / "state").mkdir(parents=True)
-        for index, url in enumerate(urls):
-            score._write_json(run / f"state/{index}.json", {"url": url, "status": "ok"})
-            pr = run / score.io.pr_dir_name({"url": url})
-            pr.mkdir()
-            for name in ("post-review-payload.json", "diff.patch"):
-                (pr / name).write_bytes((score_case.payload.parent / name).read_bytes())
-        score._write_json(run / "run.json", {"run_id": run_id, "urls": list(urls)})
-        for judge, matched in hits.items():
-            replace(
-                score_case, run=run, hits={"*": matched}, ledger=tmp_path / "ledger"
-            ).execute(judge=judge)
-
-    return build
-
-
 def _release(*lanes):
     return {"pooled": SimpleNamespace(lanes=lanes)}
 

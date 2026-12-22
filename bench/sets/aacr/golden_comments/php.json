@@ -1,0 +1,113 @@
+[
+ {
+  "pr_title": "Use _APP_CONSOLE_DOMAIN, if not found, then use _APP_DOMAIN",
+  "url": "https://github.com/appwrite/appwrite/pull/9999",
+  "comments": [
+   {
+    "comment": "With a distinct console domain, _APP_DOMAIN is no longer in the rule deny lists and now goes through the router, so a project can claim/hijack the platform's API hostname\n\nThe four proxy rule Create actions now deny only the console domain (e.g. Rules/API/Create.php:79-80, Function/Create.php:84-85, Redirect/Create.php:87-88, Site/Create.php:84-85), dropping _APP_DOMAIN when both env vars are set and differ. At the same time general.php:812-814 skips the router only for the console domain, so requests whose Host is _APP_DOMAIN enter router(), which looks up a rule purely by host (general.php:66-75). A project user can create an API/function/site/redirect rule for _APP_DOMAIN and have traffic to the platform's own API hostname served by their project. The e2e test was changed to the same fallback expression, so it no longer checks _APP_DOMAIN.\n\nMust say _APP_DOMAIN is no longer denied (or reserved) for project rules when a distinct console domain is configured, so the API host can be claimed. Suggesting to deny both domains counts. Reachable only when the two env vars differ. A pure 'add a test' request does not count.",
+    "severity": "Medium",
+    "category": "security"
+   },
+   {
+    "comment": "With router protection on and a distinct console domain, every request to the _APP_DOMAIN API hostname is now rejected with 'Router protection does not allow accessing Appwrite over this domain'\n\ngeneral.php:812-814 now bypasses router() only for the console domain, so requests addressed to _APP_DOMAIN (the regional API host that SDKs and functions still use) enter router(). With no project rule for that host, router() reaches the protection check at general.php:100-104, which allows only localhost, the internal hostname and _APP_CONSOLE_DOMAIN, and throws GENERAL_ACCESS_FORBIDDEN. Before the PR the _APP_DOMAIN host never entered router(), so in a split-domain deployment with _APP_OPTIONS_ROUTER_PROTECTION=enabled the whole API on _APP_DOMAIN becomes unreachable.\n\nMust connect the changed main-domain guard with router protection rejecting the _APP_DOMAIN host (API hostname becomes blocked/forbidden). Saying only that _APP_DOMAIN now goes through the router, without the protection/forbidden consequence, is the D1 symptom, not this.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Incomplete migration: Certificates worker, OPTIONS and robots/humans handlers still treat _APP_DOMAIN as the main domain, disagreeing with the changed init\n\ngeneral.php:861 now treats the console domain as the main domain when auto-issuing its TLS certificate, but the Certificates worker still identifies the main domain from _APP_DOMAIN only (src/Appwrite/Platform/Workers/Certificates.php:271-279); on an ordinary renewal the console hostname is then validated as a custom domain requiring the CNAME/A targets, so renewal can fail for a valid console DNS setup, and the _APP_DOMAIN host's certificate is no longer auto-issued from the init hook. Likewise the OPTIONS init (general.php:1093-1096) and the /robots.txt and /humans.txt handlers (general.php:1400-1402, 1432-1434) still use _APP_DOMAIN for the same router-bypass decision the PR changed at 812, so preflights and requests on the same host take different routing paths.\n\nCounts if a comment names a remaining _APP_DOMAIN main-domain use (Certificates worker main-domain identity, OPTIONS handler, robots/humans handlers) as inconsistent with the change. A bare 'rename everywhere' with no site is a near miss.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix: Add conditions to DISTINCT and modify reorder conditions in PostgreSQL",
+  "url": "https://github.com/filamentphp/filament/pull/15181",
+  "comments": [
+   {
+    "comment": "PostgreSQL exports sorted by a non-unique column lose the primary-key tie-breaker, so offset-chunked export can skip or repeat records\n\nPreviously the pgsql branch always ordered by the qualified key first, giving a total order. Now, with a user sort on column X (Filament's applySort adds only X), the query is reordered by X alone and any qualified-key order is rejected and never re-added (PrepareCsvExport.php:71-83). With one non-key order the export takes `$baseQuery->chunk()` (:161-175), which paginates by LIMIT/OFFSET; PostgreSQL gives no stable order among rows tied on X, so rows on either side of a chunk boundary can swap between page queries and be exported twice or not at all.\n\nMust say the new ordering has no unique/deterministic tie-breaker (primary key no longer part of the order), so chunked/offset export can duplicate or miss rows. Generic 'sort behaviour changed' remarks do not count.",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "DISTINCT on the key is skipped whenever the first order is not the key, so joined export queries dispatch duplicate records\n\nThe `$baseQuery->distinct($qualifiedKeyName)` call is now conditional on the first order being the primary key (PrepareCsvExport.php:153-155). For any export sorted by another column, key-level deduplication is gone; with a one-to-many join in the table query the chunk() path (:161-175) plucks the same key from several joined rows and dispatches it in (possibly different) ExportCsv jobs, so the CSV repeats records and total_rows can be reached before all unique records are exported. Before the PR DISTINCT ON the key was always applied.\n\nMust say dropping the DISTINCT (for non-key sorts) lets duplicate IDs/rows through, e.g. with joins. A comment only about the ordering tie-breaker is D1, not this.",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "`$originalOrders[0]` assumes key 0 with column/direction: export fails when the first order was the rejected qualified key or is a raw order\n\nCollection::reject() and unique() preserve keys, so when the query's first order is the qualified primary key (orders [table.id, X]) the remaining collection is {1: X}; `$originalOrders[0]` at PrepareCsvExport.php:79 hits an undefined key (ErrorException in Laravel) and the export job fails before dispatching anything (forget(0) at :80 also removes nothing). Likewise a raw first order (orderByRaw, e.g. a custom sortable column query) has `sql` instead of `column`/`direction`; the loop below guards those fields (:86-88) but the new first-order path reads them unguarded and fails, where the old code simply skipped raw orders.\n\nCounts if a comment says index 0 may not exist after reject/unique (keys preserved) and suggests first()/shift()/values(), or that the first order may be raw and lack column/direction. A pure style remark about [0] on a Collection counts only if it points at safety (R3 does).",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Added TimePicker and time method with generate argument",
+  "url": "https://github.com/filamentphp/filament/pull/15217",
+  "comments": []
+ },
+ {
+  "pr_title": "Fix forced lower case search for json field",
+  "url": "https://github.com/filamentphp/filament/pull/15267",
+  "comments": [
+   {
+    "comment": "The new branch uses bare json_extract without json_unquote, so the search matches the JSON-encoded value (quotes/escapes) rather than the field's text\n\nhelpers.php:187 builds `json_extract({$field}{$path})`, whereas Laravel's own MySQL JSON selector (used for data->field when search is not forced case-insensitive) is json_unquote(json_extract(...)). json_extract returns a JSON value, so a string field is compared in its serialized form with surrounding double quotes and backslash escapes. The forced case-insensitive search then compares `lower(\"...\")` LIKE '%term%': a term containing a double quote, backslash or other JSON-escaped character (e.g. value a\"b serialized as \"a\\\"b\") no longer matches, and a lone `\"` term matches every string value. Plain alphanumeric terms still work, so the impact is limited to terms with escaped characters.\n\nMust say json_extract returns the JSON-encoded/quoted value and json_unquote (or equivalent text extraction) is needed so the search compares the actual text. Comments about double-wrapping json_extract columns or SQL injection do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Update pt_BR auth translations",
+  "url": "https://github.com/filamentphp/filament/pull/15756",
+  "comments": []
+ },
+ {
+  "pr_title": "[11.x] Solidify `Rule::email()` tests",
+  "url": "https://github.com/laravel/framework/pull/54226",
+  "comments": [
+   {
+    "comment": "Escaped-quote fixtures do not contain an escaped quote (PHP single-quote escaping), and a valid IPv6 literal is commented as invalid\n\nIn PHP single-quoted strings `\\\\` becomes one backslash and `\\\"` stays as two characters, so '\"escaped\\\\\\\"quote\"@example.com' (ValidationEmailRuleTest.php:331, :543) and '\"test\\\\\\\"quote\"@example.com' (:703) evaluate to an address with TWO backslashes before the inner quote: an escaped backslash that closes the quoted local part early, followed by an unquoted `quote\"`. The comment 'Escaped quote inside quoted local part' therefore describes an address that is never tested, so the behaviour table this PR adds to document validator behaviour (and back a docs PR) records the wrong case. Likewise 'user@[IPv6:::]' (:337) is commented 'invalid shorthand IPv6' while it is asserted to PASS rfcCompliant(); `::` is the valid unspecified address. Consequence: misleading regression documentation; readers draw wrong conclusions about escaped-quote handling.\n\nA comment counts if it says the escaped-quote literal actually yields two backslashes / the quote is not escaped / the fixture does not test what its label says (at :331, :543 or :703), or that the [IPv6:::] comment contradicts the pass assertion. Comments that additionally predict the test will FAIL still count for identifying the mis-encoded fixture, though that prediction is unsupported (the PR's author derived the tables empirically and the PR merged). Generic 'use a data provider' / 'fixtures file' comments do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "[12.x] Normalize file path separators in `make:migration` command on Windows",
+  "url": "https://github.com/laravel/framework/pull/56591",
+  "comments": []
+ },
+ {
+  "pr_title": "refactor: cleanup public code and clean psalm baseline",
+  "url": "https://github.com/nextcloud/server/pull/52846",
+  "comments": [
+   {
+    "comment": "ICrypto usage docs now show `\\OCP\\Server::getCrypto()`, a method that does not exist\n\nlib/public/Security/ICrypto.php:16-17 replaced `\\OC::$server->getCrypto()` with `\\OCP\\Server::getCrypto()->encrypt(...)` in both usage examples. `OCP\\Server` (lib/public/Server.php) only exposes the static `get(string $serviceName)`; there is no getCrypto(). The public API documentation now tells app developers to call a method that fails with 'Call to undefined method OCP\\Server::getCrypto()'. The correct form is `\\OCP\\Server::get(ICrypto::class)`.\n\nMust say Server::getCrypto() does not exist / the example should use Server::get(ICrypto::class). The IEventDispatcher-import nit in AFilesDocument (R1, C3, C4, C6) does not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "[Notifier] document the array shape of the content option",
+  "url": "https://github.com/symfony/symfony/pull/60342",
+  "comments": [
+   {
+    "comment": "vibrate documented as int[] only; the Notification API VibratePattern also accepts a single integer\n\nThe new shape declares `vibrate?: int[]` in both the constructor @param and the getContent() @return. The Web Notification `vibrate` option is a VibratePattern (`unsigned long or sequence<unsigned long>`), so a valid value such as `['vibrate' => 200]` gets flagged by PHPStan/Psalm even though MercureTransport forwards it unchanged to the client and it works. The shape should be `int|list<int>` (or `int|int[]`). This shape is the only contract for the option, and it is the whole deliverable of this PR.\n\nTo count, a comment must say that `vibrate` is typed as an int array only, while the Notification/Vibration API (VibratePattern) also accepts a single integer, so the type should be `int|int[]` / `int|list<int>`. Flagging either line 39 or line 96 counts. Near-misses that do NOT count: saying `int[]` should be `list<int>` without mentioning the single-int form; general comments that the shape is too loose or too strict (e.g. `actions?: array` too broad, or the shape rejects custom keys); and remarks about the duplicated shape.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "[TypeInfo] Fix `Type::fromValue` incorrectly setting object type instead of enum",
+  "url": "https://github.com/symfony/symfony/pull/60956",
+  "comments": []
+ },
+ {
+  "pr_title": "[DependencyInjection] Add test case to ensure XML parse exception message includes filename and position",
+  "url": "https://github.com/symfony/symfony/pull/61601",
+  "comments": []
+ }
+]
