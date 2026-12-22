@@ -52,7 +52,7 @@ git clone https://github.com/liatrio-labs/claude-code-gauntlet.git
 cd claude-code-gauntlet
 cp bench/.env.example bench/.env
 # edit bench/.env and set ANTHROPIC_API_KEY=sk-ant-...
-# scoring also needs OPENAI_API_KEY=sk-...
+# scoring also needs AI_GATEWAY_API_KEY=..., or OPENAI_API_KEY=sk-... for the headline judge
 python3 bench/run.py --tier smoke
 ```
 
@@ -238,8 +238,11 @@ how the candidates were produced and how the row is labeled.
 - `bench/.env` needs `ANTHROPIC_API_KEY` at minimum — the runner refuses to
   start without it (unless `--child-auth subscription` is in play; see
   [Child auth modes](#child-auth-modes)).
-- Scoring needs the key of the judge it runs. `gpt-6.2-sol` uses `OPENAI_API_KEY`.
-  `claude-opus-5-5` uses `BENCH_JUDGE_API_KEY` if set, otherwise `ANTHROPIC_API_KEY`.
+- Scoring needs a key that reaches the judge. `AI_GATEWAY_API_KEY`, a Vercel AI Gateway
+  key, reaches both judges and is used first. Otherwise `gpt-6.2-sol` uses
+  `OPENAI_API_KEY`, and `claude-opus-5-5` uses `BENCH_JUDGE_API_KEY` or `ANTHROPIC_API_KEY`.
+- Through the gateway, only the model's own maker may answer, and each request names the
+  reasoning effort that the maker uses by default. The prices are the same.
 - `bench/golden/epoch.json` pins both judges. `judge_pin` is the headline judge,
   **`gpt-6.2-sol`**, whose scores are the published ones. `cross_check_pin` is
   **`claude-opus-5-5`**, which scores the same reviews when `--judge` names it.
@@ -249,7 +252,7 @@ how the candidates were produced and how the row is labeled.
   Scoring also refuses a `MARTIAN_MODEL` env var that disagrees with the selected judge.
 - Neither provider offers a dated id for its model, so a pin does not freeze the model.
   Each score's usage receipts record the model id the provider answered with.
-- `bench/runner/judges.py` holds each judge's endpoint, key names and prices. A pin
+- `bench/runner/judges.py` holds each judge's endpoints, key names and prices. A pin
   without an entry there is refused before anything is sent.
 - The vendored scorer talks to the judge's OpenAI-compatible endpoint and
   runs under `uv run` from `bench/vendor/code-review-benchmark/`; it is

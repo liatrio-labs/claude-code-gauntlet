@@ -13,7 +13,6 @@ from pathlib import Path
 
 from gauntlet.diff import RawHunk, raw_hunks
 
-from bench.runner.judges import judge_for
 from bench.runner.scoring_costs import total_cost, usage_record
 
 __all__ = ["FROZEN_PROMPT", "adjudicate", "file_context", "slice_hunk"]
@@ -199,7 +198,7 @@ def _parse_verdict(content):
     }
 
 
-def adjudicate(comment_text, diff_hunk, file_context, pin, api_key, transport=None):
+def adjudicate(comment_text, diff_hunk, file_context, pin, route, transport=None):
     """Classify one non-golden-matched comment as ``valid_extra`` or ``noise``.
 
     Sends a single request to the pinned model and parses the strict-JSON verdict. On a malformed reply the call is retried exactly once;
@@ -208,7 +207,7 @@ def adjudicate(comment_text, diff_hunk, file_context, pin, api_key, transport=No
     """
     post = transport or _transport
     headers = {
-        "Authorization": f"Bearer {api_key}",
+        "Authorization": f"Bearer {route.api_key}",
         "Content-Type": "application/json",
     }
     payload = {
@@ -220,9 +219,10 @@ def adjudicate(comment_text, diff_hunk, file_context, pin, api_key, transport=No
                 "content": _build_user_message(comment_text, diff_hunk, file_context),
             },
         ],
+        **route.overrides,
     }
 
-    url = judge_for(pin).base_url + "chat/completions"
+    url = route.base_url + "chat/completions"
     last_error = None
     usage = []
     for _attempt in range(2):

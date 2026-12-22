@@ -66,7 +66,7 @@ def total_cost(records):
 
 
 @contextmanager
-def recording_proxy(base_url, pin, receipt):
+def recording_proxy(route, pin, receipt):
     """Forward only chat completions; persist model and token counts, never prompts or keys."""
     records, lock = [], Lock()
 
@@ -79,6 +79,8 @@ def recording_proxy(base_url, pin, receipt):
                 self.send_error(404)
                 return
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            if route.overrides:
+                body = json.dumps({**json.loads(body), **route.overrides}).encode()
             headers = {
                 k: v
                 for k, v in self.headers.items()
@@ -87,7 +89,7 @@ def recording_proxy(base_url, pin, receipt):
                 not in ("host", "connection", "content-length", "accept-encoding")
             }
             request = urllib.request.Request(
-                base_url.rstrip("/") + self.path, data=body, headers=headers
+                route.base_url.rstrip("/") + self.path, data=body, headers=headers
             )
             try:
                 try:

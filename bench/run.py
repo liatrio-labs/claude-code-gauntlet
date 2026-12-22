@@ -29,7 +29,7 @@ if str(REPO_ROOT) not in sys.path:
 from bench.runner import checkpoint, invoke, ledger, mirrors, validity  # noqa: E402
 from bench.runner.costs import parse_costs  # noqa: E402
 from bench.runner.epochs import load_epoch  # noqa: E402
-from bench.runner.judges import judge_for  # noqa: E402
+from bench.runner.judges import key_names  # noqa: E402
 
 # Workspace layout (all under bench/workspace/, gitignored). Referenced as module
 # globals so tests can repoint them at a tempdir.
@@ -270,7 +270,7 @@ def check_prereqs(
     ``invoke.api_key_helper_files``). It deliberately imposes no judge-key requirement:
     scoring is a separate step that resolves its own key and fails loud on its own, and
     the mode's primary use is a ``--check`` functional smoke, which never runs the judge.
-    ``env`` defaults to ``os.environ`` (the same late binding ``score._judge_api_key``
+    ``env`` defaults to ``os.environ`` (the same late binding ``score._judge_route``
     uses, so a caller can supply a fixed mapping without a mutable default).
     """
     env_path = Path(env_path if env_path is not None else ENV_PATH)
@@ -366,11 +366,11 @@ def _judge_key_note(env_path, pin, env=None):
     saying nothing here lets an operator finish a long leg and only then discover it is
     unscoreable. A note rather than a failure: a run without the key is still useful.
 
-    Mirrors ``score._judge_api_key``'s resolution (ambient first, then ``bench/.env``) as
+    Mirrors ``score._judge_route``'s resolution (ambient first, then ``bench/.env``) as
     an existence question only -- no credential value is read into this process.
     """
     env = os.environ if env is None else env
-    names = judge_for(pin).key_names
+    names = key_names(pin)
     if any(env.get(name) or _read_env_key(env_path, name) for name in names):
         return None
     return (

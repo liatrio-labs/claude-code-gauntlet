@@ -1,4 +1,4 @@
-"""Each epoch judge is called the way its provider accepts, at its own price."""
+"""Each epoch judge is called the way its address accepts, at its own price."""
 
 import json
 import os
@@ -85,6 +85,7 @@ def provider(monkeypatch):
         "JUDGES",
         {pin: replace(j, base_url=url) for pin, j in judges.JUDGES.items()},
     )
+    monkeypatch.setattr(judges, "GATEWAY_URL", url)
     yield seen, replies
     server.shutdown()
     server.server_close()
@@ -109,26 +110,44 @@ def run_vendored(tmp_path):
             encoding="utf-8",
         )
 
-    def score(pin):
+    def score(pin, key_name):
         epoch = load_epoch()
         url = epoch.bugs[0].pr_url
         candidates = {url: {"deep-review": [{"text": "one"}, {"text": "two"}]}}
         model = scorer.stage_inputs(epoch, candidates, pin, tmp_path / "work")
-        scorer.execute(epoch, pin, "synthetic", model, executor=execute)
-        return model, url
+        route = judges.route_for(pin, {key_name: "synthetic"}.get)
+        scorer.execute(epoch, pin, route, model, executor=execute)
+        return model, url, route
 
     return score
 
 
+def _direct_key(pin):
+    return judges.JUDGES[pin].key_names[0]
+
+
+@pytest.mark.parametrize("gateway", [False, True])
 @pytest.mark.parametrize("pin", load_epoch().evaluator_pins)
-def test_no_scoring_request_sends_temperature(provider, run_vendored, pin):
+def test_every_scoring_request_is_one_its_judge_accepts(
+    provider, run_vendored, pin, gateway
+):
     seen, _ = provider
-    model, url = run_vendored(pin)
-    verdict = adjudicate("comment", "hunk", "context", pin, "synthetic")
+    model, url, route = run_vendored(
+        pin, judges.GATEWAY_KEY if gateway else _direct_key(pin)
+    )
+    verdict = adjudicate("comment", "hunk", "context", pin, route)
     assert verdict["bucket"] == "noise"
     claims = sum(b.pr_url == url for b in load_epoch().bugs)
     assert len(seen) == 1 + 2 * claims + 1
-    assert all("temperature" not in body and body["model"] == pin for body in seen)
+    sent = {json.dumps({k: v for k, v in b.items() if k != "messages"}) for b in seen}
+    name = judges.JUDGES[pin].gateway_model
+    maker = name.split("/")[0]
+    expected = {
+        "model": name,
+        "reasoning_effort": "medium",
+        "providerOptions": {"gateway": {"only": [maker]}},
+    }
+    assert sent == {json.dumps(expected if gateway else {"model": pin})}
     result = read_json(model / "evaluations.json")[url]["deep-review"]
     assert (result["tp"], result["fp"], result["errors"]) == (claims, 0, [])
     price = judges.JUDGES[pin].prices
@@ -141,15 +160,21 @@ def test_a_review_the_dedup_step_gave_up_on_fails_the_score(provider, run_vendor
     seen, replies = provider
     replies["groups"] = "not groups"
     with pytest.raises(RuntimeError, match=r"dedup gave up on 1 review"):
-        run_vendored(load_epoch().judge_pin)
+        pin = load_epoch().judge_pin
+        run_vendored(pin, _direct_key(pin))
     assert all("group duplicate" in b["messages"][0]["content"] for b in seen)
 
 
-def test_an_unlisted_model_is_refused_before_any_request(provider):
-    seen, _ = provider
+def test_an_unlisted_model_has_no_route():
     with pytest.raises(ValueError, match="no judge entry"):
-        adjudicate("comment", "hunk", "context", "unlisted", "synthetic")
-    assert not seen
+        judges.route_for("unlisted", {judges.GATEWAY_KEY: "synthetic"}.get)
+
+
+def test_the_gateway_key_is_used_even_beside_the_judges_own():
+    pin = load_epoch().judge_pin
+    keys = {_direct_key(pin): "own", judges.GATEWAY_KEY: "gateway"}
+    assert judges.route_for(pin, keys.get).api_key == "gateway"
+    assert judges.route_for(pin, {}.get) is None
 
 
 @pytest.mark.parametrize(
@@ -158,6 +183,8 @@ def test_an_unlisted_model_is_refused_before_any_request(provider):
         ("gpt-6.2-sol", True),
         ("gpt-6.2-sol-2026-09-01", True),
         ("claude-opus-5-5-20260901", True),
+        ("openai/gpt-6.2-sol", True),
+        ("anthropic/claude-opus-5.5", True),
         ("gpt-6.2-sol-mini", False),
         (None, False),
     ],

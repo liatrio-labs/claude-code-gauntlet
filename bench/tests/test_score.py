@@ -399,7 +399,7 @@ def test_a_cross_check_score_names_its_judge_and_never_becomes_the_latest(
         type(score_case),
         "scorer",
         lambda self, pin, key, model: (
-            keys.append((pin, key)),
+            keys.append((pin, key.base_url, key.api_key)),
             original(self, pin, key, model),
         ),
     )
@@ -407,8 +407,8 @@ def test_a_cross_check_score_names_its_judge_and_never_becomes_the_latest(
     headline = score_case.execute(env=env)
     check = score_case.execute(env=env, judge=epoch.cross_check_pin)
     assert keys == [
-        (epoch.judge_pin, "openai"),
-        (epoch.cross_check_pin, "anthropic"),
+        (epoch.judge_pin, "https://api.openai.com/v1/", "openai"),
+        (epoch.cross_check_pin, "https://api.anthropic.com/v1/", "anthropic"),
     ]
     packets = [
         observations.load_packet(Path(r["ledger_row"]["packet_path"]))
