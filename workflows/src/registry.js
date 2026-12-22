@@ -337,7 +337,7 @@ const ASSESSMENT = { type: 'object', properties: {
 // Only code-checked counter-evidence refutes.
 export const VERDICT_ROUTES = deepFreeze({
   confirmed: {
-    present_failure: { route: 'posted', status: 'admitted', tier: 'main' },
+    present_failure: { route: 'posted', status: 'admitted', tier: 'main', severityFloor: 'medium' },
     latent: { route: 'posted-latent', status: 'admitted', tier: 'suggestion', severity: 'low' },
     artifact_defect: { route: 'posted-artifact', status: 'admitted', tier: 'suggestion', severity: 'low' },
     comment_defect: { route: 'report-only', status: 'report_only', tier: 'suggestion', severity: 'low', challenge: true },
@@ -534,7 +534,7 @@ export const PIPELINE_FINDING_FIELDS = deepFreeze([
   'severity_downgraded', 'original_severity',
   'report_destination', 'report_tag', 'eliminated_by', 'replay_belt',
   'demoted_by', 'demotion_reason',
-  'consensus_count', 'consensus_boost', 'corroborated_by', 'corroborations',
+  'agent_count', 'severity_raised', 'consensus_count', 'consensus_boost', 'corroborated_by', 'corroborations',
   'singleton_penalty', 'contradiction', 'security_escalation', 'escalation_note',
   'consolidation_key', 'consolidation_primary', 'routed_by', 'promoted_from', 'promotion_reason',
   ...['suggestion', 'claude_md_rule', 'spec_text', 'suggested_fix_code'].flatMap((field) =>

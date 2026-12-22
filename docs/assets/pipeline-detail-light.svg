@@ -167,7 +167,7 @@
   <line class="divider" x1="640" y1="1838" x2="640" y2="1998"/>
   <text class="agent-kind" x="662" y="1854">FINAL VERDICT ROUTES</text>
   <text class="detail" x="662" y="1886">Confirmed failure</text>
-  <text class="effect" x="900" y="1886">Posts at its severity</text>
+  <text class="effect" x="900" y="1886">Posts at medium or higher</text>
   <text class="detail" x="662" y="1912">Latent, test or doc defect</text>
   <text class="effect" x="900" y="1912">Posts at low severity</text>
   <text class="detail" x="662" y="1938">Wording or no real effect</text>

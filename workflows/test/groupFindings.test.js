@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyChallenges } from '../src/applyChallenges.js';
 import { disposeFindings, acceptGroupingReply } from '../src/dispose.js';
 import { selectDelivery } from '../src/reviewStages.js';
-import { chooseGroupLead, groupDelivery } from '../src/groupRanking.js';
+import { chooseGroupLead, groupDelivery, rankFindings } from '../src/groupRanking.js';
 import { groupFindings, groupingPrompt, groupingSchema } from '../src/groupFindings.js';
 import { makeFinding, makeCtx, assertValidSchema } from './helpers/pipelineMock.js';
 import { validArgs } from './helpers/argsFixtures.js';
@@ -150,6 +150,10 @@ test('prompt bounds folded text and a singleton skips dispatch', async () => {
   assert.equal(fields[4].length, 600);
   assert.equal(fields[5].length, 205);
   assert.match(groupingPrompt([{ id: 'x', file: 'a', line_start: 1, line_end: 2 }]), /a:1-2/);
+  // A raised label must not change what the grouper reads.
+  for (const [severity, original_severity] of [['medium', 'low'], ['low', 'high']]) {
+    assert.match(groupingPrompt([{ id: 'x', file: 'a', line_start: 1, severity, original_severity }]), / \| low \| /);
+  }
   assert.deepEqual(await groupFindings({}, findings), { grouping_ids: ['one'] });
   assert.deepEqual((await groupFindings({ agent: async () => null }, members())).grouping_reply, null);
   const schema = groupingSchema(['x', 'y']);
@@ -206,7 +210,7 @@ for (const grouping of ['model', 'positional']) for (const [name, overrides] of 
   assert.equal(out.groups[0].tier, 'main');
   assert.equal(out.stats.grouping_placement_tradeoffs, 1);
   const summary = renderPublicSummary(out).body;
-  assert.equal(summary, name === 'severity' ? 'Found 1 issue in this change: 1 critical.' : 'Found 1 issue in this change: 1 low.');
+  assert.equal(summary, `Found 1 issue in this change: 1 ${name === 'severity' ? 'critical' : 'medium'}.`);
   const local = renderReport(out);
   assert.match(local, name === 'severity' ? /### 🔴 Critical[\s\S]*#### finding STRONG/ : /#### finding STRONG/);
   assert.doesNotMatch(local, /#### finding INLINE/);
@@ -289,4 +293,29 @@ for (const count of [0, 1]) test(`grouping is not needed for ${count} candidates
   assert.equal(out.findings.length, count);
   assert.equal(Object.hasOwn(out, 'grouping_reply'), false);
   assert.deepEqual(disposeFindings(out), out);
+});
+
+test('a group is not raised when any member was reported at its severity', () => {
+  const at = (id, severity, original_severity) => makeFinding(id, { severity, original_severity, agent: 'bug-detector' });
+  const raised = () => at('A-RAISED', 'medium', 'low');
+  const order = (corroborator) => rankFindings([
+    at('C-REPORTED', 'medium'), groupDelivery({ ...raised(), id: 'B-GROUP' }, [corroborator]),
+  ]).map((f) => f.id);
+  assert.deepEqual(order(at('D', 'medium')), ['B-GROUP', 'C-REPORTED']);
+  assert.deepEqual(order({ ...raised(), id: 'D' }), ['C-REPORTED', 'B-GROUP']);
+});
+
+test('groups several agents reported lead equal severity in delivery and both reports', () => {
+  const at = (id, agent, fields = {}) => makeFinding(id, { file: `${id}.js`, agent, severity: 'medium', ...fields });
+  const out = disposeFindings({ findings: [
+    at('A-RAISED', 'bug-detector', { original_severity: 'low' }), at('B-ONE', 'bug-detector'),
+    at('C-REPEAT', 'bug-detector'), at('C-REPEAT2', 'bug-detector'),
+    at('D-PAIR', 'bug-detector'), at('D-PAIR2', 'security-reviewer'), at('E-HIGH', 'bug-detector', { severity: 'high' }),
+  ], grouping_reply: { groups: [{ finding_ids: ['C-REPEAT', 'C-REPEAT2'] }, { finding_ids: ['D-PAIR', 'D-PAIR2'] }] } });
+  const expected = ['E-HIGH', 'D-PAIR', 'B-ONE', 'C-REPEAT', 'A-RAISED'];
+  const leads = new Set(expected);
+  assert.deepEqual(selectDelivery(out.findings).map((f) => f.id).filter((id) => leads.has(id)), expected);
+  const order = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+  assert.deepEqual(order(renderReport(out), /#### finding (\S+)/g), expected);
+  assert.deepEqual(order(renderPublicSummary(out).body, /`([A-E]-\w+)\.js/g), expected);
 });

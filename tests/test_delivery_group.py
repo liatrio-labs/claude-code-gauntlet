@@ -187,7 +187,7 @@ CRITICAL_SUGGESTION_COMMENT = (
             "SEC",
             CRITICAL_SUGGESTION_COMMENT,
             ["- **Routing:** improvement suggestion"],
-            "- **Corroborated by** `bug-detector` (`bug`, severity low, tier main): finding BUG",
+            "- **Corroborated by** `bug-detector` (`bug`, severity medium, tier main): finding BUG",
             id="suggestion-lead-main-group",
         ),
         pytest.param(
