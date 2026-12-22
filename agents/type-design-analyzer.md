@@ -2,7 +2,7 @@
 name: type-design-analyzer
 description: Reviews invariants, invalid states, and type design quality
 tools: Read, Grep, Glob, LSP
-effort: high
+effort: medium
 model: sonnet
 color: magenta
 ---

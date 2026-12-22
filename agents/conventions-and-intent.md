@@ -2,7 +2,7 @@
 name: conventions-and-intent
 description: Reviews project conventions, documented intent, and comment accuracy
 tools: Read, Grep, Glob, LSP
-effort: high
+effort: medium
 model: sonnet
 color: blue
 ---

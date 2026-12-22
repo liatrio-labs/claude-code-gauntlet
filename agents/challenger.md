@@ -2,7 +2,7 @@
 name: challenger
 description: Tests one finding from its title, description and location by independently reading code
 tools: Read, Grep, Glob, LSP
-effort: high
+effort: medium
 model: sonnet
 color: orange
 ---

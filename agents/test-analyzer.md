@@ -2,7 +2,7 @@
 name: test-analyzer
 description: Reviews test behavior, coverage gaps, and exposed production defects
 tools: Read, Grep, Glob, LSP
-effort: high
+effort: medium
 model: sonnet
 color: cyan
 ---

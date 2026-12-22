@@ -2,7 +2,7 @@
 name: code-simplifier
 description: Reviews behavior-preserving simplifications and present correctness defects
 tools: Read, Grep, Glob, LSP
-effort: high
+effort: medium
 model: sonnet
 color: blue
 ---

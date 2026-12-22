@@ -281,7 +281,7 @@ export function discoveryReviewer(row) {
 export const DISCOVERY_REVIEWERS = deepFreeze([
   { agentType: 'code-gauntlet:gap-hunter', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: DEEP, label: 'Gap Hunter',
     objective: 'Focus on the supplied uncovered regions and fact cards; report any defect you find, including findings anchored outside the assignment.',
-    tools: ['Read'], effort: 'high', color: 'cyan', modelOverride: 'sonnet' },
+    tools: ['Read'], effort: 'medium', color: 'cyan', modelOverride: 'sonnet' },
 ].map(discoveryReviewer));
 export const DISCOVERY_AGENT_TYPES = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map(row => row.agentType))]);
 

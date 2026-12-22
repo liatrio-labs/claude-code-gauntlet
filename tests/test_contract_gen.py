@@ -1299,11 +1299,12 @@ def test_supplemental_role_frontmatter_and_read_contract_have_single_owners(
         flags=re.S,
     )
     assert replacements == 1
-    changed = changed.replace(
-        "tools: ['Read'], effort: 'high', color: 'cyan', modelOverride: 'sonnet'",
-        "tools: ['Read', 'Grep'], effort: 'medium', color: 'purple', modelOverride: 'haiku'",
+    changed, replacements = re.subn(
+        r"tools: \['Read'\], effort: '\w+', color: 'cyan', modelOverride: 'sonnet'",
+        "tools: ['Read', 'Grep'], effort: 'low', color: 'purple', modelOverride: 'haiku'",
+        changed,
     )
-    assert changed != original
+    assert replacements == 1
     source.write_text(changed, encoding="utf-8", newline="")
     canonical = (
         registry_tree / "skills/code-gauntlet/references/complete-read-contract.md"
@@ -1326,7 +1327,7 @@ def test_supplemental_role_frontmatter_and_read_contract_have_single_owners(
         for key, value in (line.split(": ", 1) for line in header.split("\n") if line)
     }
     assert fields["description"] == objective
-    assert fields["effort"] == "medium" and fields["color"] == "purple"
+    assert fields["effort"] == "low" and fields["color"] == "purple"
     assert fields["model"] == "haiku" and fields["tools"] == "Read, Grep"
     assert fields["name"] == "gap-hunter"
     assert "CANONICAL_READ_SENTINEL" in generated

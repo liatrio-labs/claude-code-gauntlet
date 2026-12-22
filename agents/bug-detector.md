@@ -2,7 +2,7 @@
 name: bug-detector
 description: Reviews correctness, error handling, and defects in changed tests
 tools: Read, Grep, Glob, LSP
-effort: high
+effort: medium
 model: sonnet
 color: red
 ---

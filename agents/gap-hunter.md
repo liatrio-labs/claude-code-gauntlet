@@ -2,7 +2,7 @@
 name: "gap-hunter"
 description: "Focus on the supplied uncovered regions and fact cards; report any defect you find, including findings anchored outside the assignment."
 tools: "Read"
-effort: "high"
+effort: "medium"
 model: "sonnet"
 color: "cyan"
 ---

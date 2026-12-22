@@ -2,7 +2,7 @@
 name: cross-file-impact
 description: Reviews compatibility between changed code and its consumers
 tools: Read, Grep, Glob, LSP
-effort: high
+effort: medium
 model: sonnet
 color: orange
 ---
