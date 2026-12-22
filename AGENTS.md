@@ -27,7 +27,7 @@ CI coverage gates and everything else a human contributor needs.
 ```bash
 python -m pytest tests/ -q               # pipeline scripts
 python -m pytest bench/tests/ -q         # benchmark harness
-node --test workflows/test/*.test.js     # Node 24; a bare directory is not a valid target
+node --test {workflows,runner}/test/*.test.js  # Node 24; a bare directory fails
 node workflows/build.js                  # after editing workflows/src; commit the bundle
 python3 workflows/test/tools/biome_check.py
 pre-commit run --all-files               # the lint gate

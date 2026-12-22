@@ -162,10 +162,8 @@ def test_cache_state(
     assert stat.S_IMODE(final.stat().st_mode) == 0o755
     assert not final.with_name("biome-test.part").exists()
     assert calls == [
-        (
-            [str(final), "check", "--error-on-warnings", ".", *extra],
-            biome_check.WORKFLOWS_DIR,
-        )
+        ([str(final), "check", "--error-on-warnings", ".", *extra], folder)
+        for folder in biome_check.LINTED_DIRS
     ]
 
 
@@ -232,7 +230,9 @@ def test_main_wires_the_default_process_adapter(pin_file: Path, tmp_path: Path) 
         raise AssertionError("pre-verified cache downloaded")
 
     with patch.object(
-        biome_check.subprocess, "run", return_value=SimpleNamespace(returncode=17)
+        biome_check.subprocess,
+        "run",
+        side_effect=[SimpleNamespace(returncode=17), SimpleNamespace(returncode=0)],
     ) as subprocess_run:
         code = main(
             ["--asset", ASSET, "--cache-dir", str(tmp_path)],
@@ -240,8 +240,8 @@ def test_main_wires_the_default_process_adapter(pin_file: Path, tmp_path: Path) 
             fetch=no_fetch,
         )
     assert code == 17
-    subprocess_run.assert_called_once_with(
-        [str(final), "check", "--error-on-warnings", "."], cwd=biome_check.WORKFLOWS_DIR
+    assert [call.kwargs["cwd"] for call in subprocess_run.call_args_list] == list(
+        biome_check.LINTED_DIRS
     )
 
 

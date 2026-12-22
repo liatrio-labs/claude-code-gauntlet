@@ -66,8 +66,9 @@ python -m pytest tests/ -q
 # Bench harness unit tests (stdlib; no API spend)
 python -m pytest bench/tests/ -q
 
-# JS workflow tests (Node 24)
+# JS workflow and runner tests (Node 24)
 node --test workflows/test/*.test.js
+node --test runner/test/*.test.js
 
 # Run the Biome JS lint gate locally (downloads the pinned binary once, verifies its checksum)
 python3 workflows/test/tools/biome_check.py
@@ -135,6 +136,7 @@ claude-code-gauntlet/
 |-- .claude-plugin/           # Plugin and marketplace manifests
 |-- agents/                  # Discovery and support agent contracts
 |-- workflows/               # JS sources, bundler, generated pipeline, Node tests
+|-- runner/                  # Runs the pipeline from a terminal, outside Claude Code
 |-- scripts/                 # Shipped standard-library Python scripts
 |-- tests/                   # Python tests and cross-runtime fixtures
 |-- bench/                   # Golden PRs, judge, ledger, reports
@@ -171,6 +173,21 @@ node workflows/build.js
 git diff --exit-code workflows/pipeline.js
 ```
 
+### The runner
+
+`runner/` runs the same `workflows/pipeline.js` from a terminal, for tools that have no workflow engine.
+Claude Code does not use it. It is plain Node with no dependencies, it needs macOS or Linux, and it imports
+the pipeline only through `workflows/host/`; the lint gate enforces that.
+
+`stored_review.mjs` turns a review Claude Code already ran into a record, and the runner replays the record
+without calling a model. It fails on any changed request, unused answer or different result. Pass `--pipeline`
+to replay through another build. A record holds reviewed code and local paths, so keep it out of the repository:
+
+```bash
+node workflows/test/tools/stored_review.mjs <session>/workflows/wf_<id>.json --out /tmp/record.json
+node runner/cli.js replay /tmp/record.json
+```
+
 ### JS lint
 
 CI and contributors run the same `python3 workflows/test/tools/biome_check.py`; the operational
@@ -180,6 +197,7 @@ To bump, list the new digests with
 and update every entry in `biome-pin.json` together. Never add a package manifest for auto-bumps.
 Formatter is **off**: default `lineWidth: 80` would wrap long `import … from` lines and break
 `build.js`'s single-line import `strip()` regex, failing `tests/test_bundle_fresh.py`.
+The gate lints `workflows/` and `runner/`, each with its own `biome.json`.
 `noRestrictedGlobals` applies to `src/` only; `test/**` and `build.js` override it (they
 legitimately use `process` / `console`).
 
@@ -330,6 +348,7 @@ Before submitting a PR, run:
 python -m pytest tests/ -q
 python -m pytest bench/tests/ -q
 node --test workflows/test/*.test.js
+node --test runner/test/*.test.js
 python3 workflows/test/tools/biome_check.py
 node workflows/build.js && git diff --exit-code workflows/pipeline.js
 claude plugin validate .

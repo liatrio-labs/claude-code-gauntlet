@@ -1,0 +1,56 @@
+// Runs one review from a finished pipeline input, with agents supplied by a host adapter.
+import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import { loadPipeline, parallel } from '../workflows/host/pipelineHost.js';
+import { createDispatcher, DEFAULT_LIMITS } from './dispatch.js';
+import { saveArtifacts } from './save.js';
+
+export const MANIFEST = 'runner-manifest.json';
+export const ENVELOPE = 'runner-envelope.json';
+
+// Artifact names carry only the commit, so a folder can hold one review. An exclusive create
+// is what keeps a second review of the same commit out of it.
+async function claimOutputDir(outputDir, manifest) {
+  await mkdir(outputDir, { recursive: true });
+  try {
+    await writeFile(join(outputDir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    throw new Error(`${outputDir} already holds a review; prepare each review in its own folder`);
+  }
+}
+
+export async function runReview({ args, adapter, limits = {}, signal }) {
+  if (typeof args?.outputDir !== 'string' || !isAbsolute(args.outputDir)) {
+    throw new Error('the pipeline input needs an absolute outputDir');
+  }
+  const bounds = { ...DEFAULT_LIMITS, ...limits };
+  const pipeline = loadPipeline();
+  const input = { ...args, persist: { ...args.persist, returnPrimaries: true } };
+  await claimOutputDir(args.outputDir, {
+    host: adapter.name,
+    pipelineVersion: pipeline.version,
+    headShaShort: args.headShaShort,
+    inputSha256: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+    startedAt: new Date().toISOString(),
+  });
+
+  const stopper = new AbortController();
+  const timer = setTimeout(() => stopper.abort(new Error(`the review took longer than ${bounds.reviewTimeoutMs} ms`)),
+    bounds.reviewTimeoutMs);
+  const running = signal ? AbortSignal.any([signal, stopper.signal]) : stopper.signal;
+  const { agent, calls } = createDispatcher({ adapter, limits: bounds, signal: running, stop: (reason) => stopper.abort(reason) });
+  try {
+    const envelope = await pipeline.run(input, { agent, parallel });
+    const envelopePath = join(args.outputDir, ENVELOPE);
+    await writeFile(envelopePath, JSON.stringify(envelope));
+    // The pipeline tolerates failed agents, so a stopped review can still return ok.
+    if (running.aborted) return { ok: false, error: String(running.reason?.message ?? running.reason), envelope, calls };
+    if (!envelope.ok) return { ok: false, error: envelope.error, envelope, calls };
+    const receipt = await saveArtifacts({ envelopePath, outputDir: args.outputDir, python: args.python, signal: running });
+    return { ok: receipt.ok, error: receipt.ok ? null : [...receipt.errors, ...receipt.gaps].join('; '), envelope, receipt, calls };
+  } finally {
+    clearTimeout(timer);
+  }
+}
