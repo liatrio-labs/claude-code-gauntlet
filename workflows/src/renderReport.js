@@ -2,7 +2,7 @@ import { confirmedComment } from './verdict.js';
 // Owns local report rendering: multiline prose keeps Markdown, while evidence and receipts keep their fence grammars.
 // Line fields use the outbound line contract, and repository spans preserve copyable normalized text in dynamic delimiters.
 import { canonicalRange, locationAllows, deliveryAllows } from './location.js';
-import { incompleteVetting, UNVERIFIED_REASONS } from './vetting.js';
+import { incompleteVetting, unverifiedReasonFor, UNVERIFIED_REASONS } from './vetting.js';
 import { PERMALINK_TEMPLATES, identityCheck, CODE_OWNED_HEADINGS, FINDING_PROP_TYPES } from './registry.js';
 import { groupDelivery, groupEvidence, rankFindings } from './groupRanking.js';
 import { deliveryGroups } from './dispose.js';
@@ -67,7 +67,8 @@ export function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
   const dispatchedSet = new Set((Array.isArray(inp.dispatched) ? inp.dispatched : []).map(reportAsText));
   const degradedSet = new Set((Array.isArray(inp.degraded) ? inp.degraded : []).map(reportAsText));
   const owner = dimensionOwnerMap(dimensions);
-  const agents = [...new Set(dimensions.map((dimension) => dimension.agentType))];
+  const profileSkipped = new Set((Array.isArray(inp.profileSkipped) ? inp.profileSkipped : []).filter((agentType) => AGENTS.includes(agentType)));
+  const agents = [...new Set([...dimensions.map((dimension) => dimension.agentType), ...profileSkipped])];
 
   const byAgent = new Map(agents.map((agent) => [agent, []]));
   const unverifiedByAgent = new Map(agents.map((agent) => [agent, []]));
@@ -93,7 +94,10 @@ export function dimensionsSummaryTable(input, dimensions = DIMENSIONS) {
 
     let findingsCell;
     let notes;
-    if (audit && audit.status !== 'ran-clean') {
+    if (profileSkipped.has(agentType)) {
+      findingsCell = '—';
+      notes = 'Skipped — not dispatched in this run';
+    } else if (audit && audit.status !== 'ran-clean') {
       findingsCell = `${n}${m ? ` (+${m} unverified)` : ''}`;
       notes = `Degraded - removed-test audit: ${inline(audit.status)}${audit.reason ? ` (${inline(audit.reason)})` : ''}${audit.omitted ? ` (${audit.omitted} omitted)` : ''}`;
     } else if (!isDispatched) {
@@ -427,7 +431,7 @@ function locationUrl(finding, permalinks, displayedLocation) {
 }
 
 function admissionHoldback(finding) {
-  return finding.challenge === 'admission_terminal' && incompleteVetting(finding).length === 0
+  return ['admission_terminal', 'off'].includes(finding.challenge) && incompleteVetting(finding).length === 0
     && finding.validation === 'validated' && finding.admission?.status === 'held_back'
     && Array.isArray(finding.admission.reasons);
 }
@@ -435,7 +439,7 @@ function admissionHoldback(finding) {
 function unverifiedReason(finding) {
   if (admissionHoldback(finding)) return `admission predicates not established: ${finding.admission.reasons
     .filter((reason) => reason.status === 'held_back').map((reason) => inline(reason.predicate)).join(', ')}`;
-  const reasons = incompleteVetting(finding).map((check) => UNVERIFIED_REASONS[check]);
+  const reasons = incompleteVetting(finding).map((check) => unverifiedReasonFor(finding, check));
   if (Object.hasOwn(UNVERIFIED_REASONS.challenge, finding.challenge)) {
     reasons.push(UNVERIFIED_REASONS.challenge[finding.challenge]);
   }

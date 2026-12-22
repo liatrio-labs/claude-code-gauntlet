@@ -18,3 +18,10 @@ export function incompleteVetting(finding) {
   if (finding.origin === 'unknown') missing.push('verify');
   return missing;
 }
+
+export function unverifiedReasonFor(finding, check) {
+  if (finding.challenge === 'off' && check === 'validation') {
+    return 'the validator returned no verdict on this finding and challenge was disabled';
+  }
+  return UNVERIFIED_REASONS[check];
+}

@@ -14,4 +14,4 @@ rules:
       # The validation job installs the exactly pinned Claude Code CLI.
       - validate.yml:21
       # The environment-gated runtime probe installs the exactly pinned CLI.
-      - ci.yml:262
+      - ci.yml:263

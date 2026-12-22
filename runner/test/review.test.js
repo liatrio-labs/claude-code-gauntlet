@@ -6,22 +6,12 @@ import { join } from 'node:path';
 import { runReview } from '../review.js';
 import { AgentFailure } from '../dispatch.js';
 import { validArgs } from '../../workflows/test/helpers/argsFixtures.js';
-import { makeCtx, makeFinding } from '../../workflows/test/helpers/pipelineMock.js';
+import { asDispatched, makeCtx, makeFinding } from '../../workflows/test/helpers/pipelineMock.js';
 
 function setup() {
   const args = validArgs({ outputDir: join(mkdtempSync(join(tmpdir(), 'runner-')), 'review'), persist: {} });
   const mock = makeCtx(args, { findings: [makeFinding('F1', { evidence: 'a.js line 1' })] });
-  // The shared stand-in answers with stored shapes: findings with fields a reviewer may not send,
-  // and verdicts without the comment a reader must write.
-  const asReader = (answer, schema) => {
-    const allowed = schema.properties.findings?.items.properties;
-    if (allowed) answer.findings = answer.findings.map((finding) => Object.fromEntries(Object.entries(finding).filter(([key]) => key in allowed)));
-    for (const verdict of [...(answer.validations ?? []), ...(answer.verdict ? [answer.verdict] : [])]) {
-      verdict.comment = { title: 'Broken', body: 'It breaks.', fix: '' };
-    }
-    return answer;
-  };
-  const adapter = { name: 'stand-in', run: async ({ prompt, signal: _, ...call }) => ({ value: asReader(await mock.agent(prompt, call), call.schema) }) };
+  const adapter = { name: 'stand-in', run: async ({ prompt, signal: _, ...call }) => ({ value: asDispatched(await mock.agent(prompt, call), call.schema) }) };
   return { args, mock, adapter };
 }
 

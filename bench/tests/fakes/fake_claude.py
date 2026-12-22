@@ -95,12 +95,17 @@ def _pipeline_script(plugin_dir):
         return None
 
 
+def _project_slug():
+    """Claude Code files a session under its working directory's path."""
+    return re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(os.getcwd()))
+
+
 def _session_workflow_script_path(config_dir):
     claude_home = os.path.dirname(config_dir)
     return os.path.join(
         claude_home,
         "projects",
-        "fake",
+        _project_slug(),
         "sess",
         "workflows",
         "scripts",
@@ -255,7 +260,7 @@ def _plant_stale_workflow_record():
         if not home:
             return
         base = os.path.join(home, "config")
-    wf_dir = os.path.join(base, "projects", "fake", "sess", "workflows")
+    wf_dir = os.path.join(base, "projects", _project_slug(), "sess", "workflows")
     os.makedirs(wf_dir, exist_ok=True)
     path = os.path.join(wf_dir, "wf_stale.json")
     stale = "/home/ubuntu/.claude/plugins/cache/stale/workflows/pipeline.js"
@@ -281,7 +286,7 @@ def _write_workflow_record(
     config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
     if not config_dir:
         return
-    wf_dir = os.path.join(config_dir, "projects", "fake", "sess", "workflows")
+    wf_dir = os.path.join(config_dir, "projects", _project_slug(), "sess", "workflows")
     os.makedirs(wf_dir, exist_ok=True)
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     plugin_dir = _plugin_dir_from_argv()

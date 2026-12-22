@@ -4,6 +4,7 @@ from collections import Counter
 
 import pytest
 
+from bench import run
 from bench.runner.epochs import (
     SETS_ROOT,
     epoch_roots,
@@ -81,3 +82,15 @@ def test_the_readme_states_the_detectable_difference_and_the_known_bugs():
     assert sum(row["bugs"] for row in spread.values()) == len(bugs)
     readme = (SETS_ROOT / "aacr/README.md").read_text(encoding="utf-8")
     assert "\n".join(detectable.table(SETS_ROOT / "aacr")) in readme
+
+
+def test_shards_split_the_limited_tier_once_each():
+    epoch = load_epoch(epoch_id="aacr-v1")
+    first = run._target_urls("held-out", epoch=epoch, limit=40)
+    shards = [
+        run._target_urls("held-out", epoch=epoch, limit=40, shard=(i, 6))
+        for i in range(1, 7)
+    ]
+    assert sorted(url for shard in shards for url in shard) == sorted(first)
+    with pytest.raises(SystemExit):
+        run.main(["--tier", "held-out", "--shard", "7/6"])

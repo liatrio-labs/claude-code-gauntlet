@@ -1,6 +1,6 @@
 // Bounds every agent call: how many at once, how many in all, how long, and how often retried.
 import { setTimeout as delay } from 'node:timers/promises';
-import { schemaErrors } from '../workflows/host/pipelineHost.js';
+import { plainCopy, schemaErrors } from '../workflows/host/pipelineHost.js';
 
 export const DEFAULT_LIMITS = Object.freeze({
   maxParallel: 8,
@@ -51,6 +51,8 @@ export function createDispatcher({ adapter, limits, signal, stop }) {
     const deadline = AbortSignal.timeout(limits.callTimeoutMs);
     try {
       const answer = await adapter.run({ ...options, prompt, signal: AbortSignal.any([signal, deadline]) });
+      // Null is the pipeline's own word for an agent that gave no answer.
+      if (answer.value === null) return answer;
       const errors = schemaErrors(answer.value, options.schema);
       if (errors.length) throw new AgentFailure(`the answer does not match its schema: ${errors.join('; ')}`);
       return answer;
@@ -72,7 +74,7 @@ export function createDispatcher({ adapter, limits, signal, stop }) {
         try {
           const answer = await attempt(prompt, options);
           call.usage = answer.usage ?? null;
-          return answer.value;
+          return plainCopy(answer.value);
         } catch (error) {
           if (error.permanent) stop(error);
           if (!error.rateLimited || call.attempts > limits.maxRetries) throw error;

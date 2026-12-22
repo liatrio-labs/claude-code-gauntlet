@@ -35,7 +35,7 @@ export function readStoredReview(path) {
     const attempt = attempts.get(label) ?? 0;
     attempts.set(label, attempt + 1);
     return { seq, label, attempt, prompt: promptOf(join(session, `agent-${agentId}.jsonl`)),
-      ...(answers.has(agentId) ? { result: answers.get(agentId) } : { error: 'the stored review has no answer for this call' }) };
+      result: answers.get(agentId) ?? null };
   });
   return { source: run.script, args: decoded(run.args), calls, envelope: decoded(run.result) };
 }
@@ -45,7 +45,10 @@ export async function replayStoredReview(path, pipelinePath) {
   const pipeline = pipelinePath ? loadPipeline(pipelinePath) : pipelineFromSource(stored.source);
   const host = replayHost(stored);
   const record = await recordReview(pipeline, stored.args, host);
-  return { record, differences: host.differences(), sameEnvelope: isDeepStrictEqual(record.envelope, stored.envelope) };
+  // Claude Code stores the Unicode line and paragraph separators in a prompt as newlines.
+  const differences = host.differences().filter(({ kind, recorded, sent }) =>
+    kind !== 'prompt' || recorded !== sent.replace(/[\u2028\u2029]/g, '\n'));
+  return { record, differences, sameEnvelope: isDeepStrictEqual(record.envelope, stored.envelope) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

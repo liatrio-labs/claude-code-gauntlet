@@ -6,7 +6,7 @@ import { verdictRejections, routeVerdict, buildVerdict } from './verdict.js';
 export function applyValidations(findings, validations) {
   const byId = new Map();
   for (const finding of findings) {
-    for (const field of ['sites', 'verdict', 'validator_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_verdict', 'challenge_refutation_check', 'reachability',
+    for (const field of ['sites', 'verdict', 'validator_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_verdict', 'challenge_finding_id', 'challenge_refutation_check', 'reachability',
       'policy_subject', 'admission_assessments', 'admission', 'body_fix_task_eligible', 'effective_test_kind',
       'contested', 'contestation_drop', 'contestation_reason', 'validator_confidence']) delete finding[field];
     byId.set(finding.id, finding);
