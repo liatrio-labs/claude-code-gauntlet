@@ -30,7 +30,9 @@ export function plainCopy(value) {
 }
 
 // A host without its own scheduler can use this as its `parallel`.
-export function parallel(thunks) {
+export async function parallel(thunks) {
+  // A value in place of a function is a mistake in the caller, not a failed member.
+  if (!thunks.every((thunk) => typeof thunk === 'function')) throw new TypeError('parallel() takes zero-argument functions');
   return Promise.all(thunks.map(async (thunk) => {
     try { return plainCopy(await thunk()); } catch { return null; }
   }));
@@ -52,7 +54,8 @@ const SANDBOX = `(body) => {
 
 // The bundle is an async function body that ends in a top-level return, so it cannot be imported.
 // Its context has the language and nothing else, as the Workflow sandbox does, so a stray use of
-// the clock or a Node global fails here too.
+// the clock or a Node global fails here too. It is not a security boundary: load only pipelines
+// you would run directly.
 export function pipelineFromSource(source) {
   const version = /^const PIPELINE_VERSION = '([^']+)'/m.exec(source)?.[1];
   if (!version) throw new Error('not a built Code Gauntlet pipeline: no PIPELINE_VERSION');
@@ -63,9 +66,13 @@ export function pipelineFromSource(source) {
       const context = createContext({});
       runInContext('delete globalThis.Date; delete globalThis.console; delete Math.random;', context);
       const start = runInContext(SANDBOX, context)(runInContext(body, context));
-      return JSON.parse(await start(JSON.stringify(args),
-        async (prompt, options) => JSON.stringify(plainCopy(await host.agent(prompt, JSON.parse(options)))),
-        async (thunks) => JSON.stringify(plainCopy(await host.parallel(thunks)))));
+      let envelope;
+      try {
+        envelope = await start(JSON.stringify(args),
+          async (prompt, options) => JSON.stringify(plainCopy(await host.agent(prompt, JSON.parse(options)))),
+          async (thunks) => JSON.stringify(plainCopy(await host.parallel(thunks))));
+      } catch (error) { throw new Error(String(error?.message ?? error)); }
+      return JSON.parse(envelope);
     },
   };
 }
@@ -75,7 +82,7 @@ export function loadPipeline(path = BUILT_PIPELINE) {
 }
 
 // A label names one logical operation; a repeated label is a later attempt at it.
-function attemptCounter() {
+export function attemptCounter() {
   const counts = new Map();
   return (label) => {
     const attempt = counts.get(label) ?? 0;
@@ -91,7 +98,7 @@ export async function recordReview(pipeline, args, host) {
   const calls = [];
   const nextAttempt = attemptCounter();
   const agent = async (prompt, options) => {
-    const { label, agentType, model = null, schema } = options;
+    const { label, agentType = null, model = null, schema = null } = options;
     const call = { seq: calls.length, label, attempt: nextAttempt(label), agentType, model, schema, prompt };
     calls.push(call);
     try {
@@ -103,14 +110,15 @@ export async function recordReview(pipeline, args, host) {
     }
   };
   const received = plainCopy(args);
-  const envelope = await pipeline.run(received, { ...host, agent });
+  const envelope = await pipeline.run(received, { agent, parallel: (thunks) => host.parallel(thunks) });
   return plainCopy({ version: RECORD_VERSION, pipelineVersion: pipeline.version, args: received, calls, envelope });
 }
 
 // Answers a review from a record. `differences()` lists each call that was not recorded, whose
-// request changed, or that the review never made; an empty list means the two runs asked the same.
-// Fields a record leaves out are not compared, so a partial record can still replay.
+// request changed, or that the review never made. A record may leave a request field out of every
+// call, and then that field is not compared.
 export function replayHost(record) {
+  if (record.version !== RECORD_VERSION) throw new Error(`replay: record version ${record.version} is not ${RECORD_VERSION}`);
   const recorded = new Map(record.calls.map((call) => [`${call.label}#${call.attempt}`, call]));
   const nextAttempt = attemptCounter();
   const found = [];
@@ -124,7 +132,8 @@ export function replayHost(record) {
       throw new Error(`replay: ${key} was not recorded`);
     }
     recorded.delete(key);
-    const request = plainCopy({ prompt, agentType: options.agentType, model: options.model ?? null, schema: options.schema });
+    const { agentType = null, model = null, schema = null } = options;
+    const request = plainCopy({ prompt, agentType, model, schema });
     for (const [field, value] of Object.entries(request)) {
       if (Object.hasOwn(call, field) && JSON.stringify(call[field]) !== JSON.stringify(value)) {
         found.push({ ...at, kind: field, recorded: call[field], sent: value });

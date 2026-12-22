@@ -52,9 +52,10 @@ export function hostContract(name, makeHost, { pipeline = loadPipeline() } = {})
   test(`${name}: agent delivers the request and returns a plain answer`, async () => {
     let seen;
     const answer = { path: null, inDiff: null };
-    const host = makeHost(async (prompt, options) => { seen = { prompt, label: options.label }; return answer; });
-    const got = await host.agent('line one\n  line "two" \\ \u2028 \u{1F600}', REQUEST);
-    assert.deepEqual(seen, { prompt: 'line one\n  line "two" \\ \u2028 \u{1F600}', label: 'probe' });
+    const host = makeHost(async (prompt, options) => { seen = { prompt, ...options }; return answer; });
+    const prompt = '\n  line one\n  line "two" \\ \u2028 \u{1F600}\n ';
+    const got = await host.agent(prompt, REQUEST);
+    for (const [field, value] of Object.entries({ prompt, ...REQUEST })) assert.deepEqual(seen[field], value, field);
     // A null that the schema allows is an answer; dropping it would change what the pipeline reads.
     assert.deepEqual(got, answer);
     assert.notEqual(got, answer);

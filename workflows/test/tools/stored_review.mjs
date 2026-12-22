@@ -4,13 +4,14 @@
 //   node workflows/test/tools/stored_review.mjs <session>/workflows/wf_<id>.json [--pipeline FILE] [--out FILE]
 //
 // By default the review replays through the pipeline version it ran on. --pipeline replays it
-// through another build, which shows whether a change alters any request or the result.
+// through another build, which shows whether a change alters any prompt or the result. Agent types, models
+// and schemas are not compared, because Claude Code does not store them with the call.
 // A record holds the reviewed code and local paths, so keep it out of the repository.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { loadPipeline, pipelineFromSource, recordReview, replayHost } from '../../host/pipelineHost.js';
+import { attemptCounter, loadPipeline, pipelineFromSource, RECORD_VERSION, recordReview, replayHost } from '../../host/pipelineHost.js';
 
 const jsonLines = (path) => readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
 const decoded = (value) => (typeof value === 'string' ? JSON.parse(value) : value);
@@ -30,14 +31,13 @@ export function readStoredReview(path) {
   const session = join(dirname(path), '..', 'subagents', 'workflows', basename(path, '.json'));
   const journal = jsonLines(join(session, 'journal.jsonl'));
   const answers = new Map(journal.filter((row) => row.type === 'result').map((row) => [row.agentId, row.result]));
-  const attempts = new Map();
-  const calls = journal.filter((row) => row.type === 'started').map(({ agentId, label }, seq) => {
-    const attempt = attempts.get(label) ?? 0;
-    attempts.set(label, attempt + 1);
-    return { seq, label, attempt, prompt: promptOf(join(session, `agent-${agentId}.jsonl`)),
-      result: answers.get(agentId) ?? null };
-  });
-  return { source: run.script, args: decoded(run.args), calls, envelope: decoded(run.result) };
+  const nextAttempt = attemptCounter();
+  // A failed call has no result row. Claude Code answers the pipeline with null there too.
+  const calls = journal.filter((row) => row.type === 'started').map(({ agentId, label }, seq) => ({
+    seq, label, attempt: nextAttempt(label), prompt: promptOf(join(session, `agent-${agentId}.jsonl`)),
+    result: answers.get(agentId) ?? null,
+  }));
+  return { version: RECORD_VERSION, source: run.script, args: decoded(run.args), calls, envelope: decoded(run.result) };
 }
 
 export async function replayStoredReview(path, pipelinePath) {

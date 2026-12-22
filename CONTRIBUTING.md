@@ -202,8 +202,8 @@ and update every entry in `biome-pin.json` together. Never add a package manifes
 Formatter is **off**: default `lineWidth: 80` would wrap long `import … from` lines and break
 `build.js`'s single-line import `strip()` regex, failing `tests/test_bundle_fresh.py`.
 The gate lints `workflows/` and `runner/`, each with its own `biome.json`.
-`noRestrictedGlobals` applies to `src/` only; `test/**`, `host/**` and `build.js` override it (they
-legitimately use `process` / `console`).
+`noRestrictedGlobals` applies to `src/` only; `test/**`, `host/**` and `build.js` override it,
+because they run in Node.
 
 Deferred rules (measured 2026-07-30, HEAD `ebf399d`) — hit counts are why they
 stay off so a later re-evaluation need not re-derive them:

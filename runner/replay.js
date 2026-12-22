@@ -2,7 +2,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { fnv1a32, RECORD_VERSION, replayHost } from '../workflows/host/pipelineHost.js';
+import { fnv1a32, replayHost } from '../workflows/host/pipelineHost.js';
 import { claimOutputDir, ENVELOPE } from './review.js';
 import { saveArtifacts } from './save.js';
 
@@ -39,14 +39,11 @@ export function relocate(persistReturn, from, to) {
 }
 
 export async function replayRecord({ record, pipeline, outputDir, signal }) {
-  if (record?.version !== RECORD_VERSION) {
-    throw new Error(`the record's version is ${record?.version}; this runner reads version ${RECORD_VERSION}`);
-  }
+  const host = replayHost(record);
   // The replay host skips fields a record leaves out, which would pass a request nobody compared.
   const partial = record.calls.find((call) => !REQUEST_FIELDS.every((field) => Object.hasOwn(call, field)));
   if (partial) throw new Error(`recorded call ${partial.label}#${partial.attempt} does not hold its whole request`);
   await claimOutputDir(outputDir, { host: 'replay', pipelineVersion: pipeline.version, headShaShort: record.args.headShaShort });
-  const host = replayHost(record);
   const envelope = await pipeline.run(record.args, host);
   const failures = host.differences().map(({ label, attempt, kind }) => `call ${label}#${attempt}: ${kind}`);
   const difference = firstDifference(envelope, record.envelope);
