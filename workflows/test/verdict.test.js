@@ -321,7 +321,7 @@ test('a low present failure ranks ahead of an inline latent security finding', (
   assert.deepEqual(selectDelivery([latent, present], 1).map((f) => f.id), ['present']);
 });
 
-for (const [reported, posted] of [['low', 'medium'], ['medium', 'medium'], ['high', 'high'], ['critical', 'critical']]) {
+for (const [reported, posted] of [['low', 'medium'], [' Low', 'medium'], ['medium', 'medium'], ['high', 'high'], ['critical', 'critical']]) {
   test(`a confirmed present failure reported ${reported} posts at ${posted}`, async () => {
     const out = await twoReaders(confirmedAnswer('present_failure'), confirmedAnswer('present_failure'), { severity: reported });
     assert.equal(out.findings[0].severity, posted);
@@ -333,4 +333,5 @@ test('a later verdict starts from the reported severity, not the raised one', ()
   const raised = routeVerdict(makeFinding('f', { severity: 'low', verdict: confirmedAnswer('present_failure') }));
   const settled = routeVerdict({ ...raised, verdict: confirmedAnswer('no_practical_effect') });
   assert.equal(settled.severity, 'low');
+  assert.equal(settled.original_severity, undefined);
 });

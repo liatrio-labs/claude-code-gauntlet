@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -14,10 +13,10 @@ from typing import Any
 
 from bench.runner.epochs import in_profile, read_json
 from bench.runner.provenance import ROOT
+from bench.runner.score import _severity_of
 
 CUTS = (4, 5, 8)
-SEVERITIES = ("critical", "high", "medium", "low")
-LABEL = re.compile(r"\[(CRITICAL|HIGH|MEDIUM|LOW)\]")
+SEVERITIES = ("critical", "high", "medium", "low", "unknown")
 
 RANK = """
 import { readFileSync } from 'node:fs';
@@ -44,13 +43,6 @@ class Review:
     known_bugs: int
     comments: tuple[Comment, ...]
     findings: tuple[dict[str, Any], ...] | None
-
-
-def _label(text: str) -> str:
-    label = LABEL.search(text)
-    if label is None:
-        raise ValueError("comment carries no severity label")
-    return label[1].lower()
 
 
 def _leads(packet: Path, binding: dict[str, Any]):
@@ -107,7 +99,7 @@ def load_reviews(run: Path) -> dict[str, Review]:
         comments = tuple(
             Comment(
                 next((leads[t] for t in c["source_trace_ids"] if t in leads), None),
-                _label(c["text"]),
+                _severity_of(c["text"]).lower(),
                 frozenset(matched.get(c["candidate_id"], ())),
             )
             for c in candidates
@@ -123,7 +115,7 @@ def rerank(reviews: list[Review]) -> list[Review]:
             ["node", "--input-type=module", "-e", RANK],
             cwd=ROOT,
             input=json.dumps([r.findings or () for r in reviews]),
-            capture_output=True,
+            stdout=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             check=True,

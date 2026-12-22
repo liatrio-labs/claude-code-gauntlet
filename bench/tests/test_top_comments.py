@@ -1,6 +1,7 @@
 """The cut report counts known bugs in posted order and under this checkout's ranking."""
 
 import json
+import subprocess
 
 import pytest
 
@@ -133,6 +134,13 @@ def test_a_review_without_typed_verdicts_keeps_its_posted_order(scored_run, caps
     result = report(capsys, scored_run("run", [(1, [old], ["a"], True)]))
     assert result["reviews_not_reranked"] == 1
     assert result["this_checkout"] == result["as_posted"]
+
+
+def test_a_ranking_failure_shows_what_node_reported(scored_run, capfd):
+    broken = {**finding("a", "low", "latent"), "dimension": 1}
+    with pytest.raises(subprocess.CalledProcessError):
+        main([scored_run("run", [(1, [broken], [], True)])])
+    assert "TypeError" in capfd.readouterr().err
 
 
 def test_a_run_with_no_score_is_refused(tmp_path):

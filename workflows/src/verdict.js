@@ -1,4 +1,5 @@
-import { SEVERITY_ORDER, VERDICT_ROUTES, VERDICT_CASES, CONSEQUENCE_ORDER, VERDICT_SCHEMA, VERDICT_RESOLUTIONS, CONFIRMED_COMMENT_SCHEMA } from './registry.js';
+import { severityRank } from './groupRanking.js';
+import { VERDICT_ROUTES, VERDICT_CASES, CONSEQUENCE_ORDER, VERDICT_SCHEMA, VERDICT_RESOLUTIONS, CONFIRMED_COMMENT_SCHEMA } from './registry.js';
 import { schemaErrors } from './schema.js';
 import { deepClone } from './wire.js';
 
@@ -55,13 +56,15 @@ export function verdictRule(finding) {
 
 // Reporters rate severity before anyone confirms the failure, so a floor corrects a low guess.
 function raiseTo(floor, severity) {
-  return floor && SEVERITY_ORDER.indexOf(severity) > SEVERITY_ORDER.indexOf(floor) ? floor : severity;
+  const rank = severityRank(severity);
+  return floor && rank && rank < severityRank(floor) ? floor : severity;
 }
 
 export function routeVerdict(finding) {
   const rule = verdictRule(finding);
   // Each reader routes the finding again, so every pass starts from the severity the verdicts were given.
   if (finding.original_severity) finding.severity = finding.original_severity;
+  delete finding.original_severity;
   delete finding.demoted_by;
   delete finding.demotion_reason;
   delete finding.route_reason;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyChallenges } from '../src/applyChallenges.js';
 import { disposeFindings, acceptGroupingReply } from '../src/dispose.js';
 import { selectDelivery } from '../src/reviewStages.js';
-import { chooseGroupLead, groupDelivery } from '../src/groupRanking.js';
+import { chooseGroupLead, groupDelivery, rankFindings } from '../src/groupRanking.js';
 import { groupFindings, groupingPrompt, groupingSchema } from '../src/groupFindings.js';
 import { makeFinding, makeCtx, assertValidSchema } from './helpers/pipelineMock.js';
 import { validArgs } from './helpers/argsFixtures.js';
@@ -293,6 +293,16 @@ for (const count of [0, 1]) test(`grouping is not needed for ${count} candidates
   assert.equal(out.findings.length, count);
   assert.equal(Object.hasOwn(out, 'grouping_reply'), false);
   assert.deepEqual(disposeFindings(out), out);
+});
+
+test('a group is not raised when any member was reported at its severity', () => {
+  const at = (id, severity, original_severity) => makeFinding(id, { severity, original_severity, agent: 'bug-detector' });
+  const raised = () => at('A-RAISED', 'medium', 'low');
+  const order = (corroborator) => rankFindings([
+    at('C-REPORTED', 'medium'), groupDelivery({ ...raised(), id: 'B-GROUP' }, [corroborator]),
+  ]).map((f) => f.id);
+  assert.deepEqual(order(at('D', 'medium')), ['B-GROUP', 'C-REPORTED']);
+  assert.deepEqual(order({ ...raised(), id: 'D' }), ['C-REPORTED', 'B-GROUP']);
 });
 
 test('groups several agents reported lead equal severity in delivery and both reports', () => {
