@@ -1,3 +1,4 @@
+import { severityRank } from './groupRanking.js';
 import { VERDICT_ROUTES, VERDICT_CASES, CONSEQUENCE_ORDER, VERDICT_SCHEMA, VERDICT_RESOLUTIONS, CONFIRMED_COMMENT_SCHEMA } from './registry.js';
 import { schemaErrors } from './schema.js';
 import { deepClone } from './wire.js';
@@ -53,20 +54,27 @@ export function verdictRule(finding) {
   return value.claim === 'confirmed' ? VERDICT_ROUTES.confirmed[value.consequence] : VERDICT_ROUTES.not_established;
 }
 
+// Reporters rate severity before anyone confirms the failure, so a floor corrects a low guess.
+function raiseTo(floor, severity) {
+  const rank = severityRank(severity);
+  return floor && rank && rank < severityRank(floor) ? floor : severity;
+}
+
 export function routeVerdict(finding) {
   const rule = verdictRule(finding);
-  if (['reachability', 'consequence'].includes(finding.demoted_by) && !rule.severity) {
-    if (finding.original_severity) finding.severity = finding.original_severity;
-    delete finding.demoted_by;
-    delete finding.demotion_reason;
-  }
+  // Each reader routes the finding again, so every pass starts from the severity the verdicts were given.
+  if (finding.original_severity) finding.severity = finding.original_severity;
+  delete finding.original_severity;
+  delete finding.demoted_by;
+  delete finding.demotion_reason;
   delete finding.route_reason;
   finding.verdict_route = rule.route;
   delete finding.reachability;
   finding.report_destination = finding.report_tag = rule.tier;
+  const severity = rule.severity ?? raiseTo(rule.severityFloor, finding.severity);
+  if (severity !== finding.severity) finding.original_severity = finding.severity;
+  finding.severity = severity;
   if (rule.severity) {
-    finding.original_severity ??= finding.severity;
-    finding.severity = rule.severity;
     finding.demoted_by = 'consequence';
     finding.demotion_reason = finding.verdict.latent_condition ?? finding.verdict.justification;
   }

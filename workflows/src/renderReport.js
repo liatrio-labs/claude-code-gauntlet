@@ -3,9 +3,8 @@ import { confirmedComment } from './verdict.js';
 // Line fields use the outbound line contract, and repository spans preserve copyable normalized text in dynamic delimiters.
 import { canonicalRange, locationAllows, deliveryAllows } from './location.js';
 import { incompleteVetting, UNVERIFIED_REASONS } from './vetting.js';
-import { rankFindings } from './groupRanking.js';
 import { PERMALINK_TEMPLATES, identityCheck, CODE_OWNED_HEADINGS, FINDING_PROP_TYPES } from './registry.js';
-import { groupDelivery } from './groupRanking.js';
+import { groupDelivery, groupEvidence, rankFindings } from './groupRanking.js';
 import { deliveryGroups } from './dispose.js';
 import { DIMENSIONS, AGENTS, AGENT_LABELS, BRAND_MARK, BRAND_NAME, SEVERITY_EMOJI } from './registry.js';
 import { RULE_SOURCE_LABELS, RULE_SOURCE_LABEL_FALLBACK, conditionalSchemaActive, pinsModelIds, resolvePolicy } from './registry.js';
@@ -134,6 +133,7 @@ function consolidateForReport(findings, delivery = false, sources = new WeakMap(
     if (!corroborators.length) return primary;
     return {
       ...primary,
+      ...groupEvidence([primary, ...corroborators]),
       sites: [primary, ...corroborators].flatMap((f) => f.sites || []),
       corroborations: corroborators.map((c) => ({
         agent: c.agent,
