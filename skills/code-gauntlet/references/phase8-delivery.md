@@ -24,6 +24,8 @@ The Phase 3 `Workflow` call returned a compact object that always includes a `ch
 
 **All-degraded mode:** an `error` prefixed `all-degraded:` means every active discovery dimension failed and **no review was performed** — deliver it as a hard failure via resume-from-checkpoint below, never as a clean/empty report. The per-agent `gaps` and `resolvedPolicy` (model/provider actually resolved) carry the diagnosis — a model/provider mismatch is the usual cause. The resume re-dispatches discovery because the `discover` checkpoint is deliberately absent from `return.checkpoints`.
 
+**Permanent failure:** an `error` prefixed `permanent-failure:` names an agent whose model or credential was refused. Report that error and post nothing.
+
 **When `persistReturn` is present, run `materialize_artifacts.py` before anything below** — the artifacts do not exist yet. The pipeline returned its primaries instead of dictating them to an artifact-writer, the harness put that return on disk at `tasks/<task-id>.output`, and this one command writes the primaries out of it and derives `post-review.json` + `checkpoint-all.json` from them. Also try this on RETURN awaiter exit 4:
 
 ```
@@ -137,7 +139,7 @@ follows `configResult.resolved.post_mode`.)
 
 When `delivery.prIdentity` is set in the args waist, the persisted `artifactPaths.postReview` file
 already is the post_review-ready wrapper (`{ owner, repo, pr_number, sha, platform, web_origin, review_body, review_summary, findings }`).
-Pass that file to `post_review.py` unchanged. Keep its `sha` because it pins the prior-review marker to the reviewed commit. Code-owned byte budgets and folding are documented in [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.4.1/docs/delivery-rendering.md).
+Pass that file to `post_review.py` unchanged. Keep its `sha` because it pins the prior-review marker to the reviewed commit. Code-owned byte budgets and folding are documented in [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.4.2/docs/delivery-rendering.md).
 
 When the artifact is the legacy bare findings array, invoke `post_review.py` with the identity flags. The script renders the public summary from findings with group values:
 
