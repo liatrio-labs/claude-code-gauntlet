@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v4.4.1 (2026-12-22)
+
+### Bug Fixes
+
+- Read GitHub pull requests through REST
+  ([#644](https://github.com/liatrio-labs/claude-code-gauntlet/pull/644),
+  [`4a22168`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/4a22168d4e6a5515bc00ae64847de9271adae811))
+
+- Send forge requests only to hosts the checkout knows
+  ([#644](https://github.com/liatrio-labs/claude-code-gauntlet/pull/644),
+  [`4a22168`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/4a22168d4e6a5515bc00ae64847de9271adae811))
+
+
 ## v4.4.0 (2026-12-22)
 
 ### Bug Fixes
