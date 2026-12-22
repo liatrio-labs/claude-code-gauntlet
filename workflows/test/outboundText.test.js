@@ -177,6 +177,13 @@ test('outbound text redacts credentials from the shared table', () => {
   for (const secret of [key, 'npm_' + 'Ab1'.repeat(12), 'xoxb-' + '1234567890-' + 'Ab1'.repeat(8)]) {
     assert.equal(outbound.outboundBase(`before ${secret} after`), 'before [REDACTED] after');
   }
+  const body = 'Ab1'.repeat(16);
+  const installation = `ghs_1234567_eyJ${body}.eyJ${body}.${body}`;
+  for (const before of ['\x1b[32m', '%3a', '\\x0a']) {
+    for (const secret of [installation, 'sk-' + `proj-${body}`, 'sk_live_' + body]) {
+      assert.ok(!outbound.outboundBase(before + secret).includes('Ab1'), before);
+    }
+  }
   for (const text of ['ab12'.repeat(16), `Found -----BEGIN ${label} in the loader.`]) {
     assert.equal(outbound.outboundBase(text), text);
   }

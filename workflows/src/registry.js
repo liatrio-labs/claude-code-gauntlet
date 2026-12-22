@@ -734,9 +734,10 @@ export const REPORT_FOLD_LIMITS = deepFreeze({
   inlineChars: 512,
 });
 
-// Only patterns whose body also fits ordinary words need this edge: the text start, a non-word
-// character, or the end of a string escape, percent escape or terminal color code.
-const WORD_EDGE = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[abefnrtv0])|(?<=\\[0-7]{3})|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})|(?<=[\[;0-9]m))`;
+// Some key bodies also fit ordinary words and hashes ("risk-", "disk-<sha>"). Those need a word edge,
+// or a body that mixes digits and capitals, because escapes and terminal codes can end in a letter.
+const WORD_EDGE = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))`;
+const MIXED_BODY = String.raw`(?=[A-Za-z_-]{0,60}[0-9])(?=[a-z0-9_-]{0,60}[A-Z])`;
 
 // What may sit between a private key's lines when code or a diff quotes it: string syntax, diff and
 // comment prefixes, and line numbers. Some of it is also key text, so a repeat that
@@ -759,16 +760,18 @@ export const SECRET_PATTERNS = deepFreeze([
   String.raw`https://(?:[a-z]+\.)?discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,}`,
   String.raw`(?:AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{28})(?![A-Za-z0-9_-])`,
   String.raw`ya29\.[A-Za-z0-9_-]{40,}`,
-  String.raw`${WORD_EDGE}[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}`,
-  String.raw`${WORD_EDGE}sk-(?:(?:ant|proj|svcacct|admin|or)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{32,})`,
+  String.raw`(?:${WORD_EDGE}[sr]k_(?:live|test)_|[sr]k_(?:live|test)_${MIXED_BODY})[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}`,
+  String.raw`sk-or-v1-[0-9a-f]{64}`,
+  String.raw`(?:${WORD_EDGE}sk-|sk-(?=(?:[a-z]+-)?${MIXED_BODY}))(?:(?:ant|proj|svcacct|admin|or)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{32,})`,
   String.raw`(?:xai-|gsk_|vck_|lin_api_)[A-Za-z0-9]{40,}`,
   String.raw`(?:hf_[A-Za-z0-9]{34}|npm_[A-Za-z0-9]{36})(?![A-Za-z0-9])`,
   String.raw`(?:pypi-AgEI[A-Za-z0-9_-]{50,}|dckr_[po]at_[A-Za-z0-9_-]{27,}|rubygems_[0-9a-f]{48})`,
   String.raw`SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`,
   String.raw`(?:do[opr]_v1_[0-9a-f]{64}|shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}|dapi[0-9a-f]{32}|glsa_[A-Za-z0-9]{32}_[0-9a-f]{8})(?![A-Za-z0-9])`,
   String.raw`(?:hvs\.[A-Za-z0-9_-]{24,}|AGE-SECRET-KEY-1[A-Z0-9]{58})`,
-  // The header is bounded because a match may start anywhere in a long run of its characters.
-  String.raw`eyJ[A-Za-z0-9_-]{10,1000}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}`,
+  // A longer header (one with a certificate) is matched only from near the start of its run, because
+  // trying every position in a long run is quadratic.
+  String.raw`(?:eyJ[A-Za-z0-9_-]{10,1000}|(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,12}eyJ[A-Za-z0-9_-]{1001,})\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}`,
   // The header alone is ordinary prose, so key material must follow it, raw or as an escaped string.
   String.raw`-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:${KEY_GAP}|\+?[A-Za-z][A-Za-z-]*: (?:(?!\\[nr])[^\n])*(?:\n|\\[nr]))*[A-Za-z0-9+/=]{16,}(?:${KEY_GAP}+[A-Za-z0-9+/=]{16,})*(?:${KEY_GAP}{0,40}(?:[A-Za-z0-9+/=]{1,15}${KEY_GAP}{0,40})?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)?`,
 ]);

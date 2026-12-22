@@ -153,6 +153,7 @@ SECRETS = {
     "sendgrid": "SG." + "A" * 22 + "." + "b" * 43,
     "digitalocean": "dop_v1_" + "ab12" * 16,
     "vault": "hvs." + "Ab1-" * 8,
+    "openrouter": "sk-or-v1-" + "ab12" * 16,
     "jwt": "eyJ" + "Ab1" * 6 + ".eyJ" + "Ab1" * 6 + "." + "Ab1_" * 8,
     "pem": _PEM.format("RSA PRIVATE KEY", _KEY_BODY),
     "pem-escaped": _PEM.format("PRIVATE KEY", _KEY_BODY).replace("\n", "\\n"),
@@ -216,11 +217,13 @@ def test_redacts_private_keys_quoted_in_code_and_diffs(name: str) -> None:
 
 @pytest.mark.parametrize(
     "before",
-    ["\x1b[32m", "\x1b[m", "%3a", "%3D", "\\x0a", "\\u000a", "\\012", "\\n", "="],
+    ["\x1b[32m", "\x1b[2K", "%3a", "%250A", "\\x0a", "\\U0000000A", "\\12", "\\n", "="],
 )
 def test_redacts_credentials_right_after_encoded_text(before: str) -> None:
     for name, secret in SECRETS.items():
         assert text.redact_secrets(before + secret) == before + "[REDACTED]", name
+    certificate_header = "eyJ" + "Ab1" * 900 + _JWT.removeprefix("eyJ" + "Ab1" * 6)
+    assert "Ab1" not in text.redact_secrets(before + certificate_header)
 
 
 @pytest.mark.parametrize("value", ORDINARY)
