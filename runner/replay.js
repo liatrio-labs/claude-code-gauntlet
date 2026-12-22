@@ -1,6 +1,6 @@
 // Runs a recorded review again with no model call, saves its files, and reports every difference.
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fnv1a32, replayHost } from '../workflows/host/pipelineHost.js';
 import { claimOutputDir, ENVELOPE } from './review.js';
@@ -24,7 +24,9 @@ export function firstDifference(actual, expected, path = '$') {
 // The recorded folder may hold a finished review or belong to another machine. The plan proves its
 // own bytes, so moving its paths means proving it again; the content expectations stay as recorded.
 export function relocate(persistReturn, from, to) {
-  const move = (path) => (path.startsWith(`${from}/`) ? to + path.slice(from.length) : path);
+  // The pipeline tidies the folder it is given before it builds a path from it.
+  const root = resolve(from);
+  const move = (path) => (path.startsWith(`${root}/`) ? to + path.slice(root.length) : path);
   const planPath = persistReturn.planPath && move(persistReturn.planPath);
   const entries = persistReturn.entries.map(({ path, text }) => {
     if (path !== persistReturn.planPath) return { path: move(path), text };

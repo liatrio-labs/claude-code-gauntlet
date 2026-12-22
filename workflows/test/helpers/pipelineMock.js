@@ -215,6 +215,7 @@ export function makeCtx(args, opts = {}) {
 // makeCtx answers with stored shapes: findings with fields a reviewer may not send, and verdicts
 // without the comment a reader must write. A host that checks answers needs the dispatched shape.
 export function asDispatched(answer, schema) {
+  if (answer === null) return null;
   const allowed = schema.properties.findings?.items.properties;
   if (allowed) answer.findings = answer.findings.map((finding) => Object.fromEntries(Object.entries(finding).filter(([key]) => key in allowed)));
   for (const verdict of [...(answer.validations ?? []), ...(answer.verdict ? [answer.verdict] : [])]) {
