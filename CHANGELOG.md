@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.3.1 (2026-12-22)
+
+### Bug Fixes
+
+- Attach comments to the reviewed commit and redact more secret formats
+  ([#641](https://github.com/liatrio-labs/claude-code-gauntlet/pull/641),
+  [`d1d5d4e`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/d1d5d4efe7ea105067f09a0128690395bbb66fa5))
+
+
 ## v4.3.0 (2026-12-22)
 
 ### Bug Fixes
