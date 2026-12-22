@@ -228,7 +228,7 @@ def test_live_cli_reads_workflow_records_and_aggregates_without_model_transcript
             return subprocess.CompletedProcess(command, 0)
         return run(command, **kwargs)
 
-    def fake_launch(command, source, dest, auth, timeout):
+    def fake_launch(command, source, dest, auth, timeout, *, tree, mirrors):
         script = dest / "validate-round-1.js"
         plan = replay.read_json(dest / "input.json")
         prepared = replay.node("prepare", {"tree": str(ROOT), "payload": plan})

@@ -324,6 +324,7 @@ REASON_LOSS_STAGES: dict[ReasonCode, LossStage] = {
     "scope_contradicted": "dispose",
     "report_only": "delivery",
     "body_routed": "delivery",
+    "below_inline_bar": "delivery",
     "held_back": "delivery",
     "demoted": "delivery",
 }

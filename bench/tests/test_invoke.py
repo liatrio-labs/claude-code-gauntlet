@@ -12,8 +12,11 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
@@ -164,6 +167,114 @@ class PrDirNameTest(unittest.TestCase):
 # --------------------------------------------------------------------------- build_env
 
 
+def test_build_env_keeps_operator_instructions_and_memory_out_of_reviews(tmp_path):
+    run_dir = tmp_path / "home" / "repo" / "workspace" / "runs" / "r1"
+    config = run_dir.parents[1] / "claude-home" / "config"
+    config.mkdir(parents=True)
+    other = "/another/workspace/CLAUDE.md"
+    (config / "settings.json").write_text(
+        json.dumps({"theme": "dark", "claudeMdExcludes": [other]}), encoding="utf-8"
+    )
+
+    env = build_env(PR, run_dir, {})
+
+    settings = json.loads((config / "settings.json").read_text(encoding="utf-8"))
+    excluded = settings["claudeMdExcludes"]
+    home = (tmp_path / "home").resolve()
+    assert other in excluded
+    assert str(home / ".claude/CLAUDE.md") in excluded
+    assert str(home / "repo/AGENTS.md") in excluded
+    reviewed = invoke._worktree_dir(run_dir, PR).resolve()
+    assert not any(Path(p).is_relative_to(reviewed) for p in excluded)
+    assert settings["theme"] == "dark"
+    assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+
+
+def test_side_by_side_reviews_never_drop_each_others_config(tmp_path):
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / ".claude.json").write_text('{"oauthAccount": {}}', encoding="utf-8")
+
+    def seed(index):
+        invoke._seed_trust(config, tmp_path / f"wt{index}")
+        invoke._isolate_instructions(config, tmp_path / f"ws{index}" / "runs" / "r")
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(seed, range(40)))
+
+    saved = json.loads((config / ".claude.json").read_text(encoding="utf-8"))
+    settings = json.loads((config / "settings.json").read_text(encoding="utf-8"))
+    assert "oauthAccount" in saved
+    assert len(saved["projects"]) == 40
+    assert all(
+        str((tmp_path / f"ws{i}" / "CLAUDE.md").resolve())
+        in settings["claudeMdExcludes"]
+        for i in range(40)
+    )
+
+
+def test_a_half_written_login_file_is_read_again(tmp_path):
+    path = tmp_path / ".claude.json"
+    path.write_text('{"oauthAcc', encoding="utf-8")
+    finish = threading.Timer(
+        0.15, path.write_text, ['{"oauthAccount": {}}'], {"encoding": "utf-8"}
+    )
+    finish.start()
+
+    invoke._seed_trust(tmp_path, tmp_path / "wt")
+
+    finish.join()
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert set(saved) == {"oauthAccount", "projects"}
+
+
+def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
+    login = tmp_path / "login"
+    login.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config").symlink_to(login)
+    ambient = {
+        "BENCH_CLAUDE_HOME": str(home),
+        "CLAUDE_CODE_OAUTH_TOKEN": "another-plan",
+        "ANTHROPIC_API_KEY": "metered",
+    }
+
+    env = build_env(PR, tmp_path / "ws/runs/r1", ambient, child_auth="subscription")
+
+    assert env["CLAUDE_CONFIG_DIR"] == str(login.resolve())
+    assert env["HOME"] == str(home)
+    assert not {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"} & set(env)
+    assert "claudeMdExcludes" in json.loads(
+        (login / "settings.json").read_text(encoding="utf-8")
+    )
+    keychains = Path(env["HOME"]) / "Library" / "Keychains"
+    assert keychains.exists() == (Path.home() / "Library" / "Keychains").is_dir()
+
+
+def test_the_wait_script_looks_in_the_temp_folder_a_review_uses(tmp_path):
+    ambient = {**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": "example-token"}
+    env = build_env(PR, tmp_path / "runs" / "r1", ambient, child_auth="subscription")
+    owner = f"claude-{os.getuid()}" if hasattr(os, "getuid") else "claude"
+    tasks = Path(env["CLAUDE_CODE_TMPDIR"]) / owner / "-worktree" / "session" / "tasks"
+    tasks.mkdir(parents=True)
+    look = (
+        "import glob, os; from gauntlet import tasks\n"
+        "for root in tasks.roots_from_environment(os.environ).directories:\n"
+        "    print(*glob.glob(os.path.join(glob.escape(root), tasks.TASK_OUTPUT_DIR_GLOB)))"
+    )
+    env["PYTHONPATH"] = str(Path(invoke.__file__).parents[2] / "scripts")
+    found = subprocess.run(
+        [sys.executable, "-c", look],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert found.stdout.split("\n")[0] == str(tasks)
+
+
 def test_build_env_strips_model_mappings_in_both_auth_modes(tmp_path, monkeypatch):
     monkeypatch.setattr(invoke, "_load_dotenv_key", lambda path, key: None)
     aliases = ("SONNET", "OPUS", "HAIKU", "FABLE")
@@ -240,7 +351,8 @@ class BuildEnvTest(InvokeTestBase):
         env = build_env(PR, self.run_dir, ambient)
         self.assertEqual(
             {key for key in env if key.startswith("CODE_GAUNTLET_")},
-            set(invoke.BENCH_ENV) | {"CODE_GAUNTLET_OUTPUT_DIR"},
+            set(invoke.BENCH_ENV)
+            | {"CODE_GAUNTLET_OUTPUT_DIR", "CODE_GAUNTLET_TASK_ROOTS"},
         )
         self.assertEqual(env["CODE_GAUNTLET_HEADLESS"], "1")
         self.assertEqual(env["OTHER"], "preserved")
@@ -1068,9 +1180,9 @@ class InvokeReviewTest(InvokeTestBase):
         calls = []
         real = invoke._iter_new_wf_records
 
-        def counting(claude_home, baseline):
+        def counting(claude_home, baseline, worktree=None):
             calls.append(1)
-            return real(claude_home, baseline)
+            return real(claude_home, baseline, worktree)
 
         with patch.object(invoke, "_iter_new_wf_records", counting):
             res = self._run("all_degraded_then_ok")
@@ -1228,6 +1340,19 @@ class PluginIdentityGuardTest(InvokeTestBase):
         self.assertEqual(res.status, "invalid")
         self.assertEqual(res.reason, "plugin_identity_mismatch")
 
+    def test_wrong_script_path_is_caught_in_a_linked_login_folder(self):
+        login = Path(self.tmp) / "login"
+        login.mkdir()
+        home = Path(self.tmp) / "home"
+        home.mkdir()
+        (home / "config").symlink_to(login)
+        res = self._run(
+            "wrong_script_path",
+            extra_env={"BENCH_CLAUDE_HOME": str(home)},
+            child_auth="subscription",
+        )
+        self.assertEqual(res.reason, "plugin_identity_mismatch")
+
     def test_clean_identity_still_ok(self):
         res = self._run("ok")
         self.assertEqual(res.status, "ok")
@@ -1241,7 +1366,7 @@ class PluginIdentityGuardTest(InvokeTestBase):
             home
             / "config"
             / "projects"
-            / "fake"
+            / invoke._project_slug(self.worktree)
             / "sess"
             / "workflows"
             / "wf_by_name.json"
@@ -1814,6 +1939,18 @@ class WorkflowScriptPathScanTest(unittest.TestCase):
         )
         paths = invoke._new_workflow_script_paths(self.home, baseline)
         self.assertEqual(paths, ["/stale/new/workflows/pipeline.js"])
+
+    def test_another_review_sharing_the_login_is_not_this_ones(self):
+        mine = Path(self.tmp) / "mine" / "worktree"
+        theirs = Path(self.tmp) / "theirs" / "worktree"
+        for worktree in (mine, theirs):
+            self.wf_dir = (
+                self.home / "config" / "projects" / invoke._project_slug(worktree)
+            )
+            self.wf_dir.mkdir(parents=True)
+            self._write(f"wf_{worktree.parent.name}.json", {"scriptPath": "/x.js"})
+        found = [p.name for p, _ in invoke._iter_new_wf_records(self.home, {}, mine)]
+        self.assertEqual(found, ["wf_mine.json"])
 
     def test_nested_wrapper_script_path_extracted(self):
         self._write(

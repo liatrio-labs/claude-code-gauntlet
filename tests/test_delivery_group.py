@@ -11,7 +11,7 @@ from gauntlet.marker import build_finding_marker, find_finding_markers
 from gauntlet.prior_review import prior_delivery_from_entries
 
 from tests.support.delivery import date_override_members
-from tests.support.pipeline import run_node
+from tests.support.pipeline import build_gh_diff, run_node
 from tests.support.posting import invoke_posting, review
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -347,6 +347,51 @@ def test_reader_fix_injection_is_stripped_without_eliminating_the_posted_stateme
         compose.render_comment_body(row)
         == "**🟠 [HIGH] Reader title**\n\nReader body.\n\n⚔️ *Code Gauntlet*"
     )
+
+
+def test_validation_only_findings_follow_the_inline_bar_at_posting(
+    tmp_path, monkeypatch, capsys, forge_factory
+):
+    output = run_node(
+        """
+import {runWith} from './workflows/src/run.js';
+import {makeCtx,makeFinding} from './workflows/test/helpers/pipelineMock.js';
+import {validArgs,prIdentity} from './workflows/test/helpers/argsFixtures.js';
+const args=validArgs({delivery:{tier:'all',prIdentity:prIdentity()}});
+let payload;
+const ctx=makeCtx(args,{findings:['INLINE','BODY'].map(id=>makeFinding(id)),onPersist:value=>{payload=value}});
+ctx.modelProfiles={'claude-sonnet-5-5':{challenge:'off',inlineBar:[{consequences:['present_failure']}]}};
+const agent=ctx.agent;
+ctx.agent=async(prompt,options)=>options.label.startsWith('validate-')?{validations:[
+  {finding_id:'INLINE',claim:'confirmed',consequence:'present_failure',justification:'Inspected caller'},
+  {finding_id:'BODY',claim:'confirmed',consequence:'latent',latent_condition:'New caller',justification:'Inspected current caller'}
+]}:agent(prompt,options);
+const out=await runWith(ctx,args);
+process.stdout.write(JSON.stringify({ok:out.ok,review:payload.postReview}));
+""",
+        None,
+    )
+    result = json.loads(output.stdout)
+    assert result["ok"]
+    review_data = result["review"]
+    assert all(row["challenge"] == "off" for row in review_data["findings"])
+    posted = invoke_posting(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        forge_factory,
+        review_data,
+        diff=build_gh_diff(review_data["findings"]),
+    )
+    assert posted.code == 0, posted.err
+    payload = posted.payload["payload"]
+    assert [comment["path"] for comment in payload["comments"]] == ["INLINE.js"]
+    assert [
+        ("BODY.js:" in line, "summary only (below_inline_bar)" in line)
+        for line in posted.payload["skipped"]
+    ] == [(True, True)]
+    assert "finding BODY" in payload["body"]
+    assert "a genuine correctness problem in BODY" in payload["body"]
 
 
 def test_reader_comment_cases_match_javascript_and_python():
