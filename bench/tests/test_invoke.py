@@ -1341,7 +1341,7 @@ class PluginIdentityGuardTest(InvokeTestBase):
             home
             / "config"
             / "projects"
-            / invoke._project_slug(self.worktree)
+            / invoke.project_slug(self.worktree)
             / "sess"
             / "workflows"
             / "wf_by_name.json"
@@ -1920,7 +1920,7 @@ class WorkflowScriptPathScanTest(unittest.TestCase):
         theirs = Path(self.tmp) / "theirs" / "worktree"
         for worktree in (mine, theirs):
             self.wf_dir = (
-                self.home / "config" / "projects" / invoke._project_slug(worktree)
+                self.home / "config" / "projects" / invoke.project_slug(worktree)
             )
             self.wf_dir.mkdir(parents=True)
             self._write(f"wf_{worktree.parent.name}.json", {"scriptPath": "/x.js"})

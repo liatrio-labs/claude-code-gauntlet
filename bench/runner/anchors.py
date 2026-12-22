@@ -285,7 +285,8 @@ def invoke_anchor(
         cmd,
         env,
         plugin=invoke.REPO_ROOT,
-        work=[worktree, pr_dir, Path(run_dir) / "output"],
+        worktree=worktree,
+        work=[pr_dir, Path(run_dir) / "output"],
         mirrors=invoke._mirrors_dir(run_dir),
     )
 

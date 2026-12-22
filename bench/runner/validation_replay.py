@@ -358,6 +358,7 @@ def launch(command, source, dest, auth, timeout, *, tree, mirrors):
         command,
         env,
         plugin=tree,
+        worktree=dest / "worktree",
         work=[dest],
         mirrors=mirrors,
         hidden=[dest / "source.json"],

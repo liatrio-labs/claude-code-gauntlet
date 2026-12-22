@@ -51,7 +51,7 @@ from bench.runner.contracts import (
     pr_dir_name,
 )
 from bench.runner.costs import parse_costs
-from bench.runner.isolation import ISOLATION_ENV, confine, own_objects
+from bench.runner.isolation import ISOLATION_ENV, confine, own_objects, project_slug
 from bench.runner.judges import scoring_only_keys
 from bench.runner.ledger import API_AUTH_MODE, AUTH_MODES, SUBSCRIPTION_AUTH_MODE
 
@@ -374,11 +374,6 @@ def snapshot_workflow_records(claude_home):
     return out
 
 
-def _project_slug(worktree):
-    """The folder name Claude Code files a working directory's sessions under."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(Path(worktree).resolve()))
-
-
 def _iter_new_wf_paths(root, baseline, worktree=None):
     """Yield ``wf_*.json`` Paths under *root* that are new/changed vs *baseline*.
 
@@ -386,7 +381,7 @@ def _iter_new_wf_paths(root, baseline, worktree=None):
     """
     baseline = baseline or {}
     if worktree is not None:
-        root = root / "projects" / _project_slug(worktree)
+        root = root / "projects" / project_slug(worktree)
     if not root.is_dir():
         return
     for path in sorted(root.rglob("wf_*.json")):
@@ -784,8 +779,6 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
         env.pop(name, None)
     env.update(auth_updates)
     env["CODE_GAUNTLET_OUTPUT_DIR"] = str(run_dir / "output")
-    env["CLAUDE_CODE_TMPDIR"] = str(claude_home / "tmp")
-    (claude_home / "tmp").mkdir(parents=True, exist_ok=True)
     env["GH_REPO"] = f"{_owner(pr)}/{_repo(pr)}"
     # Let the watchdog own the time bound; the CLI ceiling can kill a detached Workflow.
     env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
@@ -992,7 +985,7 @@ def _transcript_bash_results(config_dir, worktree, envelope):
     ):
         return
     path = (
-        Path(config_dir) / "projects" / _project_slug(worktree) / f"{session_id}.jsonl"
+        Path(config_dir) / "projects" / project_slug(worktree) / f"{session_id}.jsonl"
     )
     bash_ids = set()
     for record_type, blocks in _transcript_records(path):
@@ -1620,7 +1613,8 @@ def invoke_review(
         cmd,
         env,
         plugin=REPO_ROOT,
-        work=[worktree, pr_dir, run_dir / "output"],
+        worktree=worktree,
+        work=[pr_dir, run_dir / "output"],
         mirrors=_mirrors_dir(run_dir),
     )
 
