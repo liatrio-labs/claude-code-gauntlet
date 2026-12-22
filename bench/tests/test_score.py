@@ -208,7 +208,10 @@ def test_scoring_preserves_inline_and_all_surface_receipts(
             ]
             for tp in evaluations[self.url]["deep-review"]["true_positives"]:
                 tp["matched_candidate"] = body
-            evaluations[self.url]["deep-review"]["fp"] = 2
+            others = read_json(model / "candidates.json")[self.url]["deep-review"][:-1]
+            evaluations[self.url]["deep-review"].update(
+                fp=2, false_positives=[{"candidate": c["text"]} for c in others]
+            )
             score._write_json(model / "evaluations.json", evaluations)
 
     monkeypatch.setattr(type(score_case), "scorer", scorer)

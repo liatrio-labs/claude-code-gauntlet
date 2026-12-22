@@ -69,7 +69,7 @@ These proofs check consistency against transcription errors; an executor that re
 - Valid removed-test locations anchor `new` coverage losses. Otherwise, nonempty `cross_file_refs` arrays imply `surfaced`.
 - Findings on lines the author modified (blamed commit is in the branch) are always `new`.
 - A finding spanning both new and old lines classifies as `new`.
-- `surfaced` findings are downgraded one severity level, remain in severity buckets, and carry an Origin label; `blame_metadata` records original severity/author/date.
+- `surfaced` findings are downgraded one severity level before validation, remain in severity buckets, and carry an Origin label; `blame_metadata` records original severity/author/date.
 - Resolve the exact anchor before positional checks: claimed start, same-file context map, unique file match, then unique complete hunk match. One-line fragments need 12 non-whitespace characters; multi-line quotes match whole lines. Matching strips line edges and preserves internal whitespace.
 - PR, MR, and branch sources come from the captured HEAD. Local targets use regular worktree files; added lines skip HEAD blame and unchanged lines use worktree-aware blame.
 - Unavailable or ambiguous locations survive as `unconfirmed`, without canonical coordinates or a location penalty. Original claim numbers remain diagnostics. Independent missing-symbol policy still applies, with a confidence floor of 30.
@@ -128,7 +128,7 @@ The registry routes truth and consequence independently:
 | --- | --- |
 | Refuted with a code-verified citation | `eliminated`; security requires verified refutations from both readers |
 | Refuted without verified counter-evidence | `not-established` |
-| Confirmed present failure | `posted` at its severity |
+| Confirmed present failure | `posted` at its severity, raised to medium if lower |
 | Confirmed latent consequence | `posted-latent`, low severity, suggestion tier |
 | Confirmed artifact defect | `posted-artifact`, low severity |
 | Confirmed code comment or docstring defect with correct code and tests | `report-only` |
@@ -157,10 +157,11 @@ The validator skip remains recorded. Unresolved results and failed or capped cal
 as held back. Consequence-based report-only findings also receive blind challenge. Finding-kind
 admission failures remain local.
 
-One ranking orders severity, consequence seriousness, security, proven origin, main versus suggestion tier, inline
-eligibility, file, line and ID. It governs challenge capacity, delivery selection, group leads
-and report order. Confidence and prose length do not participate. Group severity is the maximum
-of the routed member severities; its tier is main when any admitted member is main. The grouper
+One ranking orders severity, consequence seriousness, the number of agents in the group, reported
+before raised severity, security, proven origin, main versus suggestion tier, inline eligibility,
+file, line and ID. It governs challenge capacity, delivery selection, group leads and report order.
+Agent count applies once findings are grouped, so it never decides challenge capacity. Confidence
+and prose length do not participate. Group severity is the maximum of the routed member severities; its tier is main when any admitted member is main. The grouper
 returns only member IDs; code chooses the lead. Folded security claims remain visible.
 
 The grouper still identifies claims fixed by one correction. Disposal assigns `deliver`, `body`,

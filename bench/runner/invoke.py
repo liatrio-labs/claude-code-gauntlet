@@ -49,6 +49,7 @@ from bench.runner.contracts import (
     pr_dir_name,
 )
 from bench.runner.costs import parse_costs
+from bench.runner.judges import scoring_only_keys
 from bench.runner.ledger import API_AUTH_MODE, AUTH_MODES, SUBSCRIPTION_AUTH_MODE
 
 __all__ = [
@@ -679,6 +680,9 @@ def build_env(pr, run_dir, base_env, child_auth=API_AUTH_MODE):
     # Ambient alias mappings would silently replace the benchmark's pinned models.
     for alias in (*MODEL_ALIASES, "fable"):
         env.pop(f"ANTHROPIC_DEFAULT_{alias.upper()}_MODEL", None)
+    # The review runs untrusted code with permissions skipped.
+    for name in scoring_only_keys():
+        env.pop(name, None)
     env.update(BENCH_ENV)
     env["DISABLE_AUTOUPDATER"] = "1"
     auth_updates, auth_removals = _claude_auth_env(base_env, child_auth)

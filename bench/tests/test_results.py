@@ -6,7 +6,6 @@ import pytest
 
 from bench import results
 from bench.grader import store
-from bench.release_scores import judge_packet
 from bench.runner.contracts import ScoreRef
 from bench.runner.epochs import load_epoch
 from bench.runner.observations import (
@@ -15,6 +14,8 @@ from bench.runner.observations import (
     Candidate,
     Match,
     TraceCollection,
+    judge_score_dir,
+    load_packet,
 )
 from bench.runner.profiles import bugs_found, first_comments
 
@@ -101,14 +102,14 @@ def test_each_set_gets_its_own_table(two_sets):
 
 
 def test_comments_on_a_pull_request_without_known_bugs_still_cost_precision(two_sets):
-    packet = judge_packet(two_sets / "two", SECOND.epoch_id, JUDGE)
+    packet = load_packet(judge_score_dir(two_sets / "two", JUDGE, SECOND.epoch_id))
     metrics = packet.projection()["metrics"]
-    # The pull request with bugs has one unmatched comment, and the other has three.
-    assert (metrics["tp"], metrics["fp"], metrics["n_prs"]) == (1, 4, 2)
+    # The pull request with bugs has two unmatched comments, and the other has three.
+    assert (metrics["tp"], metrics["fp"], metrics["n_prs"]) == (1, 5, 2)
 
 
 def test_grades_appear_once_every_comment_has_one(two_sets):
-    packet = judge_packet(two_sets / "two", SECOND.epoch_id, JUDGE)
+    packet = load_packet(judge_score_dir(two_sets / "two", JUDGE, SECOND.epoch_id))
     grades = store.of_packet(packet, JUDGE)
     for index, candidate in enumerate(packet.candidates):
         grade = "incorrect" if index < 2 else "correct_minor"

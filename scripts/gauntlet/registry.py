@@ -240,6 +240,7 @@ CONFIRMED_VERDICT_ROUTES: dict[str, dict[str, Any]] = {
         "route": "posted",
         "status": "admitted",
         "tier": "main",
+        "severityFloor": "medium",
     },
     "latent": {
         "route": "posted-latent",

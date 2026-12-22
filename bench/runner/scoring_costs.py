@@ -60,7 +60,7 @@ def total_cost(records):
         prices, usage = prices_for(record["model"]), record["usage"]
         if prices is None or usage is None:
             return None
-        charge = sum(usage[k] * p for k, p in zip(COUNTS, prices, strict=True))
+        charge = sum(usage[k] * prices[k] for k in COUNTS)
         total += charge / 1_000_000
     return total
 
@@ -89,7 +89,7 @@ def recording_proxy(route, pin, receipt):
                 not in ("host", "connection", "content-length", "accept-encoding")
             }
             request = urllib.request.Request(
-                route.base_url.rstrip("/") + self.path, data=body, headers=headers
+                route.completions_url, data=body, headers=headers
             )
             try:
                 try:

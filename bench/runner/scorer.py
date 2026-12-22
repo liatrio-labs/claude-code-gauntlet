@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from bench.runner.contracts import exclusive_json
+from bench.runner.judges import key_names
 from bench.runner.scorer_source import materialize_scorer
 from bench.runner.scoring_costs import recording_proxy
 
@@ -50,7 +51,8 @@ def execute(
     executor=subprocess.run,
 ):
     if not route:
-        raise RuntimeError("no judge API key available to run the scorer")
+        names = " or ".join(key_names(pin))
+        raise RuntimeError(f"no key to reach {pin}: set {names}")
     model_dir = Path(model_dir).resolve()
     work_dir = model_dir.parent.parent
     run_env = dict(os.environ if env is None else env)

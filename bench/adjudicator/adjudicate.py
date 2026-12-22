@@ -201,9 +201,10 @@ def _parse_verdict(content):
 def adjudicate(comment_text, diff_hunk, file_context, pin, route, transport=None):
     """Classify one non-golden-matched comment as ``valid_extra`` or ``noise``.
 
-    Sends a single request to the pinned model and parses the strict-JSON verdict. On a malformed reply the call is retried exactly once;
-    a second malformed reply raises ``ValueError`` (the caller surfaces the bug
-    rather than silently bucketing). ``transport`` is injectable for tests.
+    Sends a single request to the pinned model and parses the strict-JSON verdict.
+    On a malformed reply the call is retried exactly once; a second malformed reply
+    raises ``ValueError`` (the caller surfaces the bug rather than silently
+    bucketing). ``transport`` is injectable for tests.
     """
     post = transport or _transport
     headers = {
@@ -222,11 +223,10 @@ def adjudicate(comment_text, diff_hunk, file_context, pin, route, transport=None
         **route.overrides,
     }
 
-    url = route.base_url + "chat/completions"
     last_error = None
     usage = []
     for _attempt in range(2):
-        reply = post(url, headers, payload)
+        reply = post(route.completions_url, headers, payload)
         usage.append(usage_record(reply, pin))
         try:
             verdict = _parse_verdict(_extract_content(reply))

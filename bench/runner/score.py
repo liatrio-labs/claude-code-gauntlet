@@ -460,11 +460,13 @@ def _keep_scorer_output(model_dir, dest, epoch):
         if epoch.scorer_input[url]["golden_comments"]:
             continue
         for tool, comments in tools.items():
+            texts = dict.fromkeys(c["text"] for c in comments)
             evaluations.setdefault(url, {})[tool] = {
                 "true_positives": [],
+                "false_positives": [{"candidate": text} for text in texts],
                 "false_negatives": [],
                 "tp": 0,
-                "fp": len({c["text"] for c in comments}),
+                "fp": len(texts),
                 "fn": 0,
             }
     _write_json(dest / "evaluations.json", evaluations)
@@ -584,13 +586,15 @@ def score_surface_view(
         read_json(root / "dedup_groups.json"), candidates
     )
     gids = {cid: g.group_id for g in groups for cid in g.candidate_ids}
-    candidates = tuple(
-        replace(c, dedup_group_id=gids[c.candidate_id]) for c in candidates
+    evaluations = read_json(root / "evaluations.json")
+    candidates = observations.with_scorer_matches(
+        (replace(c, dedup_group_id=gids[c.candidate_id]) for c in candidates),
+        evaluations,
     )
     surface_request = replace(request, work_dir=root, candidates=candidates)
     bugs = observations.build_observations(
         surface_request,
-        read_json(root / "evaluations.json"),
+        evaluations,
         groups,
         failures=frozenset(failures),
     )
@@ -599,7 +603,7 @@ def score_surface_view(
     )
     verdicts, contexts, cost = _capture_adjudications(
         surface_request,
-        observations.bucket_candidate_ids(bugs),
+        observations.bucket_candidate_ids(bugs, candidates),
         surface_prs,
         route,
         adjudicator,
@@ -959,14 +963,15 @@ def score_run(
         read_json(pending / "dedup_groups.json"), candidate_map
     )
     group_ids = {cid: group.group_id for group in groups for cid in group.candidate_ids}
-    candidate_map = tuple(
-        replace(c, dedup_group_id=group_ids[c.candidate_id]) for c in candidate_map
+    candidate_map = observations.with_scorer_matches(
+        (replace(c, dedup_group_id=group_ids[c.candidate_id]) for c in candidate_map),
+        evaluations,
     )
     request = replace(request, candidates=candidate_map)
     bugs = observations.build_observations(
         request, evaluations, groups, failures=frozenset(failures)
     )
-    matched = observations.bucket_candidate_ids(bugs)
+    matched = observations.bucket_candidate_ids(bugs, candidate_map)
     adjudications, contexts, adjudicator_cost = _capture_adjudications(
         request, matched, per_pr, route, adjudicator or _adjudicate
     )

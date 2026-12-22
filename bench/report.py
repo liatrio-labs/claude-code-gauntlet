@@ -226,7 +226,7 @@ def _ratio(count):
 RELEASES = (
     {
         "label": "v4.0",
-        "epoch_id": "e616e84-v1",
+        "epoch_id": "268e69c-v1",
         "pooled": PooledRelease(
             lanes=(
                 (
@@ -246,37 +246,46 @@ RELEASES = (
             bugs=66,
             claude_code="2.1.323",
             session="Sonnet at low effort",
-            judge="claude-opus-4-5-20251101",
+            judge="gpt-6.2-sol",
+            cross_check="claude-opus-5-5",
             metrics=(
                 PooledMetric(
                     "full",
                     "Known bugs caught, all {prs} PRs ({bugs} bugs)",
-                    ("80.3%", "78.8%", "77.3%"),
-                    "78.8%",
-                    "156/198",
+                    ("77.3%", "74.2%", "75.8%"),
+                    "75.8%",
+                    "150/198",
+                    "79.3%",
                 ),
                 PooledMetric(
                     "fair",
                     "Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs)",
-                    ("80.0%", "80.0%", "80.0%"),
-                    "80.0%",
-                    "120/150",
+                    ("78.0%", "78.0%", "80.0%"),
+                    "78.7%",
+                    "118/150",
+                    "80.7%",
                 ),
                 PooledMetric(
                     "unseen",
                     "Known bugs caught, PRs outside our six-PR tuning set (21 bugs)",
-                    ("71.4%", "76.2%", "71.4%"),
+                    ("71.4%", "71.4%", "71.4%"),
+                    "71.4%",
+                    "45/63",
                     "73.0%",
-                    "46/63",
                 ),
                 PooledMetric(
                     "precision",
                     "Comments that match a known bug (strict precision), all {prs} PRs",
-                    ("40.2%", "40.0%", "36.7%"),
-                    "38.9%",
+                    ("39.5%", "37.1%", "36.5%"),
+                    "37.7%",
+                    cross_check="39.5%",
                 ),
                 PooledMetric(
-                    "comments", "Inline comments per PR", ("9.3", "9.1", "9.5"), "9.3"
+                    "comments",
+                    "Inline comments per PR",
+                    ("9.3", "9.1", "9.5"),
+                    "9.3",
+                    cross_check="9.3",
                 ),
             ),
             # Over every pooled review: wall minutes and Claude Code's total_cost_usd.
@@ -299,6 +308,13 @@ RELEASES = (
             # Release-specific notes the run history states under the lane table.
             history_note=(
                 "Pooled noise is not reported.",
+                "The two judges disagree on 7 of the 198 known-bug checks, and in each "
+                "one only `claude-opus-5-5` counted a match.",
+                "A check of those 7 against the code supported the match in 2, both on "
+                "one migration's unquoted SQL.",
+                "It rejected 4, where the comment names a different defect in the same "
+                "code, and left 1 open to either reading.",
+                "The table keeps each judge's own verdicts.",
                 "Three fixes separate 3bab948e from 3911db9e.",
                 "A review whose returned payload passed about 1,000,000 characters "
                 "now keeps its artifacts.",
@@ -2305,11 +2321,10 @@ def _render_historical_html(rows, baselines, sha, generated, *, active_html=""):
     top_anchor, v2_base, ceiling = _thresholds(baselines)
     points = scored_run_points(rows, top_anchor, ceiling)
     groups = ledger_groups(rows)
-    judge = html.escape(str(baselines.get("judge_pin", "—")))
+    # No judge here: the current release and the history below were scored by different ones.
     subtitle = (
         f"Ledger through {html.escape(generated)} · commit "
-        f'<span class="mono">{html.escape(sha)}</span> · judge '
-        f'<span class="mono">{judge}</span>'
+        f'<span class="mono">{html.escape(sha)}</span>'
     )
     embedded = json.dumps(
         {"ledger": rows, "baselines": baselines}, ensure_ascii=False

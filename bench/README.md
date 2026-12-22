@@ -302,7 +302,8 @@ how the candidates were produced and how the row is labeled.
   key, reaches both judges and is used first. Otherwise `gpt-6.2-sol` uses
   `OPENAI_API_KEY`, and `claude-opus-5-5` uses `BENCH_JUDGE_API_KEY` or `ANTHROPIC_API_KEY`.
 - Through the gateway, only the model's own maker may answer, and each request names the
-  reasoning effort that the maker uses by default. The prices are the same.
+  reasoning effort `medium`, the default in both makers' documentation. The gateway's own
+  cost for a test call to each judge matched the prices in `bench/runner/judges.py`.
 - `bench/golden/epoch.json` pins both judges. `judge_pin` is the headline judge,
   **`gpt-6.2-sol`**, whose scores are the published ones. `cross_check_pin` is
   **`claude-opus-5-5`**, which scores the same reviews when `--judge` names it.
@@ -310,7 +311,7 @@ how the candidates were produced and how the row is labeled.
   `python3 bench/release_scores.py --disagreements`.
 - Every score records its judge, and a comparison refuses scores from different judges.
   Scoring also refuses a `MARTIAN_MODEL` env var that disagrees with the selected judge.
-- Neither provider offers a dated id for its model, so a pin does not freeze the model.
+- Both pins are undated model names, so a pin does not freeze the model.
   Each score's usage receipts record the model id the provider answered with.
 - `bench/runner/judges.py` holds each judge's endpoints, key names and prices. A pin
   without an entry there is refused before anything is sent.
@@ -453,20 +454,20 @@ The [committed ledger](experiments.jsonl) records every run below.
 
 <!-- bench:release:begin -->
 The v4.0 result covers the Full test set: 15 PRs with 66 bugs, reviewed three times.
-Session: Sonnet at low effort; judge: `claude-opus-4-5-20251101`; Claude Code 2.1.323.
+Session: Sonnet at low effort; judge: `gpt-6.2-sol`; second judge: `claude-opus-5-5`; Claude Code 2.1.323.
 Each lane pools the four PRs from its custom run at 3911db9e with the other eleven PRs from its subset run at 3bab948e.
 
 - Lane 1: `subset-20261115-230910-3bab948e` + `custom-20261116-034129-3911db9e`
 - Lane 2: `subset-20261115-231648-3bab948e` + `custom-20261116-034135-3911db9e`
 - Lane 3: `subset-20261115-231656-3bab948e` + `custom-20261116-034141-3911db9e`
 
-| Measure | Lane 1 | Lane 2 | Lane 3 | Pooled |
-| --- | --- | --- | --- | --- |
-| Known bugs caught, all 15 PRs (66 bugs) | 80.3% | 78.8% | 77.3% | 78.8% (156/198) |
-| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 80.0% | 80.0% | 80.0% | 80.0% (120/150) |
-| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 71.4% | 76.2% | 71.4% | 73.0% (46/63) |
-| Comments that match a known bug (strict precision), all 15 PRs | 40.2% | 40.0% | 36.7% | 38.9% |
-| Inline comments per PR | 9.3 | 9.1 | 9.5 | 9.3 |
+| Measure | Lane 1 | Lane 2 | Lane 3 | Pooled | Second judge |
+| --- | --- | --- | --- | --- | --- |
+| Known bugs caught, all 15 PRs (66 bugs) | 77.3% | 74.2% | 75.8% | 75.8% (150/198) | 79.3% |
+| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 78.0% | 78.0% | 80.0% | 78.7% (118/150) | 80.7% |
+| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 71.4% | 71.4% | 71.4% | 71.4% (45/63) | 73.0% |
+| Comments that match a known bug (strict precision), all 15 PRs | 39.5% | 37.1% | 36.5% | 37.7% | 39.5% |
+| Inline comments per PR | 9.3 | 9.1 | 9.5 | 9.3 | 9.3 |
 
 Time and cost cover the 45 pooled reviews.
 Wall time, from each attempt's recorded start and end, had a median of 11.8 minutes and ranged from 3.5 to 22.4.
@@ -475,6 +476,10 @@ Cost is Claude Code's own `total_cost_usd` for each review: median $4.97, 10th p
 The other 12 are `auth_mode=api` spend.
 
 Pooled noise is not reported.
+The two judges disagree on 7 of the 198 known-bug checks, and in each one only `claude-opus-5-5` counted a match.
+A check of those 7 against the code supported the match in 2, both on one migration's unquoted SQL.
+It rejected 4, where the comment names a different defect in the same code, and left 1 open to either reading.
+The table keeps each judge's own verdicts.
 Three fixes separate 3bab948e from 3911db9e.
 A review whose returned payload passed about 1,000,000 characters now keeps its artifacts.
 The default 40-finding challenge cap is gone.
@@ -508,6 +513,13 @@ These mini runs do not establish causation.
 Its first `RELEASES` entry is the current release: `python3 bench/publish_results.py` writes it into this file and the top-level README, and a bench test fails when either drifts.
 Active scores and the read-only historical release dashboard appear in separate epoch sections.
 The header identifies the latest ledger entry, so committed inputs reproduce the committed page.
+
+## Known bugs in the first comments
+
+`python bench/top_comments.py RUN[,RUN...] ... [--judge PIN]` cuts each scored review to its first 4, 5 and 8
+comments and counts the known bugs left, along with how many comments at each severity matched one.
+It prints the posted order beside the order and labels this checkout would give the same comments,
+and calls no model. It reads one judge's scores, by default the main judge's. A bug counts as kept only when the comment the judge matched to it is kept, not a duplicate of that comment. Each argument is one lane, and a later run in a lane replaces the PRs it reviewed again.
 
 ## What gets written where
 

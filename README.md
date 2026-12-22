@@ -18,7 +18,7 @@ claude plugin install code-gauntlet@code-gauntlet
 
 ## Why Code Gauntlet
 
-- **It catches real bugs.** On a [public benchmark](#benchmark-results) of 15 real PRs with 66 known bugs, it caught 79% of them over three runs, and 73% on the PRs outside our tuning set. <!-- bench:pitch -->
+- **It catches real bugs.** On a [public benchmark](#benchmark-results) of 15 real PRs with 66 known bugs, it caught 76% of them over three runs, and 71% on the PRs outside our tuning set. <!-- bench:pitch -->
 - **Its findings hold up.** Each one is checked against the source, attacked by a skeptical validator, and re-examined by a blind challenger before it can post.
 - **It keeps your PR readable.** When several agents report the same defect, you get one short comment, with a suggested fix when there is one.
 - **It reviews where you work.** It handles GitHub PRs, GitLab MRs, and local changes, in your session or headless in CI.
@@ -155,7 +155,7 @@ The validator and challenger are the two readers of each finding.
 They answer with a fixed verdict, such as confirmed failure, latent defect, or refuted, never a confidence score.
 A latent defect is real but fails only after a future change or under an unusual condition.
 Their two answers settle the final verdict.
-A confirmed failure keeps its severity, and a latent defect drops to low severity.
+A confirmed failure is rated medium or higher, and a latent defect drops to low severity.
 A reader can refute a finding only by citing code, and the plugin checks that citation.
 A security finding is dropped only when both readers refute it.
 If only one reader refutes it, it stays in the report but is not posted.
@@ -163,7 +163,7 @@ Preferences, unverified findings, and complaints about comment wording stay in t
 If verification or validation itself breaks, the report records the gap.
 
 Git blame separates new issues from older ones your changes exposed.
-The older ones drop one severity level and are marked as pre-existing in the report.
+The older ones drop one severity level, though never below medium for a confirmed failure, and are marked as pre-existing in the report.
 When a PR or MR with a posted review gets new commits, an interactive run offers to review only what changed.
 If the earlier reviewed commit is no longer in the branch history, it runs a full review instead.
 
@@ -233,15 +233,16 @@ Scores come from the MIT-licensed [Martian code review benchmark](https://github
 
 <!-- bench:results:begin -->
 We reviewed the same 15 PRs three times on Claude Code 2.1.323, from a session on Sonnet at low effort.
-A pinned judge, `claude-opus-4-5-20251101`, scored every comment.
+A pinned judge, `gpt-6.2-sol`, scored every comment.
+A second judge, `claude-opus-5-5`, scored the same comments as a check.
 
-| Measure | v4.0 |
-| --- | --- |
-| Known bugs caught, all 15 PRs (66 bugs) | 78.8% |
-| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 80.0% |
-| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 73.0% |
-| Comments that match a known bug (strict precision), all 15 PRs | 38.9% |
-| Inline comments per PR | 9.3 |
+| Measure | v4.0 | Second judge |
+| --- | --- | --- |
+| Known bugs caught, all 15 PRs (66 bugs) | 75.8% | 79.3% |
+| Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs) | 78.7% | 80.7% |
+| Known bugs caught, PRs outside our six-PR tuning set (21 bugs) | 71.4% | 73.0% |
+| Comments that match a known bug (strict precision), all 15 PRs | 37.7% | 39.5% |
+| Inline comments per PR | 9.3 | 9.3 |
 
 Eleven of the PRs ran on a pre-release build.
 The fixes made after it matter only for reviews with more than 40 findings, and the four PRs that large were rerun after the fixes.
@@ -250,7 +251,8 @@ Only the reruns count, and the [run history](bench/README.md#measurement-history
 
 The benchmark lists only some of each PR's real problems.
 A comment that matches no known bug may still be valid, and we have not measured how many are.
-The judge and the plugin both use Anthropic models, and same-vendor bias has not been measured here.
+The plugin runs on Anthropic models, so the main judge comes from OpenAI and only the second judge is from Anthropic.
+The second judge scored the plugin higher, and we have not measured whether that is same-vendor bias.
 
 We run the benchmark by hand, not on every release.
 The [run history](bench/README.md#measurement-history) lists the runs behind these numbers, and the [method](bench/MEASUREMENT.md) describes the scoring.

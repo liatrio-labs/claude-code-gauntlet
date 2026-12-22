@@ -1,6 +1,7 @@
 import { defineAgentCall } from './agentCalls.js';
 import { asText } from './wire.js';
 import { modelFor } from './registry.js';
+import { severityRaised } from './groupRanking.js';
 
 export function groupingPrompt(findings) {
   const fold = (text, limit) => {
@@ -9,7 +10,9 @@ export function groupingPrompt(findings) {
   };
   return 'Findings:\n' + findings.map((f) => {
     const range = f.line_end && f.line_end !== f.line_start ? `${f.line_start}-${f.line_end}` : f.line_start;
-    return `- ${f.id} | ${fold(f.file)}:${range} | ${fold(f.severity)} | ${fold(f.title)} | ${fold(f.description, 600)} | Fix: ${fold(f.suggestion, 200)}`;
+    // The raised label sets posting order; the grouper keeps judging the severity it was measured on.
+    const severity = severityRaised(f) ? f.original_severity : f.severity;
+    return `- ${f.id} | ${fold(f.file)}:${range} | ${fold(severity)} | ${fold(f.title)} | ${fold(f.description, 600)} | Fix: ${fold(f.suggestion, 200)}`;
   }).join('\n');
 }
 

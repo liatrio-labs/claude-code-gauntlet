@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from bench.grader import store  # noqa: E402
-from bench.release_scores import RUNS_ROOT, judge_packet  # noqa: E402
+from bench.release_scores import RUNS_ROOT  # noqa: E402
 from bench.runner.epochs import (  # noqa: E402
     GoldenEpoch,
     load_epoch,
@@ -26,7 +26,12 @@ from bench.runner.epochs import (  # noqa: E402
     recorded_epoch_id,
 )
 from bench.runner.ledger import cost_is_billable  # noqa: E402
-from bench.runner.observations import ScorePacket, failed_reviews  # noqa: E402
+from bench.runner.observations import (  # noqa: E402
+    ScorePacket,
+    failed_reviews,
+    judge_score_dir,
+    load_packet,
+)
 from bench.runner.profiles import (  # noqa: E402
     COMMENT_LIMITS,
     bugs_found,
@@ -106,7 +111,7 @@ def scored(
     """The score a run is reported by: its first by ``judge``, on its own bug set."""
     run_dir = runs_root / run_id
     epoch = load_epoch(recorded_epoch_id(read_json(run_dir / "run.json")))
-    return judge_packet(run_dir, epoch.epoch_id, judge), epoch
+    return load_packet(judge_score_dir(run_dir, judge, epoch.epoch_id)), epoch
 
 
 def render(

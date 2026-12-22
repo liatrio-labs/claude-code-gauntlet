@@ -244,6 +244,12 @@ def load_epoch(epoch_id: str | None = None, *, root: Path | None = None) -> Gold
         or spec.primary_profile not in spec.supported_profiles
     ):
         raise ValueError("invalid epoch profile policy")
+    # A score sends the judging and the classifying to one model, by one route.
+    if spec.adjudicator_pin != spec.judge_pin or spec.cross_check_pin == spec.judge_pin:
+        raise ValueError(
+            "the judge must classify its own unmatched comments, "
+            "and the cross-check must be another model"
+        )
     data: dict[str, GoldenPRWire] = {}
     projects: dict[str, str] = {}
     for path in sorted((root / "golden_comments").glob("*.json")):

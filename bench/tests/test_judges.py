@@ -152,7 +152,7 @@ def test_every_scoring_request_is_one_its_judge_accepts(
     assert (result["tp"], result["fp"], result["errors"]) == (claims, 0, [])
     price = judges.JUDGES[pin].prices
     assert verdict["cost_usd"] == pytest.approx(
-        (1000 * price[0] + 100 * price[1]) / 1_000_000
+        (1000 * price["input_tokens"] + 100 * price["output_tokens"]) / 1_000_000
     )
 
 

@@ -697,6 +697,8 @@ def test_current_release_renders_its_published_pool_under_its_own_epoch():
         if row.get("epoch_id") == load_epoch().epoch_id:
             assert f"{row['score_id']} / " in ledger
             assert f"; judge {row['judge_pin']}; " in ledger
+            # One run covers part of a pool, so its own recall must not pass for the pool's.
+            assert report.fmt_pct(row["golden_recall"]) not in release
     assert "current release" not in historical
     assert label not in historical
 

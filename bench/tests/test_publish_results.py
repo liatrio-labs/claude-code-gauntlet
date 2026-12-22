@@ -94,7 +94,7 @@ def test_only_a_pooled_release_whose_runs_are_in_its_epoch_publishes():
     with pytest.raises(ValueError, match="only a pooled release"):
         publish_results.render({"label": "v3.1", "legs": ()}, run_ids)
     other_epoch = publish_results.epoch_run_ids(ROWS, "no-such-epoch")
-    with pytest.raises(ValueError, match="missing from epoch e616e84-v1"):
+    with pytest.raises(ValueError, match="missing from epoch 268e69c-v1"):
         publish_results.render(current, other_epoch)
 
 
@@ -104,7 +104,7 @@ def test_a_second_judge_adds_its_column_and_its_name():
         dataclasses.replace(m, cross_check="12.3%") for m in current.metrics
     )
     with pytest.raises(ValueError, match="second judge needs a value"):
-        _release(metrics=metrics)
+        _release(metrics=metrics, cross_check=None)
     release = _release(metrics=metrics, cross_check="second-model")
     spans = publish_results.render(release, {r for lane in current.lanes for r in lane})
     for span in ("results", "release"):
