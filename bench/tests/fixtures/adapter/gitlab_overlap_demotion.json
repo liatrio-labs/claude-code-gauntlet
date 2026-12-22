@@ -9,7 +9,7 @@
       "position": {
         "position_type": "text",
         "base_sha": "ba5e0000000000000000000000000000000000ba",
-        "head_sha": "43ad0000000000000000000000000000000043ad",
+        "head_sha": "deadbeefcafe1234deadbeefcafe1234deadbeef",
         "start_sha": "57a27000000000000000000000000000000057a2",
         "new_path": "foo.py",
         "new_line": 2,
@@ -21,7 +21,7 @@
       "position": {
         "position_type": "text",
         "base_sha": "ba5e0000000000000000000000000000000000ba",
-        "head_sha": "43ad0000000000000000000000000000000043ad",
+        "head_sha": "deadbeefcafe1234deadbeefcafe1234deadbeef",
         "start_sha": "57a27000000000000000000000000000000057a2",
         "new_path": "foo.py",
         "new_line": 2,
@@ -33,7 +33,7 @@
       "position": {
         "position_type": "text",
         "base_sha": "ba5e0000000000000000000000000000000000ba",
-        "head_sha": "43ad0000000000000000000000000000000043ad",
+        "head_sha": "deadbeefcafe1234deadbeefcafe1234deadbeef",
         "start_sha": "57a27000000000000000000000000000000057a2",
         "new_path": "foo.py",
         "new_line": 4,
@@ -45,7 +45,7 @@
       "position": {
         "position_type": "text",
         "base_sha": "ba5e0000000000000000000000000000000000ba",
-        "head_sha": "43ad0000000000000000000000000000000043ad",
+        "head_sha": "deadbeefcafe1234deadbeefcafe1234deadbeef",
         "start_sha": "57a27000000000000000000000000000000057a2",
         "new_path": "foo.py",
         "new_line": 6,

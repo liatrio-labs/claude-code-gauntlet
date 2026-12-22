@@ -53,7 +53,7 @@ _GH_SHA = "deadbeefcafe1234deadbeefcafe1234deadbeef"
 _GL_BASE = "ba5e0000000000000000000000000000000000ba"
 
 
-_GL_HEAD = "43ad0000000000000000000000000000000043ad"
+_GL_HEAD = _GH_SHA
 
 
 _GL_START = "57a27000000000000000000000000000000057a2"
@@ -633,7 +633,7 @@ def capture(
     assert run.head_calls == ()
     assert forge_factory.calls == [(platform, None)]
     assert [call.method for call in run.fake.calls] == (
-        ["diff", "ensure_available"]
+        ["diff", "ensure_available", "pull_refs"]
         if platform == "github"
         else ["diff", "ensure_available", "ensure_available", "diff_refs"]
     )

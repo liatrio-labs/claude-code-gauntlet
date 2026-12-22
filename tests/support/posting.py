@@ -7,7 +7,7 @@ from pathlib import Path
 
 from gauntlet import proc
 from gauntlet.delivery import post
-from gauntlet.forge import JsonFetch, Platform, PostRequest
+from gauntlet.forge import JsonFetch, Platform, PostRequest, PullRefs
 
 from tests.support.delivery import admitted_stamp
 from tests.support.forge import FakeForge, FakeGitLab
@@ -210,6 +210,9 @@ def invoke_posting(
     arguments=(),
     head="deadbeefcafe\n",
     head_status=0,
+    pull=...,
+    ancestor=False,
+    reviewed_diff=None,
 ):
     path = directory / "findings.json"
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -225,7 +228,10 @@ def invoke_posting(
         "entries": [entries] if entries is not None else None,
         "submissions": submissions,
         "availability": availability,
+        "reviewed_diff": (reviewed_diff, "", 0) if reviewed_diff is not None else None,
     }
+    sha = data.get("sha") if isinstance(data, dict) else None
+    current = sha.strip() if isinstance(sha, str) else SHA
     fake = None
     if configure_forge:
         fake = (
@@ -237,7 +243,7 @@ def invoke_posting(
                         [
                             {
                                 "base_commit_sha": "base1",
-                                "head_commit_sha": "head1",
+                                "head_commit_sha": current,
                                 "start_commit_sha": "start1",
                             }
                         ],
@@ -247,7 +253,11 @@ def invoke_posting(
                 **options,
             )
             if platform == "gitlab"
-            else FakeForge(**options)
+            else FakeForge(
+                pull=PullRefs(current, "b" * 40) if pull is ... else pull,
+                ancestor=ancestor,
+                **options,
+            )
         )
         factory.configure(fake)
     factory_call_start = len(factory.calls)

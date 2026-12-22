@@ -128,6 +128,97 @@ def test_redaction_tokens(prefix: str) -> None:
     assert text.redact_secrets("x " + prefix + "A" * 19) == "x " + prefix + "A" * 19
 
 
+# Payloads are assembled so that no credential-shaped literal sits in the tree.
+_KEY_BODY = "\n".join(["Ab1" * 21 + "A"] * 2 + ["Zz9="])
+_PEM = "-----BEGIN {0}-----\n{1}\n-----END {0}-----"
+SECRETS = {
+    "gitlab-routable": "glpat-" + "Ab1" * 9 + ".01." + "ab1" * 3,
+    "aws-id": "AKIA" + "ABCD" * 4,
+    "aws-secret": "aws_secret_access_key" + ' = "' + "Ab1/" * 10,
+    "slack": "xoxb-" + "123456789012-" + "Ab1" * 8,
+    "slack-app": "xapp-" + "1-A012345-" + "ab1" * 8,
+    "slack-hook": "https://hooks.slack.com/" + "services/T0123/B0123/" + "Ab1" * 8,
+    "discord-hook": "https://discord.com/api/webhooks/" + "1" * 18 + "/" + "Ab1-" * 17,
+    "google": "AIza" + "Ab1-_" * 7,
+    "google-oauth": "ya29." + "Ab1-" * 12,
+    "stripe": "sk_live_" + "Ab1" * 8,
+    "anthropic": "sk-ant-" + "api03-" + "Ab1-" * 12,
+    "openai": "sk-proj-" + "Ab1_" * 12,
+    "npm": "npm_" + "Ab1" * 12,
+    "pypi": "pypi-AgEI" + "Ab1-" * 15,
+    "sendgrid": "SG." + "A" * 22 + "." + "b" * 43,
+    "digitalocean": "dop_v1_" + "ab12" * 16,
+    "vault": "hvs." + "Ab1-" * 8,
+    "jwt": "eyJ" + "Ab1" * 6 + ".eyJ" + "Ab1" * 6 + "." + "Ab1_" * 8,
+    "pem": _PEM.format("RSA PRIVATE KEY", _KEY_BODY),
+    "pem-escaped": _PEM.format("PRIVATE KEY", _KEY_BODY).replace("\n", "\\n"),
+    "pem-truncated": _PEM.format("PRIVATE KEY", "Ab1" * 20).split("\n-----END")[0],
+}
+_ENCRYPTED = "Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,AB12\n\n" + _KEY_BODY
+QUOTED_KEYS = {
+    "encrypted": _PEM.format("RSA PRIVATE KEY", _ENCRYPTED),
+    "encrypted-escaped": _PEM.format("RSA PRIVATE KEY", _ENCRYPTED).replace(
+        "\n", "\\n"
+    ),
+    **{
+        prefix: "\n".join(
+            prefix + line
+            for line in _PEM.format("RSA PRIVATE KEY", _ENCRYPTED).splitlines()
+        )
+        for prefix in ("-", "+", "# ", "// ", " * ", "> ", "12 | ", "12: ")
+    },
+}
+ORDINARY = (
+    "highs_and_lows_over_time_window",
+    "weighs_each_candidate_by_score",
+    "3f786850e387550fdab836ed7e6dc881de23001b",
+    "sha256:" + "ab12" * 16,
+    "sha512-" + "Ab1/" * 21 + "==",
+    "123e4567-e89b-12d3-a456-426614174000",
+    "password" + ' = "correct-horse-battery-staple"',
+    "postgres://postgres:postgres@localhost:5432/test",
+    "AKIA" + "IOSFODNN7EXAMPLE",
+    "risk" + "-proj-allocation-by-quarter-and-region-with-totals-table",
+    "sk-" + "proj-button-primary",
+    "sk_test_mode",
+    "xoxb-" + "token-goes-here-in-config",
+    "The file starts with -----BEGIN " + "PRIVATE KEY----- and the loader reads it.",
+    "https://hooks.slack.com/services/",
+    "npm_config_registry",
+    "hf_transfer",
+)
+
+
+@pytest.mark.parametrize("name", SECRETS)
+def test_redacts_self_identifying_credentials(name: str) -> None:
+    secret = SECRETS[name]
+    assert text.redact_secrets(f"before {secret} after").split() == [
+        "before",
+        "[REDACTED]",
+        "after",
+    ]
+    for prepare in (text.prepare_prose, text.prepare_line, text.prepare_location):
+        assert "Ab1" not in prepare(f"x {secret}") and "REDACTED" in prepare(secret)
+
+
+@pytest.mark.parametrize("name", QUOTED_KEYS)
+def test_redacts_private_keys_quoted_in_code_and_diffs(name: str) -> None:
+    redacted = text.redact_secrets(QUOTED_KEYS[name] + "\nafter")
+    assert "Ab1" not in redacted and "Zz9" not in redacted
+    assert "PRIVATE KEY" not in redacted and redacted.endswith("[REDACTED]\nafter")
+
+
+@pytest.mark.parametrize("name", ["aws-id", "npm", "anthropic"])
+def test_redacts_credentials_after_an_escaped_newline(name: str) -> None:
+    assert text.redact_secrets(f"key:\\n{SECRETS[name]}") == "key:\\n[REDACTED]"
+    assert text.redact_secrets("key:\\nghp_" + "A" * 36) == "key:\\n[REDACTED]"
+
+
+@pytest.mark.parametrize("value", ORDINARY)
+def test_redaction_leaves_ordinary_code_alone(value: str) -> None:
+    assert text.redact_secrets(value) == value
+
+
 @pytest.mark.parametrize("case", VECTORS, ids=[case["id"] for case in VECTORS])
 def test_text_vector(case: TextVector) -> None:
     actual = PREPARERS[case["operation"]](case["input"])
