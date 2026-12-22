@@ -45,37 +45,6 @@ def script(path, text):
     path.chmod(0o755)
 
 
-@pytest.fixture
-def pinned(tmp_path, git_repo, monkeypatch):
-    """A pull request pinned one commit before the head its author ended on."""
-    root, git = git_repo
-    (root / "a.py").write_text("one\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-qm", "base")
-    base = git("rev-parse", "HEAD")
-    git("checkout", "-qb", "feature")
-    (root / "a.py").write_text("one\ntwo\n", encoding="utf-8")
-    (root / "né w.py").write_text("x\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-qm", "reviewed")
-    head = git("rev-parse", "HEAD")
-    git("commit", "-q", "--allow-empty", "-m", "pushed after the review")
-    for key in ("allowFilter", "allowAnySHA1InWant"):
-        git("config", f"uploadpack.{key}", "true")
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.file://{root}.insteadOf")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/octo/widget.git")
-    return {
-        "owner": "octo",
-        "repo": "widget",
-        "pr_number": 7,
-        "head_sha": head,
-        "base_sha": base,
-        "base_ref": "main",
-        "checkout": "commit",
-    }
-
-
 # The author opened the pull request, finished its description, and rewrote it after review.
 EDITED = {
     "createdAt": "2025-01-01T11:00:00Z",

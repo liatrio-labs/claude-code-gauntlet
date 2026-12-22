@@ -130,6 +130,17 @@ def test_a_grader_that_never_decides_is_an_error_not_a_grade(change):
     assert "last reply" in model.sent[-1]
 
 
+def test_a_review_is_graded_at_its_commit_after_the_pull_request_moved(
+    pinned, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(grade, "WORKSPACE", tmp_path / "workspace")
+    # A pull request of the first set, which a new run would refuse once it had moved.
+    meta = {k: v for k, v in pinned.items() if k != "checkout"}
+    _, change = grade._reviewed(meta)(tmp_path / "tree")
+    assert "a.py:2:two" in change.search("two")
+    assert "+two" in change.show_diff("a.py")
+
+
 def job(change, keep, comments=1, monkeypatch=None):
     monkeypatch.setattr(grade.mirrors, "remove_worktree", lambda mirror, tree: None)
     return grade.Job(

@@ -168,6 +168,10 @@ def grade_jobs(jobs: Iterable[Job], pin: str, route: Route, meter: Meter) -> int
 
 
 def _reviewed(meta: dict) -> Callable[[Path], tuple[Path, Change]]:
+    # The review is done, so it is graded at its own commit even when the pull request has
+    # moved since.
+    meta = {**meta, "checkout": "commit"}
+
     def checkout(tree: Path) -> tuple[Path, Change]:
         mirror = mirrors.checkout(meta, WORKSPACE / "mirrors", tree)
         diff = subprocess.run(
