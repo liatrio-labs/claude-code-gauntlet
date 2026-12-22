@@ -282,6 +282,8 @@ export const DISCOVERY_REVIEWERS = deepFreeze([
     objective: 'Focus on the supplied uncovered regions and fact cards; report any defect you find, including findings anchored outside the assignment.',
     tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },
 ].map(discoveryReviewer));
+// A supplemental reviewer only follows up on what these leave uncovered.
+const PRIMARY_AGENT_TYPES = deepFreeze([...DIMENSIONS, ...DISCOVERY_REVIEWERS.filter((row) => row.dispatch === 'parallel')].map((row) => row.agentType));
 export const DISCOVERY_AGENT_TYPES = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map(row => row.agentType))]);
 
 export const VERIFY_REFERENCE_FIELDS = deepFreeze(Object.keys(SOURCE_REFERENCE.properties));
@@ -641,7 +643,8 @@ export function modelProfile(row) {
   const profile = { ...PROFILE_DEFAULTS, ...row };
   if (!['finding', 'issue', 'off'].includes(profile.challenge)
     || !validInlineBar(profile.inlineBar)
-    || !(profile.reviewers === null || profileList(profile.reviewers, DISCOVERY_AGENT_TYPES))) {
+    || !(profile.reviewers === null || (profileList(profile.reviewers, DISCOVERY_AGENT_TYPES)
+      && profile.reviewers.some((type) => PRIMARY_AGENT_TYPES.includes(type))))) {
     throw new Error('Invalid model profile pipeline settings');
   }
   return profile;

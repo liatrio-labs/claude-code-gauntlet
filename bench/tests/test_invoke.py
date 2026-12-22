@@ -269,6 +269,7 @@ def test_the_wait_script_looks_in_the_temp_folder_a_review_uses(tmp_path):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
     )
     assert found.stdout.split("\n")[0] == str(tasks)

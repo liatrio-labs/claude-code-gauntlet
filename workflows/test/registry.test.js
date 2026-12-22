@@ -42,6 +42,7 @@ test('model profile rows are deep-frozen and reject invalid settings', () => {
     { extra: true }, { effort: { validator: 'extreme' } },
     { challenge: 'sometimes' }, { inlineBar: [{ agents: 0 }] },
     { inlineBar: [{ consequences: ['unknown'] }] }, { reviewers: ['bug-detector'] }, { reviewers: [] }, { inlineBar: [] },
+    { reviewers: ['code-gauntlet:gap-hunter'] },
   ]) assert.throws(() => modelProfile({ ...row, ...overrides }), /Invalid model profile/);
 });
 

@@ -255,8 +255,12 @@ export async function discover(ctx, input) {
   const roster = agentSpecs();
   const profileSkipped = roster.filter((spec) => reviewers !== null && !reviewers.includes(spec.agentType))
     .map((spec) => spec.agentType);
-  const activeSpecs = roster.filter((spec) => !profileSkipped.includes(spec.agentType) && agentActive(spec, agentFlags));
-  const specs = activeSpecs.filter((spec) => spec.dispatch === 'parallel');
+  const listed = roster.filter((spec) => !profileSkipped.includes(spec.agentType));
+  const inScope = listed.filter((spec) => agentActive(spec, agentFlags));
+  const isPrimary = (spec) => spec.dispatch === 'parallel';
+  // Light scope narrows a reviewer list but never empties it, or the review would pass with nobody reviewing.
+  const activeSpecs = inScope.some(isPrimary) ? inScope : listed;
+  const specs = activeSpecs.filter(isPrimary);
   const inventory = inp.removedTests || { status: 'unavailable', items: [], omitted: 0, reason: 'inventory not supplied' };
   const auditDispatched = specs.some((spec) => spec.agentType === AGENT_TYPE_TEST_ANALYZER);
   const auditExcluded = profileSkipped.includes(AGENT_TYPE_TEST_ANALYZER);
