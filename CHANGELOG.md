@@ -2,6 +2,41 @@
 
 <!-- version list -->
 
+## v4.4.0 (2026-12-22)
+
+### Bug Fixes
+
+- Keep class-based hosts intact when recording a review
+  ([#643](https://github.com/liatrio-labs/claude-code-gauntlet/pull/643),
+  [`f039041`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f0390414592e095f6d3cab22425c7e2418e60ca7))
+
+- **runner**: Refuse a partial record and keep a stopped review off disk
+  ([#643](https://github.com/liatrio-labs/claude-code-gauntlet/pull/643),
+  [`f039041`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f0390414592e095f6d3cab22425c7e2418e60ca7))
+
+### Chores
+
+- **runner**: Resend a rejected answer once and keep every save whole
+  ([#643](https://github.com/liatrio-labs/claude-code-gauntlet/pull/643),
+  [`f039041`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f0390414592e095f6d3cab22425c7e2418e60ca7))
+
+- **runner**: Run and replay the review pipeline from a terminal
+  ([#643](https://github.com/liatrio-labs/claude-code-gauntlet/pull/643),
+  [`f039041`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f0390414592e095f6d3cab22425c7e2418e60ca7))
+
+### Features
+
+- Add a host interface that runs and replays the built pipeline
+  ([#643](https://github.com/liatrio-labs/claude-code-gauntlet/pull/643),
+  [`f039041`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f0390414592e095f6d3cab22425c7e2418e60ca7))
+
+### Testing
+
+- Check hosts against one contract and replay stored reviews
+  ([#643](https://github.com/liatrio-labs/claude-code-gauntlet/pull/643),
+  [`f039041`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f0390414592e095f6d3cab22425c7e2418e60ca7))
+
+
 ## v4.3.1 (2026-12-22)
 
 ### Bug Fixes
