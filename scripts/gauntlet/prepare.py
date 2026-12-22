@@ -467,7 +467,12 @@ def _planted_link(path: str, repo_root: str) -> bool:
             current = step
             continue
         followed += 1
-        if confined(current, repo_root) or followed > _MAX_LINKS:
+        # Windows spells a followed path differently, so compare the folders themselves.
+        inside = any(
+            os.path.samefile(folder, repo_root)
+            for folder in (current, *current.parents)
+        )
+        if inside or followed > _MAX_LINKS:
             return True
         target = current / os.readlink(step)
         current, rest = (
