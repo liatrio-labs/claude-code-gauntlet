@@ -1155,9 +1155,9 @@ class InvokeReviewTest(InvokeTestBase):
         calls = []
         real = invoke._iter_new_wf_records
 
-        def counting(claude_home, baseline):
+        def counting(claude_home, baseline, worktree=None):
             calls.append(1)
-            return real(claude_home, baseline)
+            return real(claude_home, baseline, worktree)
 
         with patch.object(invoke, "_iter_new_wf_records", counting):
             res = self._run("all_degraded_then_ok")
@@ -1341,7 +1341,7 @@ class PluginIdentityGuardTest(InvokeTestBase):
             home
             / "config"
             / "projects"
-            / "fake"
+            / invoke._project_slug(self.worktree)
             / "sess"
             / "workflows"
             / "wf_by_name.json"
@@ -1914,6 +1914,18 @@ class WorkflowScriptPathScanTest(unittest.TestCase):
         )
         paths = invoke._new_workflow_script_paths(self.home, baseline)
         self.assertEqual(paths, ["/stale/new/workflows/pipeline.js"])
+
+    def test_another_review_sharing_the_login_is_not_this_ones(self):
+        mine = Path(self.tmp) / "mine" / "worktree"
+        theirs = Path(self.tmp) / "theirs" / "worktree"
+        for worktree in (mine, theirs):
+            self.wf_dir = (
+                self.home / "config" / "projects" / invoke._project_slug(worktree)
+            )
+            self.wf_dir.mkdir(parents=True)
+            self._write(f"wf_{worktree.parent.name}.json", {"scriptPath": "/x.js"})
+        found = [p.name for p, _ in invoke._iter_new_wf_records(self.home, {}, mine)]
+        self.assertEqual(found, ["wf_mine.json"])
 
     def test_nested_wrapper_script_path_extracted(self):
         self._write(

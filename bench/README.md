@@ -346,6 +346,15 @@ A run can use one Claude login of its own instead of a token. Sign in once with
 `<folder>`, and start the run with `BENCH_CLAUDE_HOME=<home>`. The children get no token.
 `run.json` records the folder's name as `claude_login`, and a resume on another login is refused.
 
+### What a review can reach
+
+Every review runs with claude.ai connectors off, every MCP tool denied and, on macOS, inside a
+`sandbox-exec` profile (`bench/runner/isolation.py`). It can use its own run folder, the git
+mirrors, the plugin, its login and installed language runtimes. The rest of the home folder, other
+runs and this repository's `bench/` folder, with the answer keys and `bench/.env`, are closed to
+it. Elsewhere a run refuses to start unless `BENCH_ALLOW_OPEN_DISK=1` is set, which suits a
+disposable machine that holds nothing private. `run.json` records the choice as `isolation`.
+
 ### Why subscription mode strips env vars
 
 Claude Code resolves credentials in a fixed order — cloud providers

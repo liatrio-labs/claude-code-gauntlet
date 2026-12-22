@@ -29,6 +29,7 @@ from bench.runner import (  # noqa: E402
     anchors,
     checkpoint,
     invoke,
+    isolation,
     ledger,
     mirrors,
     pinned_gh,
@@ -317,6 +318,10 @@ def check_prereqs(
     workspace_dir = Path(workspace_dir if workspace_dir is not None else WORKSPACE)
     env = os.environ if env is None else env
     failures = []
+    try:
+        isolation.isolation_mode(env)
+    except isolation.IsolationError as exc:
+        failures.append(str(exc))
 
     claude_bin = shutil.which("claude")
     if not claude_bin:
@@ -653,7 +658,9 @@ def _run_prs(
                 )
             _collect_artifacts(output_dir, pr_dir)
             if not anchor:
-                invoke.collect_workflow_records(claude_home, pr_dir, wf_baseline)
+                invoke.collect_workflow_records(
+                    claude_home, pr_dir, wf_baseline, worktree
+                )
                 from bench.runner.stages import collect_trace
 
                 collect_trace(pr_dir)
@@ -826,6 +833,7 @@ def _write_manifest(run_dir, run_id, tier, urls, timeout_s, args):
         # Every child authenticates, so scoring needs the credential mode for every run.
         "child_auth": child_auth,
         "claude_login": _claude_login_name(),
+        "isolation": isolation.isolation_mode(os.environ),
         "fidelity": args.fidelity,
         "invocation": invocation,
         "env_fingerprint": env_fingerprint,
