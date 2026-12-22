@@ -14,17 +14,25 @@ from bench.runner.epochs import (
     load_epoch,
     read_json,
 )
-from bench.sets import build_aacr, build_secprbench, builder, detectable
+from bench.sets import (
+    build_aacr,
+    build_secprbench,
+    build_web_security,
+    builder,
+    detectable,
+)
 
 SET = load_epoch("aacr-v1")
 SPLITS = {name: list(urls) for name, urls in SET.subsets.items()}
 SECURITY = "secprbench-v1"
+# Each machine builds these, so their shas.json can be missing.
+BUILT = {SECURITY, build_web_security.SEED}
 
 
 def test_every_set_is_scored_by_the_same_judges_and_scorer():
     default = load_epoch()
-    for epoch_id in epoch_roots():
-        if epoch_id == SECURITY and not (SETS_ROOT / "secprbench/shas.json").is_file():
+    for epoch_id, root in epoch_roots().items():
+        if epoch_id in BUILT and not (root / "shas.json").is_file():
             continue
         epoch = load_epoch(epoch_id)
         assert epoch.epoch_id == epoch_id
@@ -128,6 +136,55 @@ def test_the_security_split_separates_projects_and_mixes_in_repaired_changes():
             assert abs(repaired - size / 4) < 1.5
 
 
+def test_the_web_split_is_the_one_the_builder_makes_and_shares_no_project():
+    root = SETS_ROOT / "web-security"
+    cases = build_web_security.numbered(read_json(root / "cases.json"))
+    items = [
+        builder.Item(url, c["repo"], c["language"], len(c["bugs"]))
+        for url, c in cases.items()
+    ]
+    subsets = read_json(root / "subsets.json")
+    sides = builder.split(items, build_web_security.SEED, by_known_bugs=True)
+    assert sides == subsets
+    assert {name: len(urls) for name, urls in subsets.items()} == {
+        "tuning": 36,
+        "held-out": 74,
+    }
+    tuning, held_out = (
+        {cases[url]["repo"].lower() for url in urls} for urls in subsets.values()
+    )
+    others = {
+        "{owner}/{repo}".format(**pin).lower()
+        for epoch in (load_epoch(), SET)
+        for pin in epoch.shas.values()
+    } | {
+        "/".join(url.split("/")[3:5]).lower()
+        for urls in read_json(SETS_ROOT / "secprbench/subsets.json").values()
+        for url in urls
+    }
+    assert not tuning & held_out and not (tuning | held_out) & others
+
+
+def test_a_web_change_is_its_own_commit_and_message(git_repo, tmp_path):
+    root, git = git_repo
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    git("commit", "-q", "--allow-empty", "-m", "Add export", "-m", "Closes #1")
+    head, base = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^1")
+    url = "https://github.com/acme/shop/pull/900007"
+    assert build_web_security.pins(str(root), {url: head}, tmp_path / "mirrors") == {
+        url: {
+            "owner": "acme",
+            "repo": "shop",
+            "pr_number": 900007,
+            "head_sha": head,
+            "base_sha": base,
+            "base_ref": "main",
+            "checkout": "built",
+            "description": {"title": "Add export", "body": "Closes #1"},
+        }
+    }
+
+
 def test_a_run_on_a_set_that_is_not_built_says_how_to_build_it(
     tmp_path, monkeypatch, capsys
 ):
@@ -184,10 +241,11 @@ def test_only_the_code_tells_a_repaired_change_from_the_original(
     pins = build_secprbench.mirror_changes(
         row["repo_url"], [original, repaired], tmp_path
     )
-    assert pins[0] == {"head_sha": head, "base_sha": base}
+    assert pins[0] == (head, base)
     seen = []
     for pin in pins:
-        meta = {**pinned, **pin, "checkout": "built", "description": {"title": "t"}}
+        commits = dict(zip(("head_sha", "base_sha"), pin, strict=True))
+        meta = {**pinned, **commits, "checkout": "built", "description": {"title": "t"}}
         assert pinned_gh.description(meta) == {"title": "t"}
         tree = tmp_path / "tree"
         mirror = mirrors.checkout(meta, tmp_path, tree)
@@ -210,9 +268,7 @@ def test_only_the_code_tells_a_repaired_change_from_the_original(
         # The fix and the other version are not in reach of a reviewer who lists history.
         assert not show("for-each-ref").stdout
         held = ("--no-lazy-fetch", "cat-file", "-e")
-        assert (
-            show(*held, fix).returncode and not show(*held, pin["head_sha"]).returncode
-        )
+        assert show(*held, fix).returncode and not show(*held, pin[0]).returncode
         mirrors.remove_worktree(mirror, tree)
     assert seen[0] == seen[1]
 

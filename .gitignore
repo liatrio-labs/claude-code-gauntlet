@@ -50,6 +50,9 @@ bench/sets/secprbench/golden_comments/
 bench/sets/secprbench/source/
 bench/sets/secprbench/reviewer_spread.json
 bench/sets/secprbench/shas.json
+# Built from cases.json, with the commit messages of other projects.
+bench/sets/web-security/golden_comments/
+bench/sets/web-security/shas.json
 bench/.env
 probes/
 

@@ -84,8 +84,8 @@ general reviewer comments more, so its false alarms vary more.
 - The isolation stops a reviewer from meeting the answer, not from hunting for it. One that fetches
   from GitHub, or searches the mirror's unnamed objects, can still find the fix.
 - The languages are C, C++ and Rust. The set says nothing about web applications: it has almost
-  no injection, cross-site scripting or missing authorization. The other two bug sets have 24
-  security bugs between them, 20 of them in other languages, which is too few to tune on.
+  no injection, cross-site scripting or missing authorization. The
+  [web security set](../web-security/README.md) covers those.
 - The fixes are public and date from January 2025 to June 2026, so a current model may have seen
   them. Compare designs on the same model, and do not read a score as performance on new code.
 - A repaired change can have another real bug that nobody recorded. Read or grade the comments
