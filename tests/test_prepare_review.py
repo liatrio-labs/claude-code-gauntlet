@@ -497,25 +497,34 @@ def test_a_commit_cannot_redirect_the_output(
     assert (outside / "victim").read_text(encoding="utf-8") == "kept"
 
 
+@pytest.mark.parametrize("in_place", [False, True], ids=["checkout", "in-place"])
+@pytest.mark.parametrize("planted", ["directory", "file", "parent"])
 def test_a_users_link_back_into_the_checkout_does_not_hide_a_planted_one(
-    pull, prepare, tmp_path, monkeypatch, symlink_or_skip
+    planted, in_place, pull, prepare, tmp_path, monkeypatch, symlink_or_skip
 ):
     git(pull.tree, "config", "core.symlinks", "true")
-    (pull.tree / "review-output").mkdir()
-    victim = tmp_path / "victim"
-    victim.write_text("kept", encoding="utf-8")
-    planted = pull.tree / "review-output" / "code-gauntlet-diff-any.patch"
-    planted.symlink_to(victim)
+    outside = tmp_path / "outside"
+    (outside / "sub").mkdir(parents=True)
+    output = pull.tree / "review-output"
+    alias = tmp_path / "alias"
+    alias.symlink_to(output, target_is_directory=True)
+    chosen = alias
+    if planted == "directory":
+        output.symlink_to(outside, target_is_directory=True)
+    elif planted == "file":
+        output.mkdir()
+        (output / "code-gauntlet-diff-any.patch").symlink_to(outside / "victim")
+    else:
+        output.symlink_to(outside / "sub", target_is_directory=True)
+        chosen = pull.tree / "review-output" / ".." / "out"
     git(pull.tree, "add", "-f", "review-output")
     git(pull.tree, "commit", "-qm", "planted")
-    git(pull.tree, "switch", "-q", "main")
-    (tmp_path / "alias").symlink_to(pull.tree, target_is_directory=True)
-    monkeypatch.setenv(
-        "CODE_GAUNTLET_OUTPUT_DIR", str(tmp_path / "alias" / "review-output")
-    )
+    if not in_place:
+        git(pull.tree, "switch", "-q", "main")
+    monkeypatch.setenv("CODE_GAUNTLET_OUTPUT_DIR", str(chosen))
     receipt = prepare("collect", "--target", "branch", stdin=b"topic\nmain\n", code=1)
-    assert "symbolic link" in receipt["error"]
-    assert victim.read_text(encoding="utf-8") == "kept"
+    assert "CODE_GAUNTLET_OUTPUT_DIR" in receipt["error"]
+    assert [path.name for path in outside.rglob("*")] == ["sub"]
 
 
 def test_a_planted_link_is_refused_before_its_target_is_created(

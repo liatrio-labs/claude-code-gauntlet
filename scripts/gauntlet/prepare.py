@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal, TypedDict, cast, get_args
 
 from gauntlet import branch, stale
@@ -66,6 +67,7 @@ _AI_MARKERS = re.compile(
     re.IGNORECASE,
 )
 _SCAN_BYTES = 1_000_000
+_MAX_LINKS = 40
 
 RISK_PROMPT = """\
 Rate the risk of every changed file in this review. The diff is saved at the path given.
@@ -449,32 +451,43 @@ def _place_tree(target_sha: str, config: ConfigPayload, what: str) -> bool:
     return True
 
 
+def _planted_link(path: str, repo_root: str) -> bool:
+    """Say whether following ``path`` crosses a link that sits inside the checkout.
+
+    A commit can plant such a link. The user's own links outside are followed, because
+    one may lead back in.
+    """
+    whole = Path(repo_root, path)
+    current, rest = Path(whole.anchor), list(reversed(whole.parts[1:]))
+    followed = 0
+    while rest:
+        name = rest.pop()
+        step = current.parent if name == ".." else current / name
+        if name == ".." or not step.is_symlink():
+            current = step
+            continue
+        followed += 1
+        if confined(current, repo_root) or followed > _MAX_LINKS:
+            return True
+        target = current / os.readlink(step)
+        current, rest = (
+            Path(target.anchor),
+            [*rest, *reversed(target.parts[1:])],
+        )
+    return False
+
+
 def _refuse_links(repo_root: str, chosen: str, output_dir: str | None = None) -> None:
     """Refuse links in the checkout that would send this run's files somewhere else.
 
-    ``chosen`` is the directory as configured and ``output_dir`` what it resolved to
-    before the reviewed commit was in place, or None before it is created. A commit can
-    plant a link at either.
+    ``chosen`` is the directory as configured. ``output_dir`` is what it resolved to
+    before the reviewed commit was in place, or None before it is created.
     """
-    linked = False
-    path = os.path.abspath(os.path.join(repo_root, chosen))
-    while not (os.path.exists(path) and os.path.samefile(path, repo_root)):
-        linked = linked or os.path.islink(path)
-        parent = os.path.dirname(path)
-        if parent == path:
-            # The path is outside the checkout, so its links are the user's own, but
-            # one may lead back in, where a commit can plant links.
-            if output_dir is None or not confined(output_dir, repo_root):
-                return
-            linked = False
-            break
-        path = parent
+    linked = _planted_link(chosen, repo_root)
     if not linked and output_dir is not None:
-        linked = (
-            not os.path.isdir(output_dir)
-            or os.path.normcase(os.path.realpath(output_dir))
-            != os.path.normcase(os.path.normpath(output_dir))
-            or any(
+        linked = not os.path.isdir(output_dir) or (
+            confined(output_dir, repo_root)
+            and any(
                 os.path.islink(os.path.join(output_dir, name))
                 for name in os.listdir(output_dir)
             )
