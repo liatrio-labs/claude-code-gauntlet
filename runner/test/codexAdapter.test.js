@@ -45,6 +45,9 @@ test('a call sends the agent, the task and a strict schema, and returns the answ
   assert.ok(settings.includes('model_reasoning_effort="high"'));
   assert.deepEqual(sent.required, ['n', 'note']);
   assert.match(stdin, /Find the bug\./);
+  assert.ok(stdin.startsWith('Review correctness and error handling in changed code'));
+  assert.match(stdin, /`rg`/);
+  assert.ok(!argv.includes('shell_tool'));
   assert.doesNotMatch(stdin, /^---|must also satisfy this schema/);
   assert.equal(existsSync(argv[argv.indexOf('--output-schema') + 1]), false);
 });
@@ -65,6 +68,14 @@ test('a child can read only listed folders and loads nothing of the user', async
   }
   // A sandbox mode would override the permission profile.
   assert.ok(!argv.includes('--sandbox') && !argv.includes('-s'));
+});
+
+test('an agent without tools gets no shell', async () => {
+  const fake = fakeCodex([message({ n: 1 }), done]);
+  await call(fake, { agentType: 'code-gauntlet:grouper' });
+  const { argv, stdin } = fake.seen();
+  for (const name of ['shell_tool', 'unified_exec']) assert.equal(argv[argv.indexOf(name) - 1], '--disable', name);
+  assert.match(stdin, /Run no commands/);
 });
 
 test('a rule the strict schema cannot say goes into the prompt', async () => {
@@ -95,7 +106,7 @@ test('an agent that runs commands or writes files is refused', async () => {
 
 test('the review command sends a finished input to Codex and reports why it stopped', () => {
   execFileSync('git', ['init', '-q', repoRoot]);
-  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one'], { cwd: repoRoot });
+  execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one'], { cwd: repoRoot });
   const fake = fakeCodex([failed('Not logged in')]);
   const input = join(fake.folder, 'input.json');
   // The first model call has to be reached, so the input is a real one.

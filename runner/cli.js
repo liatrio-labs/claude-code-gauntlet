@@ -14,7 +14,8 @@ const USAGE = `usage: cli.js replay RECORD.json [--pipeline FILE] [--output-dir 
        cli.js review INPUT.json --host codex --model NAME
 
 replay  Run a recorded review again without calling a model, and compare the result.
-review  Run a review from a finished pipeline input file. Every agent uses the named model.
+review  Run a review from a finished pipeline input file. Every agent uses the named model. It stops
+        at the first call that needs a script, so it cannot finish a whole review yet.
 `;
 
 const ADAPTERS = { codex: codexAdapter };

@@ -6,6 +6,8 @@ const COPIED = ['type', 'description', 'enum', 'const', 'pattern', 'minLength', 
 const STRUCTURAL = ['properties', 'required', 'additionalProperties', 'items'];
 // Dropping these changes nothing a model could act on.
 const NOTES = ['$comment', 'title', 'default', '$schema'];
+// The pipeline's alternatives repeat these from the object around them, so nothing is lost with it.
+const REPEATED = ['type', 'description', 'oneOf', 'anyOf', ...STRUCTURAL, ...NOTES];
 
 const isObject = (schema) => schema.type === 'object';
 const acceptsNull = (schema) => schemaErrors(null, schema).length === 0;
@@ -22,6 +24,7 @@ export function toStrict(original) {
   const convert = (schema) => {
     const branches = alternatives(schema);
     if (branches) {
+      if ((schema.oneOf && schema.anyOf) || Object.keys(schema).some((key) => !REPEATED.includes(key))) lossy = true;
       return { ...(schema.description ? { description: schema.description } : {}), anyOf: branches.map(convert) };
     }
     if (!schema.type) throw new Error('a schema without a type has no strict form');

@@ -204,8 +204,8 @@ Rules that form cannot say go into the prompt, and every answer is checked again
 Commands Codex runs can read the reviewed folder, the output folder and installed tools, with no writes and no
 network, so Codex's login file is out of their reach. They get the git history through a temporary git folder
 without the repository's git configuration, which can hold a token. A secret in the reviewed folder itself, such
-as an untracked `.env`, stays readable. Codex still loads the user's own `~/.codex/AGENTS.md`; no setting turns
-that off. The pipeline's helper agents, which only run scripts or save files, are refused, so an input that
+as an untracked `.env`, stays readable. Codex still loads the user's own `~/.codex/AGENTS.md`; no setting turned
+that off in Codex 0.179.0. The pipeline's helper agents, which only run scripts or save files, are refused, so an input that
 needs one stops with an error.
 
 ### JS lint

@@ -43,7 +43,7 @@ export function buildPrompt(agent, prompt, schema, lossy) {
     ...(lossy ? [`The object, without those nulls, must also satisfy this schema:\n\n${JSON.stringify(schema)}`] : [])].join('\n\n');
 }
 
-export function buildCommand({ program, model, effort, schemaPath, repoRoot, readable, history }) {
+export function buildCommand({ program, model, effort, shell, schemaPath, repoRoot, readable, history }) {
   // A listed path is all a child can read: Codex's login, SSH keys and other projects are not on it.
   // The closest listed parent decides, so hiding a git folder leaves its listed objects readable.
   const access = Object.fromEntries([...[':minimal', repoRoot, ...readable, ...TOOL_ROOTS.filter((path) => existsSync(path))].map((path) => [path, 'read']),
@@ -63,6 +63,7 @@ export function buildCommand({ program, model, effort, schemaPath, repoRoot, rea
   };
   return [program, 'exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--no-subagents',
     '--disable', 'apps', '--disable', 'plugins', '--disable', 'hooks',
+    ...(shell ? [] : ['--disable', 'shell_tool', '--disable', 'unified_exec']),
     '--model', model, '--output-schema', schemaPath, '--cd', repoRoot,
     ...Object.entries(settings).flatMap(([key, value]) => ['--config', `${key}=${value}`]), '-'];
 }
@@ -81,7 +82,7 @@ export function readEvents(stdout) {
   return { answer, usage, error };
 }
 
-// `model` is used for every call. A default per role waits for the port's own model map.
+// `model` is used for every call, whatever model the pipeline named, since it names Claude's.
 // `readable` lists folders outside the repository that agents must read, such as the output folder.
 // `history` comes from shareHistory.
 export function codexAdapter({ model, repoRoot, history, readable = [], program = 'codex' }) {
@@ -99,7 +100,7 @@ export function codexAdapter({ model, repoRoot, history, readable = [], program 
         const schemaPath = join(folder, 'schema.json');
         await writeFile(schemaPath, JSON.stringify(strict.schema));
         const { exitCode, stdout, stderr } = await runProcess({
-          argv: buildCommand({ program, model, effort: agent.effort, schemaPath, repoRoot, readable, history }),
+          argv: buildCommand({ program, model, effort: agent.effort, shell: agent.tools.length > 0, schemaPath, repoRoot, readable, history }),
           cwd: repoRoot, stdin: buildPrompt(agent, prompt, schema, strict.lossy), signal,
         });
         const { answer, usage, error } = readEvents(stdout);

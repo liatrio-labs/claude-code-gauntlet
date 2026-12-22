@@ -6,7 +6,7 @@ import { schemaErrors } from '../../workflows/host/pipelineHost.js';
 import { fromStrict, toStrict } from '../codex/strictSchema.js';
 
 // Calls that only run a command or write a file. The runner does that work itself.
-const HELPERS = ['discover:plan', 'verify', 'persist:writer', 'persist:entries', 'persist:assemble'];
+const HELPERS = ['discover:plan', 'refutations', 'verify', 'persist:writer', 'persist:entries', 'persist:assemble'];
 const requests = AGENT_CALLS.filter((call) => !HELPERS.includes(call.name))
   .flatMap((call) => call.variants().map((inputs, index) => ({ name: `${call.name}[${index}]`, schema: call.schemaFor(...inputs) })));
 
@@ -82,6 +82,9 @@ test('a rule the strict form cannot say is reported', () => {
   assert.equal(toStrict(schema).lossy, false);
   assert.equal(toStrict({ ...schema, allOf: [{ required: ['a'] }] }).lossy, true);
   assert.equal(toStrict({ ...schema, anyOf: [{ required: ['a'] }] }).lossy, true);
+  const branch = { type: 'object', properties: { a: { type: 'string' } } };
+  assert.equal(toStrict({ oneOf: [branch] }).lossy, false);
+  assert.equal(toStrict({ oneOf: [branch], not: { required: ['a'] } }).lossy, true);
   assert.throws(() => toStrict({ type: 'object', properties: { open: { type: 'object' } } }), /no strict form/);
 });
 
