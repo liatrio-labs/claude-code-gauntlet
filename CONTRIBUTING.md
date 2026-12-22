@@ -192,6 +192,22 @@ node workflows/test/tools/stored_review.mjs <session>/workflows/wf_<id>.json --o
 node runner/cli.js replay /tmp/record.json
 ```
 
+`runner/codex/` is the first host adapter. It starts one `codex exec` for each agent call and uses the login
+Codex already has. The command takes a finished pipeline input and a model, and it has no default model:
+
+```bash
+node runner/cli.js review input.json --host codex --model NAME
+```
+
+The adapter sends the agent's own file as prompt text and rewrites each schema to the strict form Codex accepts.
+Rules that form cannot say go into the prompt, and every answer is checked against the original schema.
+Commands Codex runs can read the reviewed folder, the output folder and installed tools, with no writes and no
+network, so Codex's login file is out of their reach. They get the git history through a temporary git folder
+without the repository's git configuration, which can hold a token. A secret in the reviewed folder itself, such
+as an untracked `.env`, stays readable. Codex still loads the user's own `~/.codex/AGENTS.md`; no setting turns
+that off. The pipeline's helper agents, which only run scripts or save files, are refused, so an input that
+needs one stops with an error.
+
 ### JS lint
 
 CI and contributors run the same `python3 workflows/test/tools/biome_check.py`; the operational

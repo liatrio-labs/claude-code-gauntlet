@@ -5,12 +5,19 @@ import { constants, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadPipeline } from '../workflows/host/pipelineHost.js';
+import { codexAdapter } from './codex/adapter.js';
+import { shareHistory } from './gitHistory.js';
 import { replayRecord } from './replay.js';
+import { runReview } from './review.js';
 
 const USAGE = `usage: cli.js replay RECORD.json [--pipeline FILE] [--output-dir DIR]
+       cli.js review INPUT.json --host codex --model NAME
 
 replay  Run a recorded review again without calling a model, and compare the result.
+review  Run a review from a finished pipeline input file. Every agent uses the named model.
 `;
+
+const ADAPTERS = { codex: codexAdapter };
 
 async function replay([recordPath], options, signal) {
   const record = JSON.parse(await readFile(recordPath, 'utf8'));
@@ -18,12 +25,31 @@ async function replay([recordPath], options, signal) {
   return replayRecord({ record, pipeline: loadPipeline(options.pipeline), outputDir, signal });
 }
 
-function parse(argv) {
-  const { positionals: [command, ...rest], values } = parseArgs({
-    args: argv, allowPositionals: true, options: { pipeline: { type: 'string' }, 'output-dir': { type: 'string' } },
-  });
-  if (command !== 'replay' || rest.length !== 1) throw new Error('expected: replay RECORD.json');
-  return { rest, values };
+async function review([inputPath], { host, model }, signal) {
+  const args = JSON.parse(await readFile(inputPath, 'utf8'));
+  const history = await shareHistory(args.repoRoot, signal);
+  try {
+    const adapter = ADAPTERS[host]({ model, repoRoot: args.repoRoot, history, readable: [args.outputDir] });
+    const { envelope, ...result } = await runReview({ args, adapter, signal });
+    return { ...result, outputDir: args.outputDir };
+  } finally {
+    await history.remove();
+  }
+}
+
+const COMMANDS = {
+  replay: { run: replay, options: { pipeline: { type: 'string' }, 'output-dir': { type: 'string' } }, required: [] },
+  review: { run: review, options: { host: { type: 'string' }, model: { type: 'string' } }, required: ['host', 'model'] },
+};
+
+function parse([name, ...argv]) {
+  const command = Object.hasOwn(COMMANDS, name ?? '') ? COMMANDS[name] : null;
+  if (!command) throw new Error('expected a command: replay or review');
+  const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: command.options });
+  if (positionals.length !== 1) throw new Error(`${name} takes one file`);
+  for (const option of command.required) if (!values[option]) throw new Error(`${name} needs --${option}`);
+  if (values.host && !Object.hasOwn(ADAPTERS, values.host)) throw new Error(`unknown host ${values.host}`);
+  return { run: command.run, positionals, values };
 }
 
 async function main() {
@@ -40,7 +66,7 @@ async function main() {
   }
   let code;
   try {
-    const result = await replay(request.rest, request.values, stopper.signal);
+    const result = await request.run(request.positionals, request.values, stopper.signal);
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     code = result.ok ? 0 : 1;
   } catch (error) {
