@@ -60,6 +60,8 @@ export function shellWord(tok) {
   return `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
+export const shellCommand = (argv) => argv.map(shellWord).join(' ');
+
 // Use the union whitespace class so wire trimming accepts both runtime whitespace vocabularies.
 const WIRE_TRIM_CLASS = String.raw`\t\n\x0b\x0c\r \x1c-\x1f\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff`;
 export const WS_TRIM_RE = new RegExp(`^[${WIRE_TRIM_CLASS}]+|[${WIRE_TRIM_CLASS}]+$`, 'g');

@@ -1,5 +1,6 @@
 """Injected roots replace host discovery and default policy stays pure."""
 
+import json
 import os
 import subprocess
 import sys
@@ -222,6 +223,91 @@ def test_fifo_observation_does_not_open(tmp_path, monkeypatch):
 )
 def test_terminal_shapes(text, expected, bare):
     assert tasks.find_terminal(text) == (expected, bare, None)
+
+
+_FINISHED = {"ok": True, "gaps": ["g"], "stats": {}, "persistReturn": {"channel": "x"}}
+
+
+def _agent(state, error=None, **over):
+    return {
+        "label": "a",
+        "model": "m",
+        "startedAt": 2,
+        "state": state,
+        "error": error,
+    } | over
+
+
+def _finished_with(*agents, as_text=False, finished=_FINISHED):
+    result = json.dumps(finished) if as_text else finished
+    return json.dumps({"result": result, "workflowProgress": [{"type": "x"}, *agents]})
+
+
+@pytest.mark.parametrize("as_text", [False, True])
+@pytest.mark.parametrize(
+    "error",
+    [
+        "There's an issue with the selected model (m). It may not exist",
+        "Please run /login \u00b7 API Error: 401 Invalid authentication credentials",
+        "Failed to authenticate. API Error: 401 OAuth access token has expired",
+        "Model m is restricted by your organization's settings",
+        "Credit balance is too low",
+    ],
+)
+def test_permanent_agent_failure_refuses_a_finished_review(error, as_text):
+    terminal, _bare, _reason = tasks.find_terminal(
+        _finished_with(_agent("error", error), as_text=as_text)
+    )
+    failure = f"permanent-failure: a: {error}"
+    assert terminal == {
+        "ok": False,
+        "error": failure,
+        "gaps": ["g", failure],
+        "stats": {},
+        "artifactPaths": {},
+    }
+
+
+@pytest.mark.parametrize(
+    "error,state",
+    [
+        ("You've hit your 5-hour limit \u00b7 resets 8:10pm", "error"),
+        ("API Error: Can't reach the API server (ENOTFOUND)", "error"),
+        ("API Error: 500 Internal server error", "error"),
+        # A retried agent that finished keeps its earlier reason.
+        ("Please run /login", "done"),
+    ],
+)
+def test_passing_agent_failure_keeps_a_finished_review(error, state):
+    assert tasks.find_terminal(_finished_with(_agent(state, error)))[0] == _FINISHED
+
+
+@pytest.mark.parametrize(
+    "other,refused",
+    [
+        pytest.param({"startedAt": 3}, False, id="same-model-answered-later"),
+        pytest.param({"startedAt": 1}, True, id="same-model-answered-earlier"),
+        pytest.param({"startedAt": 3, "model": "n"}, True, id="other-model-answered"),
+        pytest.param({"startedAt": None}, True, id="time-unknown"),
+    ],
+)
+def test_later_answer_shows_the_refusal_passed(other, refused):
+    failed = _agent("error", "Please run /login")
+    text = _finished_with(failed, _agent("done", **other))
+    assert tasks.find_terminal(text)[0]["ok"] is not refused
+
+
+def test_failed_review_reports_the_permanent_reason():
+    finished = {"ok": False, "error": "all-degraded: none", "checkpoints": {"c": 1}}
+    text = _finished_with(_agent("error", "Not logged in"), finished=finished)
+    failure = "permanent-failure: a: Not logged in"
+    assert tasks.find_terminal(text)[0] == {
+        "ok": False,
+        "error": failure,
+        "gaps": [failure],
+        "checkpoints": {"c": 1},
+        "artifactPaths": {},
+    }
 
 
 @pytest.mark.parametrize(

@@ -3,9 +3,15 @@
 //   hostContract('codex', (answer) => makeCodexHost({ run: answer }));
 //
 // `answer(prompt, options)` stands in for the model. The factory must pass it through the host's
-// real request and answer handling, or the suite proves nothing about that host.
+// real request and answer handling, or the suite proves nothing about that host. An error it throws
+// may carry `permanent: true`, and the host must keep that mark.
+//
+// A host that offers `runScript` registers it too: scriptContract('codex', host.runScript).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { loadPipeline, parallel, plainCopy } from '../../host/pipelineHost.js';
 import { validArgs } from './argsFixtures.js';
 import { asDispatched, makeCtx, makeFinding } from './pipelineMock.js';
@@ -101,6 +107,21 @@ export function hostContract(name, makeHost, { pipeline = loadPipeline() } = {})
     assert.deepEqual(labels.filter((label) => label.startsWith('challenge-')), []);
   });
 
+  // One failed call is enough: every other agent answers, so only the mark can stop the review.
+  for (const [who, match] of [['a reviewer', isReviewer], ['a validator', labelled('validate-batch-')], ['a challenger', labelled('challenge-')]]) {
+    test(`${name}: a permanent failure of ${who} leaves nothing to post`, async () => {
+      let failed = false;
+      const change = failing((options) => !failed && match(options), () => {
+        failed = true;
+        throw Object.assign(new Error('unknown model'), { permanent: true });
+      });
+      const { envelope } = await review(pipeline, makeHost, { findings, change });
+      assert.equal(envelope.ok, false);
+      assert.match(envelope.error, /^permanent-failure: \S+: .*unknown model/);
+      assert.deepEqual([envelope.persistReturn, envelope.artifactPaths], [undefined, {}]);
+    });
+  }
+
   const reference = (answer) => ({ parallel, agent: async (prompt, options) => plainCopy(await answer(prompt, options)) });
   for (const [scenario, change] of [
     ['ordinary answers', undefined],
@@ -117,4 +138,51 @@ export function hostContract(name, makeHost, { pipeline = loadPipeline() } = {})
       assert.deepEqual(actual.labels.sort(), expected.labels.sort());
     });
   }
+}
+
+export function scriptContract(name, runScript) {
+  const inFolder = (body) => async () => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "it's a folder ")));
+    try {
+      await body((source, { args = [], outputPath = null } = {}) =>
+        runScript({ label: 'probe', argv: [process.execPath, '-e', source, ...args], cwd, outputPath }), cwd);
+    } finally { rmSync(cwd, { recursive: true, force: true }); }
+  };
+
+  test(`${name}: runScript passes arguments and the folder through unchanged`, inFolder(async (run, cwd) => {
+    const args = ['two words', "it's", '$HOME `x` | "q"', '%7C\\', ''];
+    const { exitCode, stdout } = await run('console.log(JSON.stringify([process.cwd(), ...process.argv.slice(1)]))', { args });
+    assert.deepEqual([exitCode, JSON.parse(stdout)], [0, [cwd, ...args]]);
+  }));
+
+  test(`${name}: runScript returns a failed script's output instead of rejecting`, inFolder(async (run) => {
+    const got = await run("process.stdout.write('out'); process.stderr.write('err'); process.exitCode = 3");
+    assert.deepEqual(got, { exitCode: 3, stdout: 'out', stderr: 'err', output: null });
+  }));
+
+  test(`${name}: runScript returns the whole answer file, or null when there is none`, inFolder(async (run) => {
+    const write = "require('fs').writeFileSync('answer.json', '\\u2028\\u{1F600}'.repeat(1e6))";
+    assert.equal((await run(write, { outputPath: 'answer.json' })).output, '\u2028\u{1F600}'.repeat(1e6));
+    assert.equal((await run('', { outputPath: 'missing.json' })).output, null);
+  }));
+
+  test(`${name}: runScript rejects when the script cannot start`, inFolder(async (_run, cwd) => {
+    await assert.rejects(runScript({ label: 'probe', argv: [join(cwd, 'no-such-program')], cwd, outputPath: null }));
+  }));
+
+  test(`${name}: runScript never runs a program found in the reviewed repository`, inFolder(async (_run, cwd) => {
+    writeFileSync(join(cwd, 'planted'), '#!/bin/sh\necho ran\n', { mode: 0o755 });
+    writeFileSync(join(cwd, 'planted.cmd'), '@echo ran\r\n');
+    const [{ PATH }, started] = [process.env, process.cwd()];
+    process.env.PATH = `.${delimiter}${PATH}`;
+    process.chdir(cwd);
+    try {
+      for (const program of ['planted', './planted']) {
+        await assert.rejects(runScript({ label: 'probe', argv: [program], cwd, outputPath: null }), undefined, program);
+      }
+    } finally {
+      process.chdir(started);
+      process.env.PATH = PATH;
+    }
+  }));
 }

@@ -1,9 +1,9 @@
-import { defineAgentCall } from './agentCalls.js';
-import { pythonArgv, shellWord } from './wire.js';
+import { defineScriptCall } from './agentCalls.js';
+import { pythonArgv } from './wire.js';
 import { modelFor, TRUSTED_SCRIPT_BASENAMES, VERDICT_PROPERTIES } from './registry.js';
 import { trustedScriptPath } from './paths.js';
 
-const callRefutations = defineAgentCall('refutations', () => ({
+const callRefutations = defineScriptCall('refutations', () => ({
   type: 'object',
   properties: {
     request: { type: 'string' },
@@ -13,9 +13,9 @@ const callRefutations = defineAgentCall('refutations', () => ({
     } },
   },
   required: ['request', 'checks'], additionalProperties: false,
-}));
+}), 'Run exactly once and return the complete JSON stdout unchanged:\n');
 
-// The executor runs the checker; a validator cannot self-certify its own source citation.
+// A script runs the checker; a validator cannot self-certify its own source citation.
 export async function checkRefutations(ctx, input, entries, label) {
   const citations = entries.filter((e) => e.claim === 'refuted' && VERDICT_PROPERTIES.refutation_kind.enum.includes(e.refutation_kind)).map((e) => ({ id: e.id, refutation: e.refutation }));
   for (const entry of entries) delete entry.refutation_check;
@@ -24,13 +24,11 @@ export async function checkRefutations(ctx, input, entries, label) {
   let result;
   try {
   if (input.repoRoot && input.pluginRoot && input.diffPath && input.headShaShort && input.targetKind) {
-    const command = [...pythonArgv(input.python), trustedScriptPath(input.pluginRoot, TRUSTED_SCRIPT_BASENAMES.refutations),
+    const argv = [...pythonArgv(input.python), trustedScriptPath(input.pluginRoot, TRUSTED_SCRIPT_BASENAMES.refutations),
       '--request', request, '--repo-root', input.repoRoot, '--head-sha', input.headShaShort,
       '--target-kind', input.targetKind, '--diff-file', input.diffPath,
-      ...(input.incremental ? ['--incremental', ...(input.baseBranch ? ['--base-ref', input.baseBranch] : [])] : [])].map(shellWord).join(' ');
-    const results = await ctx.parallel([() => callRefutations(ctx, `Run exactly once and return the complete JSON stdout unchanged:\n${command}`, {
-      label, agentType: 'code-gauntlet:executor', model: modelFor('code-gauntlet:executor', input.policy || {}),
-    })]);
+      ...(input.incremental ? ['--incremental', ...(input.baseBranch ? ['--base-ref', input.baseBranch] : [])] : [])];
+    const results = await ctx.parallel([() => callRefutations(ctx, { argv }, { label, model: modelFor('code-gauntlet:executor', input.policy || {}) })]);
     result = results[0];
   }
   } catch { result = null; }

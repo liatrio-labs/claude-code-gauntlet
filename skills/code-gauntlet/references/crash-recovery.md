@@ -53,6 +53,8 @@ Never edit, summarize, unwrap, rebuild, or re-sign the checkpoint.
   report plus gaps and stops; never start a fresh paid review.
 - On `checkpoint-shape:`, read the cited phase/field. Do not edit signed checkpoints;
   offer a fresh run interactively, or deliver partial results and gaps headless.
+- On `permanent-failure:`, never resume automatically: the same model or credential fails again.
+  Report the error. Interactive mode can resume by run id after the user fixes it; headless stops.
 - On other failures or partial artifacts, offer resume interactively. Headless has a
   **single retry budget**: auto-resume once when a signed phase map is available, then
   deliver the partial report plus gaps and stop. A checksum re-copy dispatches nothing,
