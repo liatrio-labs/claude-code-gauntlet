@@ -104,7 +104,7 @@ def test_a_second_judge_adds_its_column_and_its_name():
         dataclasses.replace(m, cross_check="12.3%") for m in current.metrics
     )
     with pytest.raises(ValueError, match="second judge needs a value"):
-        _release(metrics=metrics)
+        _release(metrics=metrics, cross_check=None)
     release = _release(metrics=metrics, cross_check="second-model")
     spans = publish_results.render(release, {r for lane in current.lanes for r in lane})
     for span in ("results", "release"):

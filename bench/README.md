@@ -455,10 +455,10 @@ The header identifies the latest ledger entry, so committed inputs reproduce the
 
 ## Known bugs in the first comments
 
-`python bench/top_comments.py RUN[,RUN...] ...` cuts each scored review to its first 4, 5 and 8
+`python bench/top_comments.py RUN[,RUN...] ... [--judge PIN]` cuts each scored review to its first 4, 5 and 8
 comments and counts the known bugs left, along with how many comments at each severity matched one.
 It prints the posted order beside the order and labels this checkout would give the same comments,
-and calls no model. A bug counts as kept only when the comment the judge matched to it is kept, not a duplicate of that comment. Each argument is one lane, and a later run in a lane replaces the PRs it reviewed again.
+and calls no model. It reads one judge's scores, by default the main judge's. A bug counts as kept only when the comment the judge matched to it is kept, not a duplicate of that comment. Each argument is one lane, and a later run in a lane replaces the PRs it reviewed again.
 
 ## What gets written where
 
