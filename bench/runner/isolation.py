@@ -3,7 +3,8 @@
 A review runs untrusted code with permissions skipped, on an operator's machine. Its agents also
 search outside the repository for library source, so an open disk exposes the operator's files,
 the answer keys and other reviews' results. The operating system enforces the limit, because it
-then covers every tool and every process a tool starts.
+then covers every tool and every process a tool starts. It stops an agent that wanders and a
+hostile build script. It is not a boundary for code written to attack this harness.
 """
 
 import os
@@ -48,7 +49,8 @@ _PROFILE = """(version 1)
 (allow file-read-data (subpath (param "HARNESS")) {mirrors})
 (allow file-read-data file-write* {writable})
 (deny file-read-data file-write* {hidden})
-(deny file-write-unlink {roots})
+(deny file-write-unlink {roots} (literal (param "CONFIG_LINK")))
+(deny file-write* (literal (param "KEYCHAIN_LINK")))
 (deny network-outbound (subpath (param "OPERATOR")) {sockets})
 (deny appleevent-send)
 (deny lsopen)
@@ -125,6 +127,9 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
         "HARNESS": Path(__file__).resolve().parent,
         # Other sessions keep scratch files here; the review gets its own through the env.
         "TMP": Path(f"/private/tmp/claude-{os.getuid()}"),
+        # The next review's grants follow these two links, so no review may replace them.
+        "CONFIG_LINK": Path(env["HOME"]).resolve() / "config",
+        "KEYCHAIN_LINK": Path(env["HOME"]).resolve() / "Library" / "Keychains",
     }
 
     def rules(prefix, paths):

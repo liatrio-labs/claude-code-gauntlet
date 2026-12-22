@@ -123,6 +123,18 @@ def test_a_review_cannot_move_its_folder_out_from_under_the_rules(machine, tmp_p
 
 
 @macos
+def test_a_review_cannot_replace_the_links_the_next_review_trusts(machine):
+    files, attempt = machine
+    home = files["answers"].parents[1] / "workspace" / "claude-home"
+    (home / "Library").mkdir(parents=True)
+    (home / "config").symlink_to(files["login"].parent)
+    assert not attempt("rm", str(home / "config"))
+    target = str(files["private"].parent)
+    assert not attempt("ln", "-s", target, str(home / "Library" / "Keychains"))
+    assert attempt("touch", str(home / "Library" / "state"))
+
+
+@macos
 def test_a_work_folder_that_is_a_link_is_refused(machine, tmp_path):
     files, attempt = machine
     folder = files["hidden"].parent
