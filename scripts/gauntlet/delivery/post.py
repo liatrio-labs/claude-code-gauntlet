@@ -633,9 +633,9 @@ def get_head_sha() -> str:
 
 def resolve_marker_sha(data: ReviewInput) -> str:
     # Prefer the reviewed SHA so a later HEAD cannot mislabel the review.
-    sha = data.get("sha")
-    if isinstance(sha, str) and SHA_RE.fullmatch(sha.strip()):
-        return sha.strip()
+    reviewed = _reviewed_sha(data)
+    if reviewed is not None:
+        return reviewed
     head = get_head_sha()
     if not SHA_RE.fullmatch(head):
         # An unreadable marker prevents prior-review detection.
@@ -658,9 +658,9 @@ def _warn_moved(reviewed: str, *, anchored: bool) -> None:
     warn(
         f"the PR/MR head moved after {reviewed} was reviewed. "
         + (
-            "Comments are attached to the reviewed commit."
+            "Findings are placed on the reviewed commit."
             if anchored
-            else "The reviewed commit is no longer part of it, so every finding "
+            else "The reviewed commit could not be matched to it, so every finding "
             "will appear in the review body."
         )
     )
@@ -683,9 +683,10 @@ def _pin_github(
     refs = forge.pull_refs(target)
     if refs is None:
         warn(
-            "could not read the PR head to check that it is still the reviewed commit."
+            "could not read the PR head to check that it is still the reviewed commit, "
+            "so every finding will appear in the review body."
         )
-        return full, facts
+        return None, None
     if refs.head.lower().startswith(reviewed):
         return refs.head, facts
     if full is None or not forge.is_ancestor(target, full, refs.head):

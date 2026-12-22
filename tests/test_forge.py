@@ -576,10 +576,16 @@ def test_github_unreadable_head(reply, monkeypatch):
 
 def test_gitlab_version_diff_keeps_the_plain_shape(monkeypatch):
     body = "@@ -1 +1 @@\n-a\n+b\n"
-    files = [{"old_path": "old.py", "new_path": "new.py", "diff": body}]
+    forged = "x\n+++ other.py"
+    files = [
+        {"old_path": "old.py", "new_path": "new.py", "diff": body.rstrip("\n")},
+        {"old_path": forged, "new_path": forged, "diff": body},
+        {"old_path": "z.py", "new_path": "z.py", "diff": body},
+    ]
     calls = _replies(monkeypatch, (0, json.dumps({"diffs": files})), (0, "{}"), (3, ""))
     gitlab = forge.GitLab()
-    assert gitlab.diff_at(TARGET, 7) == (f"--- old.py\n+++ new.py\n{body}", "", 0)
+    shape = f"--- old.py\n+++ new.py\n{body}--- z.py\n+++ z.py\n{body}"
+    assert gitlab.diff_at(TARGET, 7) == (shape, "", 0)
     assert gitlab.diff_at(TARGET, 7)[2] == 1
     assert gitlab.diff_at(TARGET, 7)[2] == 3
     assert calls[0][-1].endswith("/merge_requests/9/versions/7")

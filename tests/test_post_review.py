@@ -1113,10 +1113,12 @@ def moved(posting, platform, *, reachable, **options):
 def test_moved_head_attaches_comments_to_the_reviewed_commit(platform, posting):
     run = moved(posting, platform, reachable=True)
     _, comments = surfaces(run)
-    assert run.code == 0 and "Comments are attached to the reviewed commit" in run.err
+    assert run.code == 0 and "Findings are placed on the reviewed commit" in run.err
     assert len(comments) == 1
     if platform == "github":
         assert run.payload["payload"]["commit_id"] == SHA
+        fetched = [call.refs for call in run.fake.calls if call.method == "diff_at"]
+        assert fetched == [("b" * 40, SHA)]
         assert (comments[0]["start_line"], comments[0]["line"]) == (2, 3)
     else:
         position = comments[0]["position"]
@@ -1131,17 +1133,20 @@ def test_moved_head_attaches_comments_to_the_reviewed_commit(platform, posting):
 def test_replaced_commit_moves_findings_to_the_body(platform, posting):
     run = moved(posting, platform, reachable=False)
     body, comments = surfaces(run)
-    assert run.code == 0 and "no longer part of it" in run.err
+    assert run.code == 0 and "could not be matched to it" in run.err
     assert comments == [] and "Range bug" in body
     if platform == "github":
         assert "commit_id" not in run.payload["payload"]
 
 
-def test_github_review_is_pinned_even_when_the_head_cannot_be_read(posting):
+@pytest.mark.parametrize("sha", [SHA, SHA[:7]])
+def test_github_comments_need_a_head_known_to_be_the_reviewed_commit(sha, posting):
     for pull in (PullRefs(SHA, "b" * 40), None):
-        run = posting(review(findings=[located()]), diff=DIFF, pull=pull)
-        assert run.payload["payload"]["commit_id"] == SHA
-        assert len(surfaces(run)[1]) == 1
+        run = posting(review(findings=[located()], sha=sha), diff=DIFF, pull=pull)
+        body, comments = surfaces(run)
+        assert run.payload["payload"].get("commit_id") == (SHA if pull else None)
+        assert len(comments) == (1 if pull else 0)
+        assert ("Range bug" in body) == (pull is None)
         assert ("could not read the PR head" in run.err) == (pull is None)
 
 

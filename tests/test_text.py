@@ -154,7 +154,23 @@ SECRETS = {
     "pem-escaped": _PEM.format("PRIVATE KEY", _KEY_BODY).replace("\n", "\\n"),
     "pem-truncated": _PEM.format("PRIVATE KEY", "Ab1" * 20).split("\n-----END")[0],
 }
+_ENCRYPTED = "Proc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,AB12\n\n" + _KEY_BODY
+QUOTED_KEYS = {
+    "encrypted": _PEM.format("RSA PRIVATE KEY", _ENCRYPTED),
+    "encrypted-escaped": _PEM.format("RSA PRIVATE KEY", _ENCRYPTED).replace(
+        "\n", "\\n"
+    ),
+    **{
+        prefix: "\n".join(
+            prefix + line
+            for line in _PEM.format("RSA PRIVATE KEY", _ENCRYPTED).splitlines()
+        )
+        for prefix in ("-", "+", "# ", "// ", " * ", "> ", "12 | ", "12: ")
+    },
+}
 ORDINARY = (
+    "highs_and_lows_over_time_window",
+    "weighs_each_candidate_by_score",
     "3f786850e387550fdab836ed7e6dc881de23001b",
     "sha256:" + "ab12" * 16,
     "sha512-" + "Ab1/" * 21 + "==",
@@ -183,6 +199,19 @@ def test_redacts_self_identifying_credentials(name: str) -> None:
     ]
     for prepare in (text.prepare_prose, text.prepare_line, text.prepare_location):
         assert "Ab1" not in prepare(f"x {secret}") and "REDACTED" in prepare(secret)
+
+
+@pytest.mark.parametrize("name", QUOTED_KEYS)
+def test_redacts_private_keys_quoted_in_code_and_diffs(name: str) -> None:
+    redacted = text.redact_secrets(QUOTED_KEYS[name] + "\nafter")
+    assert "Ab1" not in redacted and "Zz9" not in redacted
+    assert "PRIVATE KEY" not in redacted and redacted.endswith("[REDACTED]\nafter")
+
+
+@pytest.mark.parametrize("name", ["aws-id", "npm", "anthropic"])
+def test_redacts_credentials_after_an_escaped_newline(name: str) -> None:
+    assert text.redact_secrets(f"key:\\n{SECRETS[name]}") == "key:\\n[REDACTED]"
+    assert text.redact_secrets("key:\\nghp_" + "A" * 36) == "key:\\n[REDACTED]"
 
 
 @pytest.mark.parametrize("value", ORDINARY)

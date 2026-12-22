@@ -39,6 +39,7 @@ class ForgeCall:
     method: Method
     target: ReviewTarget | None = None
     request: PostRequest | None = None
+    refs: tuple[object, ...] = ()
 
 
 def _reply(queue: list[Reply | Exception], method: Method) -> Reply:
@@ -116,7 +117,7 @@ class FakeForge:
         return self._ancestor
 
     def diff_at(self, target: ReviewTarget, *refs: object) -> tuple[str, str, int]:
-        self.calls.append(ForgeCall("diff_at", target=target))
+        self.calls.append(ForgeCall("diff_at", target=target, refs=refs))
         if self._reviewed_diff is None:
             raise AssertionError(f"Unexpected diff_at call: {refs}")
         return self._reviewed_diff

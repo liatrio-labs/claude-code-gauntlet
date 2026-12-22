@@ -546,7 +546,7 @@ class GitHub(_ForgeAdapter):
         try:
             pull = json.loads(stdout)
             head, base = pull["head"]["sha"], pull["base"]["sha"]
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             return None
         if not (isinstance(head, str) and head and isinstance(base, str) and base):
             return None
@@ -632,7 +632,7 @@ class GitLab(_ForgeAdapter):
         )
 
     def diff_at(self, target: ReviewTarget, version: object) -> tuple[str, str, int]:
-        """One earlier MR version, in the plain shape older glab printed."""
+        """One MR version's diff, in glab's plain shape."""
         project = gitlab_project_id(target.owner, target.repo)
         stdout, stderr, status = proc.output(
             [
@@ -646,10 +646,20 @@ class GitLab(_ForgeAdapter):
         try:
             files = json.loads(stdout)["diffs"]
             text = "".join(
-                f"--- {file['old_path']}\n+++ {file['new_path']}\n{file['diff']}"
+                f"--- {file['old_path']}\n+++ {file['new_path']}\n"
+                + file["diff"].removesuffix("\n")
+                + "\n"
                 for file in files
+                # A line break in a path would read as another file's header.
+                if len(f"{file['old_path']}{file['new_path']}".splitlines()) == 1
             )
-        except (ValueError, KeyError, TypeError) as exc:
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            RecursionError,
+        ) as exc:
             return "", f"unreadable MR version: {exc!r}", 1
         return text, "", 0
 
