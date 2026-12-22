@@ -2,7 +2,7 @@
 // Terminal entry: prints one JSON result and exits 0 on success, 1 on failure, 2 on bad usage.
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { constants, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadPipeline } from '../workflows/host/pipelineHost.js';
 import { codexAdapter } from './codex/adapter.js';
@@ -59,6 +59,8 @@ async function main() {
     process.stderr.write(`${error.message}\n${USAGE}`);
     return 2;
   }
+  // Children work inside the reviewed repository, where a relative PATH entry would find its programs.
+  process.env.PATH = process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter);
   // Waiting for the abort to unwind is what lets every child stop before the runner exits.
   const stopper = new AbortController();
   let stoppedBy = null;
