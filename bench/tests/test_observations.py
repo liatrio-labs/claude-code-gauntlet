@@ -7,7 +7,7 @@ import pytest
 
 from bench.runner import ledger, observations, score
 from bench.runner.contracts import artifact_allowed
-from bench.runner.epochs import file_hash, read_json
+from bench.runner.epochs import file_hash, load_epoch, read_json
 
 
 @pytest.mark.parametrize(
@@ -247,5 +247,5 @@ def test_interrupted_score_is_pending_and_not_ledgered(
     assert not score_case.ledger.exists()
     assert all(
         p.name.startswith(".pending-")
-        for p in (score_case.run / "scores/e616e84-v1").iterdir()
+        for p in (score_case.run / "scores" / load_epoch().epoch_id).iterdir()
     )

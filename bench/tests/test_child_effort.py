@@ -27,6 +27,7 @@ def child_commands(tmp_path, monkeypatch):
         subsets={"smoke": [URL]},
         shas={URL: meta},
         scorer_input={},
+        judge_pin="fixture",
     )
     monkeypatch.setattr(run, "RUNS_ROOT", tmp_path / "runs")
     monkeypatch.setattr(run, "load_epoch", lambda **kwargs: epoch)

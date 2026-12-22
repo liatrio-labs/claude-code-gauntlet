@@ -31,7 +31,7 @@ def test_pinned_scorer_execution_and_failure_receipts(
     usage = json.loads(
         '{"input_tokens":90,"output_tokens":20,"cache_read_input_tokens":10,"cache_creation_input_tokens":8}'
         if native
-        else '{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":10}}'
+        else '{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":10,"cache_write_tokens":40}}'
     )
     reply = dict(
         model=pin, usage=usage, choices=[{"message": {"content": '{"bucket":"noise"}'}}]
@@ -87,7 +87,7 @@ def test_pinned_scorer_execution_and_failure_receipts(
     else:
         logs = scorer.execute(epoch, pin, "offline", model, executor=execute)
         assert len(logs) == len(calls) == 2
-    expected = 0.001005 if native else 0.000955
+    expected = 0.000401
     assert costs.read_costs(model) == {
         "dedup": pytest.approx(expected),
         "judge": None if failure == "dedup" else pytest.approx(expected),

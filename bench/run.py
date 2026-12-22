@@ -29,6 +29,7 @@ if str(REPO_ROOT) not in sys.path:
 from bench.runner import checkpoint, invoke, ledger, mirrors, validity  # noqa: E402
 from bench.runner.costs import parse_costs  # noqa: E402
 from bench.runner.epochs import load_epoch  # noqa: E402
+from bench.runner.judges import judge_for  # noqa: E402
 
 # Workspace layout (all under bench/workspace/, gitignored). Referenced as module
 # globals so tests can repoint them at a tempdir.
@@ -357,29 +358,24 @@ def check_prereqs(
     return failures
 
 
-def _judge_key_note(env_path, child_auth, env=None):
-    """A non-fatal note when a subscription run has no key the judge could later use.
+def _judge_key_note(env_path, pin, env=None):
+    """A non-fatal note when a run has no key the headline judge could later use.
 
-    Relaxing the ``ANTHROPIC_API_KEY`` requirement is the point of subscription mode -- the
-    review children genuinely do not need it, and the mechanical ``--check`` gate never
-    invokes the judge. But scoring still does, hours later and in a separate invocation, so
+    The review children never need the judge's key, and the mechanical ``--check`` gate
+    never invokes the judge. But scoring does, hours later and in a separate invocation, so
     saying nothing here lets an operator finish a long leg and only then discover it is
-    unscoreable. A note rather than a failure: making it fatal would re-impose exactly the
-    requirement the mode exists to drop.
+    unscoreable. A note rather than a failure: a run without the key is still useful.
 
     Mirrors ``score._judge_api_key``'s resolution (ambient first, then ``bench/.env``) as
     an existence question only -- no credential value is read into this process.
     """
-    if child_auth != ledger.SUBSCRIPTION_AUTH_MODE:
-        return None
     env = os.environ if env is None else env
-    for name in ("BENCH_JUDGE_API_KEY", "ANTHROPIC_API_KEY"):
-        if env.get(name) or _read_env_key(env_path, name):
-            return None
+    names = judge_for(pin).key_names
+    if any(env.get(name) or _read_env_key(env_path, name) for name in names):
+        return None
     return (
-        "NOTE: no BENCH_JUDGE_API_KEY or ANTHROPIC_API_KEY found. This subscription run "
-        "will complete and can be gated with --check, but scoring it (--score-only) needs "
-        "an API key for the judge."
+        f"NOTE: no {' or '.join(names)} found. This run will complete and can be gated "
+        f"with --check, but scoring it (--score-only) needs an API key for {pin}."
     )
 
 
@@ -1291,7 +1287,9 @@ def _resume(run_id, args, retry):
     return _exit_code(final, urls)
 
 
-def _score_only(run_id, *, epoch_id=None, attribution=False, surface_views=False):
+def _score_only(
+    run_id, *, epoch_id=None, attribution=False, surface_views=False, judge=None
+):
     run_dir = RUNS_ROOT / run_id
     try:
         from bench.runner import score
@@ -1314,6 +1312,8 @@ def _score_only(run_id, *, epoch_id=None, attribution=False, surface_views=False
             options["attribution"] = True
         if surface_views:
             options["surface_views"] = True
+        if judge:
+            options["judge"] = judge
         result = score.score_run(str(run_dir), **options)
     except (ValueError, RuntimeError) as exc:
         print(f"--score-only failed for {run_id}: {exc}", file=sys.stderr)
@@ -1449,6 +1449,12 @@ def parse_args(argv=None):
         action="store_true",
         help="with --score-only, opt into a full paid all-surface re-score",
     )
+    parser.add_argument(
+        "--judge",
+        metavar="MODEL",
+        help="with --score-only, the epoch judge that scores (default: the headline "
+        "judge; the other one is the cross-check)",
+    )
     parser.add_argument("--golden-epoch", metavar="EPOCH_ID")
     parser.add_argument("--unseal-holdout", help="one-time final-SHA unseal receipt")
     parser.add_argument(
@@ -1545,7 +1551,12 @@ def main(argv=None):
             options["attribution"] = True
         if args.surface_views:
             options["surface_views"] = True
+        if args.judge:
+            options["judge"] = args.judge
         return _score_only(args.score_only, **options)
+    if args.judge:
+        print("--judge requires --score-only", file=sys.stderr)
+        return 2
     if args.surface_views:
         print("--surface-views requires --score-only", file=sys.stderr)
         return 2
@@ -1684,7 +1695,7 @@ def main(argv=None):
         return 2
 
     with _gh_token_scope(runtime_env):
-        note = _judge_key_note(ENV_PATH, child_auth)
+        note = _judge_key_note(ENV_PATH, _run_epoch(args).judge_pin)
         if note:
             print(note, file=sys.stderr)
 

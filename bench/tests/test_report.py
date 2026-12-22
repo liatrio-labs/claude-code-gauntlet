@@ -667,57 +667,38 @@ def test_committed_report_is_reproduced_from_committed_inputs(tmp_path):
     assert out.read_bytes() == report.DEFAULT_OUT.read_bytes()
 
 
-def test_current_release_renders_published_pool_separately_from_raw_scores():
+def test_current_release_renders_its_published_pool_under_its_own_epoch():
     rows = report.load_ledger(REAL_LEDGER)
+    current = report.RELEASES[0]
+    pooled = current["pooled"]
     doc = report.render_html(rows, report.load_baselines(REAL_BASELINES), "sha", "date")
     active, historical = doc.split('<section id="epoch-scores">')[1].split(
         '<section id="historical-epoch">'
     )
     release, ledger = active.split("<h2>Run ledger</h2>")
-    assert "<h2>Current release</h2>" in release
-    assert '<h3 class="release-label">v4.0</h3>' in release
-    assert "Sonnet at low effort" in release
-    assert "claude-opus-4-5-20251101" in release
-    assert "four PRs from its custom run at 3911db9e" in release
-    assert "other eleven PRs from its subset run at 3bab948e" in release
-    for name, values in (
-        (
-            "Known bugs caught, all 15 PRs (66 bugs)",
-            ("80.3%", "78.8%", "77.3%", "78.8% (156/198)"),
-        ),
-        (
-            "Known bugs caught, 13 PRs with no overlap with our prompts (50 bugs)",
-            ("80.0%", "80.0%", "80.0%", "80.0% (120/150)"),
-        ),
-        (
-            "Known bugs caught, PRs outside our six-PR tuning set (21 bugs)",
-            ("71.4%", "76.2%", "71.4%", "73.0% (46/63)"),
-        ),
-        (
-            "Comments that match a known bug (strict precision), all 15 PRs",
-            ("40.2%", "40.0%", "36.7%", "38.9%"),
-        ),
-        ("Inline comments per PR", ("9.3", "9.1", "9.5", "9.3")),
-    ):
+    label = f'<h3 class="release-label">{current["label"]}</h3>'
+    assert "<h2>Current release</h2>" in release and label in release
+    assert pooled.session in release and pooled.judge in release
+    assert pooled.note in release
+    for metric in pooled.metrics:
+        total = f"{metric.pooled} ({metric.count})" if metric.count else metric.pooled
+        check = (metric.cross_check,) if metric.cross_check else ()
         assert (
-            f'<th scope="row">{name}</th>'
-            + "".join(f'<td class="num">{v}</td>' for v in values)
+            f'<th scope="row">{metric.title(pooled)}</th>'
+            + "".join(
+                f'<td class="num">{v}</td>' for v in (*metric.lanes, total, *check)
+            )
         ) in release
-    for subset, custom in (
-        ("230910", "034129"),
-        ("231648", "034135"),
-        ("231656", "034141"),
-    ):
-        subset_id = f"subset-20261115-{subset}-3bab948e"
-        custom_id = f"custom-20261116-{custom}-3911db9e"
-        assert f'{subset_id}</span> + <span class="mono">{custom_id}' in release
-        for run_id in (subset_id, custom_id):
-            row = next(r for r in rows if r["run_id"] == run_id)
-            assert run_id in ledger and row["score_id"] in ledger
-            assert "recall " + report.fmt_pct(row["golden_recall"]) in ledger
-            assert report.fmt_pct(row["golden_recall"]) not in release
+    for lane in pooled.lanes:
+        assert '</span> + <span class="mono">'.join(lane) in release
+    from bench.runner.epochs import load_epoch
+
+    for row in rows:
+        if row.get("epoch_id") == load_epoch().epoch_id:
+            assert f"{row['score_id']} / " in ledger
+            assert f"; judge {row['judge_pin']}; " in ledger
     assert "current release" not in historical
-    assert '<h3 class="release-label">v4.0</h3>' not in historical
+    assert label not in historical
 
 
 def test_pooled_release_requires_all_source_runs_in_its_epoch():

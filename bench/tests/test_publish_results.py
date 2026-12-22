@@ -98,6 +98,25 @@ def test_only_a_pooled_release_whose_runs_are_in_its_epoch_publishes():
         publish_results.render(current, other_epoch)
 
 
+def test_a_second_judge_adds_its_column_and_its_name():
+    current = _current()["pooled"]
+    metrics = tuple(
+        dataclasses.replace(m, cross_check="12.3%") for m in current.metrics
+    )
+    with pytest.raises(ValueError, match="second judge needs a value"):
+        _release(metrics=metrics)
+    release = _release(metrics=metrics, cross_check="second-model")
+    spans = publish_results.render(release, {r for lane in current.lanes for r in lane})
+    for span in ("results", "release"):
+        assert "Second judge |" in spans[span] and "| 12.3% |" in spans[span]
+        assert "`second-model`" in spans[span]
+    card = report._pooled_release_html(
+        release, [{"run_id": r} for lane in current.lanes for r in lane]
+    )
+    assert "Second judge</th>" in card and "second-model" in card
+    assert card.count('<td class="num">12.3%</td>') == len(metrics)
+
+
 def test_a_single_lane_release_reads_as_one_run():
     current = _current()
     lane = current["pooled"].lanes[0]

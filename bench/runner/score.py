@@ -23,6 +23,7 @@ from bench.runner.contracts import (
     selected_attempt_path,
 )
 from bench.runner.costs import parse_costs
+from bench.runner.decode import decode
 from bench.runner.epochs import (
     DEFAULT_ROOT,
     digest,
@@ -31,6 +32,7 @@ from bench.runner.epochs import (
     load_epoch,
     read_json,
 )
+from bench.runner.judges import judge_for
 from bench.runner.ledger import manifest_auth_mode, replay_packet, review_attempt_costs
 from bench.runner.observations import (
     Adjudication,
@@ -66,20 +68,20 @@ def _write_json(path, data):
         f.write("\n")
 
 
-def _judge_api_key(env=None):
-    """Resolve the judge API key: BENCH_JUDGE_API_KEY, else ANTHROPIC_API_KEY.
+def _judge_api_key(pin, env=None):
+    """Resolve the API key for ``pin`` from the names its judge entry lists, in order.
 
-    Falls back to ``bench/.env`` for whichever is not already in the environment
-    (the owner runs single-key: the judge uses the ANTHROPIC_API_KEY fallback).
+    Falls back to ``bench/.env`` for whichever is not already in the environment.
     Delegates to :func:`io._load_dotenv_key` — the single dotenv parser — so
     prereqs, build_env, and the judge can never disagree on an edge case.
     """
     env = os.environ if env is None else env
-    for name in ("BENCH_JUDGE_API_KEY", "ANTHROPIC_API_KEY"):
+    names = judge_for(pin).key_names
+    for name in names:
         value = env.get(name)
         if value:
             return value
-    for name in ("BENCH_JUDGE_API_KEY", "ANTHROPIC_API_KEY"):
+    for name in names:
         value = io._load_dotenv_key(BENCH_DIR / ".env", name)
         if value:
             return value
@@ -125,6 +127,26 @@ def _anchor(run_dir, recorded):
     if run_dir.name not in parts:
         return recorded
     return str(run_dir.joinpath(*parts[parts.index(run_dir.name) + 1 :]))
+
+
+def _recorded_failures(run_dir):
+    """``{url: attempt_id}`` for the reviews the run's latest score counted as failed.
+
+    Scoring again asks another judge about the same reviews, so which of them failed is
+    already decided and an attempt that is still invalid does not block it.
+    """
+    pointer = Path(run_dir) / "latest-score.json"
+    if not pointer.is_file():
+        return {}
+    ref = decode(ScoreRef, read_json(pointer))
+    packet = observations.load_packet(
+        Path(run_dir) / "scores" / ref.epoch_id / ref.score_id
+    )
+    return {
+        o.pr_url: o.attempt_id
+        for o in packet.observations
+        if o.outcome == "operational_failure"
+    }
 
 
 def _resolve_pr_dir(run_dir, url, payload_hint=None):
@@ -375,6 +397,7 @@ def evaluator_for(epoch, pin, adjudicator_pin):
             "observations",
             "profiles",
             "epochs",
+            "judges",
             "decode",
             "stages",
             "provenance",
@@ -392,7 +415,7 @@ def evaluator_for(epoch, pin, adjudicator_pin):
         "harness_scoring_sha256": digest(
             [(str(p.relative_to(BENCH_DIR)), file_hash(p)) for p in paths]
         ),
-        "temperature": 0.0,
+        "temperature": None,
     }
     return Evaluator(**fields)
 
@@ -609,14 +632,21 @@ def score_run(
     attempt_selection=None,
     attribution=False,
     surface_views=False,
+    judge=None,
 ):
-    """Execute a fresh score; failures retain a pending diagnostic packet."""
+    """Execute a fresh score; failures retain a pending diagnostic packet.
+
+    ``judge`` names one of the epoch's judges and defaults to the headline one.
+    """
     run_dir = Path(run_dir).resolve()
     env = os.environ if env is None else env
     epoch = load_epoch(epoch_id, root=DEFAULT_ROOT)
-    pin, adjudicator_pin = epoch.judge_pin, epoch.adjudicator_pin
+    pin = judge or epoch.judge_pin
+    if pin not in epoch.evaluator_pins:
+        raise ValueError(f"judge {pin!r} is not one of the epoch's judges")
+    adjudicator_pin = epoch.evaluator_pins[pin]
     if env.get("MARTIAN_MODEL") and env["MARTIAN_MODEL"] != pin:
-        raise RuntimeError("MARTIAN_MODEL disagrees with epoch judge_pin")
+        raise RuntimeError("MARTIAN_MODEL disagrees with the selected judge")
     records = _run_pr_records(run_dir)
     if not records:
         raise RuntimeError(
@@ -646,6 +676,7 @@ def score_run(
         ):
             raise ValueError("attempt selection must cover the requested PR matrix")
         records = []
+        recorded_failures = _recorded_failures(run_dir)
         for url in urls:
             aid = checkpoint_attempts[url]
             path = selected_attempt_path(run_dir, aid)
@@ -659,6 +690,8 @@ def score_run(
             if record.validity.state == "operational_failure":
                 if not record.validity.retry_of:
                     raise ValueError("unconfirmed operational failure")
+                failures.add(url)
+            elif recorded_failures.get(url) == aid:
                 failures.add(url)
             elif record.checkpoint_status != "ok" or record.validity.state != "valid":
                 raise ValueError("selected attempt is invalid; retry before scoring")
@@ -912,10 +945,8 @@ def score_run(
             pending / "sources" / Path(info["pr_dir"]).relative_to(run_dir)
         )
     api_key = (
-        _judge_api_key(env)
-        if run_scorer is None
-        or env.get("BENCH_JUDGE_API_KEY")
-        or env.get("ANTHROPIC_API_KEY")
+        _judge_api_key(pin, env)
+        if run_scorer is None or any(env.get(k) for k in judge_for(pin).key_names)
         else None
     )
     discovery = stages.discovery_inputs(traces, trace_errors) if attribution else {}
@@ -1099,8 +1130,10 @@ def score_run(
         surface_view=surface_view,
         surface_unavailable_reason=surface_unavailable,
     )
-    pointer = run_dir / (".latest-score-" + sid + ".json")
-    exclusive_json(pointer, asdict(ref))
-    pointer.replace(run_dir / "latest-score.json")
+    # Readers of the pointer expect the headline judge, so a cross-check never moves it.
+    if pin == epoch.judge_pin:
+        pointer = run_dir / (".latest-score-" + sid + ".json")
+        exclusive_json(pointer, asdict(ref))
+        pointer.replace(run_dir / "latest-score.json")
     replay_packet(ledger_path or LEDGER_PATH, packet_dir)
     return observations.load_packet(packet_dir).projection()

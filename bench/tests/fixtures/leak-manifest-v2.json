@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "golden_epoch": "e616e849755441da38f18bf3adba2c9583b03803",
+  "golden_epoch": "268e69c49ab14792671b6606ad403f98e6447b73",
   "plugin_commit": "94ea095a89bfc2430814ff4e65db4ba790654fc7",
   "criterion": "identifier or scenario match: exclude the whole PR. Narrow sweep added to dispatch text (registry.js promptExtra): exclude its matched golden comments. Textbook bug-class catalogue entry: no exclusion, recorded for the leakage lens.",
   "excluded_prs": [

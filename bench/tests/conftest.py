@@ -71,11 +71,13 @@ def score_case(tmp_path):
             )
             return score.score_run(
                 self.run,
-                env=kwargs.pop("env", {"BENCH_JUDGE_API_KEY": "synthetic"}),
+                env=kwargs.pop("env", {"OPENAI_API_KEY": "synthetic"}),
                 ledger_path=self.ledger,
                 run_scorer=self.scorer,
                 adjudicator=adjudicator,
-                attempt_selection=scoring_selection(self.run),
+                attempt_selection=kwargs.pop(
+                    "attempt_selection", scoring_selection(self.run)
+                ),
                 **kwargs,
             )
 

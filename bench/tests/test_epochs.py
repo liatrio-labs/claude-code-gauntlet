@@ -6,6 +6,8 @@ from bench.runner.epochs import (
     DEFAULT_ROOT,
     build_bug_index,
     digest,
+    epoch_context,
+    from_context,
     included_bugs,
     load_epoch,
     read_json,
@@ -27,6 +29,13 @@ def test_active_population_and_scorer_input():
         )
     with pytest.raises(ValueError, match="active"):
         load_epoch("dfc6cb4-v1")
+
+
+def test_a_stored_context_without_a_cross_check_keeps_its_one_judge():
+    context = epoch_context(load_epoch())
+    del context["spec"]["cross_check_pin"]
+    context["spec"].update(judge_pin="retired", adjudicator_pin="retired")
+    assert from_context(context).evaluator_pins == {"retired": "retired"}
 
 
 def test_bug_ids_bind_claim_identity_but_ignore_category_and_order():

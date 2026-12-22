@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Literal, TypeAlias, TypedDict, get_args
 
@@ -65,6 +65,16 @@ class EpochSpec:
     golden_sha256: str
     supported_profiles: tuple[Profile, ...]
     primary_profile: Profile
+    # A second judge that scores the same reviews, to show where the first one is alone.
+    cross_check_pin: str | None = field(default=None, kw_only=True)
+
+    @property
+    def evaluator_pins(self) -> dict[str, str]:
+        """Each judge, with the model that classifies the comments it left unmatched."""
+        pins = {self.judge_pin: self.adjudicator_pin}
+        if self.cross_check_pin:
+            pins[self.cross_check_pin] = self.cross_check_pin
+        return pins
 
 
 @dataclass(frozen=True, slots=True)

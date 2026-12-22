@@ -10,7 +10,7 @@ from bench.adjudicator.adjudicate import adjudicate
 from bench.runner.scoring_costs import recording_proxy, total_cost
 
 REPLY = {
-    "model": "claude-opus-4-5-20251101",
+    "model": "gpt-6.2-sol",
     "choices": [{"message": {"content": "{}"}}],
     "usage": {"prompt_tokens": 1000, "completion_tokens": 100},
 }
@@ -111,4 +111,4 @@ def test_proxy_relays_plain_json_and_records_only_usage(tmp_path):
         server.shutdown()
     text = receipt.read_text(encoding="utf-8")
     assert "SECRET-KEY" not in text and "PROMPT-TEXT" not in text
-    assert total_cost(json.loads(text)) == (1000 * 5.0 + 100 * 25.0) / 1_000_000
+    assert total_cost(json.loads(text)) == (1000 * 2.0 + 100 * 10.0) / 1_000_000

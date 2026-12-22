@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import subprocess
 from pathlib import Path
 
 from bench.runner.contracts import exclusive_json
+from bench.runner.judges import judge_for
 from bench.runner.scorer_source import materialize_scorer
 from bench.runner.scoring_costs import recording_proxy
 
 VENDOR_ENV = Path(__file__).resolve().parents[1] / "vendor/code-review-benchmark"
-BASE_URL = "https://api.anthropic.com/v1/"
+# The vendored dedup step exits 0 after giving up on a review and leaving its duplicates in.
+_DEDUP_FALLBACKS = re.compile(r"^\s*Fallbacks\s*:\s*([1-9]\d*)", re.M)
 
 
 def stage_inputs(epoch, candidates, pin, work_dir):
@@ -45,11 +48,12 @@ def execute(
     *,
     tool=None,
     env=None,
-    base_url=BASE_URL,
+    base_url=None,
     executor=subprocess.run,
 ):
     if not api_key:
         raise RuntimeError("no judge API key available to run the scorer")
+    base_url = base_url or judge_for(pin).base_url
     model_dir = Path(model_dir).resolve()
     work_dir = model_dir.parent.parent
     run_env = dict(os.environ if env is None else env)
@@ -99,5 +103,11 @@ def execute(
                 tail = (result.stderr or result.stdout or "").strip()[-2000:]
                 raise RuntimeError(
                     f"scorer stage {stage!r} failed (exit {result.returncode}): {tail}"
+                )
+            if stage == "dedup" and (
+                fallbacks := _DEDUP_FALLBACKS.search(result.stdout or "")
+            ):
+                raise RuntimeError(
+                    f"scorer dedup gave up on {fallbacks[1]} review(s); see {log}"
                 )
         return tuple(logs)

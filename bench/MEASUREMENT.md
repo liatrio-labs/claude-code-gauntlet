@@ -279,7 +279,7 @@ See also [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Measurement protocol and status
 
-The active epoch is `e616e84-v1`: 173 golden bugs over 50 PRs. Core is primary (158
+The active epoch is `268e69c-v1`: 173 golden bugs over 50 PRs. Core is primary (158
 full, 66 gate); all (173, 73) and strict (139, 58) are descriptive reported lines.
 Scoring identity is independent of original review provenance. A golden correction
 requires rescoring every run of both arms on the same corrected epoch. Historical

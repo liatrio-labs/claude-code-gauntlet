@@ -143,6 +143,7 @@ class PooledMetric:
 
     ``label`` may name the release's ``{prs}`` and ``{bugs}`` so those counts are
     typed once; ``count`` is the pooled numerator and denominator when there is one.
+    ``cross_check`` is the pooled value under the release's second judge.
     """
 
     key: str
@@ -150,6 +151,7 @@ class PooledMetric:
     lanes: tuple[str, ...]
     pooled: str
     count: str | None = None
+    cross_check: str | None = None
 
     def title(self, release):
         return self.label.format(prs=release.prs, bugs=release.bugs)
@@ -175,6 +177,8 @@ class PooledRelease:
     note: str
     readme_note: tuple[str, ...]
     history_note: tuple[str, ...]
+    # The model that scored the same comments again as a check on ``judge``.
+    cross_check: str | None = None
 
     def __post_init__(self):
         keys = [m.key for m in self.metrics]
@@ -186,6 +190,12 @@ class PooledRelease:
             "a pooled value disagrees with its count"
             if any(
                 m.count and m.pooled != f"{100 * _ratio(m.count):.1f}%"
+                for m in self.metrics
+            )
+            else "",
+            "a second judge needs a value for every metric, and only then"
+            if any(
+                (m.cross_check is None) != (self.cross_check is None)
                 for m in self.metrics
             )
             else "",
@@ -1111,11 +1121,18 @@ def _pooled_release_html(rel, rows):
         f'<tr><th scope="row">{html.escape(name)}</th>'
         + "".join(
             f'<td class="num">{html.escape(v)}</td>'
-            for v in (*lanes, f"{total} ({count})" if count else total)
+            for v in (*lanes, f"{total} ({count})" if count else total, *check)
         )
         + "</tr>"
-        for name, lanes, total, count in (
-            (m.title(pooled), m.lanes, m.pooled, m.count) for m in pooled.metrics
+        for name, lanes, total, count, check in (
+            (
+                m.title(pooled),
+                m.lanes,
+                m.pooled,
+                m.count,
+                (m.cross_check,) if m.cross_check else (),
+            )
+            for m in pooled.metrics
         )
     )
     sources = "".join(
@@ -1128,9 +1145,17 @@ def _pooled_release_html(rel, rows):
         '<article class="release-card">'
         f'<h3 class="release-label">{html.escape(rel["label"])}</h3>'
         f"<p>Session: {html.escape(pooled.session)} · judge "
-        f'<span class="mono">{html.escape(pooled.judge)}</span></p>'
+        f'<span class="mono">{html.escape(pooled.judge)}</span>'
+        + (
+            f' · second judge <span class="mono">{html.escape(pooled.cross_check)}</span>'
+            if pooled.cross_check
+            else ""
+        )
+        + "</p>"
         '<div class="table-wrap"><table><thead><tr><th scope="col">Measure</th>'
-        f'{headers}<th scope="col">Pooled</th></tr></thead>'
+        f'{headers}<th scope="col">Pooled</th>'
+        + ('<th scope="col">Second judge</th>' if pooled.cross_check else "")
+        + "</tr></thead>"
         f"<tbody>{metrics}</tbody></table></div>"
         f'<p class="release-note">{html.escape(pooled.note)}</p>'
         f"{sources}</article>"
@@ -2438,7 +2463,15 @@ def render_html(rows, baselines, sha, generated):
         '<section id="epoch-scores">',
         "<h2>Active epoch " + html.escape(epoch_id) + "</h2>",
     ]
-    releases_html = build_releases_html(epoch_rows, None, None, None, epoch_id=epoch_id)
+    # The newest release keeps its own epoch, so an unscored active epoch never hides it.
+    release_epoch = RELEASES[0].get("epoch_id") or epoch_id
+    releases_html = build_releases_html(
+        [r for r in rows if r.get("epoch_id") == release_epoch],
+        None,
+        None,
+        None,
+        epoch_id=release_epoch,
+    )
     if 'class="release-card"' in releases_html:
         parts += ["<h2>Current release</h2>", releases_html]
     parts += ["<h2>Run ledger</h2>"]
@@ -2470,6 +2503,8 @@ def render_html(rows, baselines, sha, generated):
             + html.escape(label)
             + "; recall "
             + fmt_pct(row.get("golden_recall"))
+            + "; judge "
+            + html.escape(str(row.get("judge_pin", "unknown")))
             + "; descriptive score.</article>"
         )
     historical = load_baselines(HISTORICAL_BASELINES)

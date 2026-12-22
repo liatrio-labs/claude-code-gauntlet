@@ -294,7 +294,8 @@ class Evaluator:
     adjudicator_pin: str
     scorer_tree: str
     harness_scoring_sha256: str
-    temperature: float
+    # None when no temperature is sent, which the newer models require.
+    temperature: float | None
     evaluator_id: str = field(init=False)
 
     def __post_init__(self):
@@ -805,8 +806,7 @@ def _load_packet(path, epoch=None, *, allow_pending=False):
     evaluator = manifest.evaluator
     if (
         evaluator.scorer_tree != epoch.scorer_tree
-        or evaluator.judge_pin != epoch.judge_pin
-        or evaluator.adjudicator_pin != epoch.adjudicator_pin
+        or epoch.evaluator_pins.get(evaluator.judge_pin) != evaluator.adjudicator_pin
     ):
         raise ValueError("evaluator identity or epoch pin mismatch")
     urls, attempts = manifest.requested_pr_urls, dict(manifest.selected_attempts)
