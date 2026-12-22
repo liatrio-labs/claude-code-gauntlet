@@ -1,11 +1,11 @@
 import { AGENTS, TRUSTED_SCRIPT_BASENAMES, STAGE_COSTS, LIMIT_DEFAULTS } from './registry.js';
 import { VERIFY_INLINE_CHAR_BUDGET, encodeSliceInline, projectVerifySliceFinding } from './verifyWire.js';
 
-import { pythonArgv, shellWord } from './wire.js';
+import { pythonArgv, shellCommand } from './wire.js';
 import { hostPlatformForRoots, trustedScriptPath } from './paths.js';
 
 // Attempt suffixes keep parallel retries from overwriting evidence or each other.
-export function verifyCommand(inp, i, sliceNonce, inlinePayload, attempt = '') {
+export function verifyScript(inp, i, sliceNonce, inlinePayload, attempt = '') {
   const v = inp.verify || {};
   const suffix = attempt ? `.${attempt}` : '';
   const inPath = `${v.inputPathBase || 'phase4-input'}.slice${i}${suffix}.json`;
@@ -23,8 +23,10 @@ export function verifyCommand(inp, i, sliceNonce, inlinePayload, attempt = '') {
   for (const [key, flag] of [['contextMap', '--context-map'], ['contextFile', '--context-file'], ['targetKind', '--target-kind']]) {
     if (v[key]) parts.push(flag, v[key]);
   }
-  return parts.map(shellWord).join(' ');
+  return { argv: parts, outputPath: outPath };
 }
+
+export const verifyCommand = (...args) => shellCommand(verifyScript(...args).argv);
 
 // Keep a finite ceiling on every host; CreateProcess also needs room for executable and quoting.
 export function verifyInlineBudgets(input = {}) {

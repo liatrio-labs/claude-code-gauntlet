@@ -1,10 +1,10 @@
-import { defineAgentCall } from './agentCalls.js';
+import { defineScriptCall } from './agentCalls.js';
 import { canonicalRange, clearLocation } from './location.js';
 import { hostPlatformForRoots } from './paths.js';
 import { FINDING_PROP_TYPES, LOCATION_STATUSES, RESOLVED_SITE_SCHEMA, VERIFY_FACT_PROPERTIES, modelFor } from './registry.js';
 import { firstUnsafeNumber } from './wire.js';
 import { deltaContentProof, deltaHas, encodeSliceInline, joinVerifyDeltas, pinNumericFields, projectVerifySliceFinding, recordProof, sliceInputChecksum, sliceTokenChecksum, stripVerifyFacts } from './verifyWire.js';
-import { VERIFY_ATTEMPTS_PER_SLICE, verifySingletonRetryBudget, verifyDispatchCount, verifyInlineBudgets, verifyInlineCost, verifyCommand, effectiveSliceSize, effectiveVerifyBaseBranch, planVerifySlices, predictVerifySliceInlineLength } from './capacity.js';
+import { VERIFY_ATTEMPTS_PER_SLICE, verifySingletonRetryBudget, verifyDispatchCount, verifyInlineBudgets, verifyInlineCost, verifyScript, effectiveSliceSize, effectiveVerifyBaseBranch, planVerifySlices, predictVerifySliceInlineLength } from './capacity.js';
 import { measurementDecisions, traceDecision } from './measurementTrace.js';
 
 // Allow honest failures in the schema to avoid fabricated successes under retry
@@ -72,7 +72,8 @@ const VERIFY_SCHEMA = {
   required: ['status'],
 };
 
-const callVerify = defineAgentCall('verify', () => VERIFY_SCHEMA);
+const callVerify = defineScriptCall('verify', () => VERIFY_SCHEMA,
+  'Reproduce the quoted --input-inline token character for character with no line breaks.\n');
 
 // Small slices can repair transcription failures; disclose fan-out instead of
 // flooring the operator's chosen size.
@@ -308,11 +309,7 @@ async function verifySliceWithRetry(c, inp, i, slice, record) {
 async function dispatchVerifySlice(c, inp, i, slice, record, sliceNonce, label, attempt = '') {
   let env;
   try {
-    env = await callVerify(c, verifyPrompt(inp, i, sliceNonce, record.inlinePayload, attempt), {
-      label,
-      agentType: 'code-gauntlet:executor',
-      model: record.model,
-    });
+    env = await callVerify(c, verifyScript(inp, i, sliceNonce, record.inlinePayload, attempt), { label, model: record.model });
   } catch (e) {
     return { ok: false, reason: `executor threw (${(e && e.message) || 'unknown'})` };
   }
@@ -439,11 +436,4 @@ function trustSlice(env, { nonce, headShaShort, n, ids, expectedProofs, baseBran
     inputFault: deltas.length !== ids.length
       ? (ids.some((id) => !proofs.has(id)) ? 'missing' : 'mismatch') : diagnostic?.inputFault,
   };
-}
-
-// Read the deltas prefix because length-capped Reads give no truncation notice;
-// the later full finding arrays are unnecessary for the join.
-function verifyPrompt(inp, i, sliceNonce, inlinePayload, attempt) {
-  return 'Reproduce the quoted --input-inline token character for character with no line breaks.\n'
-    + verifyCommand(inp, i, sliceNonce, inlinePayload, attempt);
 }

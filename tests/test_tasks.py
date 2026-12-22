@@ -1,5 +1,6 @@
 """Injected roots replace host discovery and default policy stays pure."""
 
+import json
 import os
 import subprocess
 import sys
@@ -222,6 +223,55 @@ def test_fifo_observation_does_not_open(tmp_path, monkeypatch):
 )
 def test_terminal_shapes(text, expected, bare):
     assert tasks.find_terminal(text) == (expected, bare, None)
+
+
+_FINISHED = {"ok": True, "gaps": ["g"], "stats": {}, "persistReturn": {"channel": "x"}}
+
+
+def _finished_with(error, state="error", as_text=False):
+    agent = {"type": "workflow_agent", "label": "a", "state": state, "error": error}
+    result = json.dumps(_FINISHED) if as_text else _FINISHED
+    return json.dumps({"result": result, "workflowProgress": [{"type": "x"}, agent]})
+
+
+@pytest.mark.parametrize("as_text", [False, True])
+@pytest.mark.parametrize(
+    "error",
+    [
+        "There's an issue with the selected model (m). It may not exist or you may "
+        "not have access to it.",
+        "Please run /login \u00b7 API Error: 401 Invalid authentication credentials",
+        "Failed to authenticate. API Error: 401 OAuth access token has expired",
+        "Model m is restricted by your organization's settings",
+        "Credit balance is too low",
+    ],
+)
+def test_permanent_agent_failure_refuses_a_finished_review(error, as_text):
+    terminal, _bare, _reason = tasks.find_terminal(
+        _finished_with(error, "error", as_text)
+    )
+    failure = f"permanent-failure: a: {error}"
+    assert terminal == {
+        "ok": False,
+        "error": failure,
+        "gaps": ["g", failure],
+        "stats": {},
+        "artifactPaths": {},
+    }
+
+
+@pytest.mark.parametrize(
+    "error,state",
+    [
+        ("You've hit your 5-hour limit \u00b7 resets 8:10pm", "error"),
+        ("API Error: Can't reach the API server (ENOTFOUND)", "error"),
+        ("API Error: 500 Internal server error", "error"),
+        # A retried agent that finished keeps its earlier reason.
+        ("Please run /login", "done"),
+    ],
+)
+def test_passing_agent_failure_keeps_a_finished_review(error, state):
+    assert tasks.find_terminal(_finished_with(error, state))[0] == _FINISHED
 
 
 @pytest.mark.parametrize(

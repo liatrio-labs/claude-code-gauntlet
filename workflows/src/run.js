@@ -1,5 +1,5 @@
 import { confirmedComment } from './verdict.js';
-import { repeatedRequestGap, requestFailureGaps } from './agentCalls.js';
+import { permanentFailure, repeatedRequestGap, requestFailureGaps } from './agentCalls.js';
 import { suppressAuditOverlaps } from './removedTests.js';
 // Pipeline sequencing, replay, diagnostics, and return envelopes.
 import { setupContext } from './contextPlan.js';
@@ -32,8 +32,15 @@ function defaultCtx() {
     agent: typeof agent === 'function' ? agent : undefined,
     parallel: typeof parallel === 'function' ? parallel : undefined,
     pipeline: typeof pipeline === 'function' ? pipeline : undefined,
+    runScript: typeof runScript === 'function' ? runScript : undefined,
     pipelineVersion: null,
   };
+}
+
+// Reduced coverage is a fair result of a lost answer, not of a failure that no retry can repair.
+function stopOnPermanentFailure(requests, stage) {
+  const failure = permanentFailure(requests, stage);
+  if (failure) throw new Error(failure);
 }
 
 function walkHostPathText(value, transform, field = null, exempt = false) {
@@ -193,6 +200,7 @@ export async function deliverFromCheckpoint(c, A, state) {
     policy,
     deliveryTier: deliveryTier ?? 'all',
     deliveryCap: limits.deliveryCap ?? null,
+    directScripts: (c.agentRequests || []).filter((request) => request.direct).length,
     gapCount: gaps.length, gaps: [...gaps],
   };
   const { body: reviewBody, ...reviewSummary } = renderPublicSummary({ ...reportInput, delivered: postReview });
@@ -220,6 +228,7 @@ export async function deliverFromCheckpoint(c, A, state) {
     persist: A.persist, python: A.python, pluginRoot: A.pluginRoot,
     policy,
   });
+  stopOnPermanentFailure(c.agentRequests || [], 'persist');
   gaps.push(...(writeOut.gaps || []));
 
   return appendDeliveryReplay(measured({
@@ -284,7 +293,7 @@ export async function runWith(ctx, rawArgs) {
     );
   }
 
-  const c = { ...defaultCtx(), ...(ctx || {}), agentRequests: [] };
+  const c = { ...defaultCtx(), ...(ctx || {}), agentRequests: [], repoRoot: A.repoRoot };
   // Before merge, only the changed-file count is known; later coarsening must also account for findings.
   const nChangedFiles = (A.changedFiles || []).length;
   let limits = coarsenLimits(A.limits || {}, nChangedFiles, 0, A.baseBranch, A);
@@ -320,6 +329,7 @@ export async function runWith(ctx, rawArgs) {
     phaseAttempting = name;
     const replayed = checkpoints[name] !== undefined;
     const out = replayed ? checkpoints[name] : await thunk();
+    stopOnPermanentFailure(c.agentRequests, name);
     const requestError = !replayed && repeatedRequestGap(c.agentRequests, name);
     if (requestError) {
       out.gaps = requestFailureGaps(out.gaps || [], c.agentRequests, name, requestError);

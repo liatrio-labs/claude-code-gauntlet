@@ -5,6 +5,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -37,6 +38,36 @@ COMPACT_RETURN_KEYS = (
     "resolvedPolicy",
     "gaps",
     "failingPhase",
+)
+
+# Claude Code's own messages for a model or credential that no retry can repair, from
+# https://code.claude.com/docs/en/errors. Usage limits and network errors stay out.
+_PERMANENT_AGENT_ERROR = re.compile(
+    r"There's an issue with the selected model"
+    r"|The model .* is not available on your"
+    r"|The requested model is not available from any serving location"
+    r"|Model .* is restricted by your organization's settings"
+    r"|Your organization restricts model selection"
+    r"|does not support this model; version"
+    r"|In order to access this model"
+    r"|Access to this model requires data sharing"
+    r"|Not logged in"
+    r"|Login expired"
+    r"|run /login"
+    r"|Failed to authenticate"
+    r"|OAuth token revoked"
+    r"|API Error: 401"
+    r"|Invalid API key"
+    r"|Invalid auth token"
+    r"|Could not resolve authentication method"
+    r"|Your apiKeyHelper script is failing"
+    r"|credentials expired or invalid"
+    r"|AWS authentication failed"
+    r"|Your account does not have access to Claude"
+    r"|organization has been disabled"
+    r"|belongs to a disabled organization"
+    r"|Your organization has disabled"
+    r"|Credit balance is too low"
 )
 
 
@@ -197,13 +228,47 @@ def _has_bare_ok(obj: object) -> bool:
     )
 
 
+# Claude Code answers null for a failed agent and records the reason only beside the
+# pipeline's return, so the pipeline finishes with reduced coverage and cannot know why.
+def _permanent_failure(task: Mapping[str, object]) -> str | None:
+    progress = task.get("workflowProgress")
+    for agent in progress if isinstance(progress, list) else []:
+        if not isinstance(agent, dict) or agent.get("state") != "error":
+            continue
+        reason = agent.get("error")
+        if isinstance(reason, str) and _PERMANENT_AGENT_ERROR.search(reason):
+            return (
+                f"permanent-failure: {agent.get('label')}: {' '.join(reason.split())}"
+            )
+    return None
+
+
+# Dropping persistReturn leaves nothing to materialize, so nothing can be posted.
+def _refuse_permanent_failure(
+    task: Mapping[str, object], terminal: Mapping[str, object]
+) -> Mapping[str, object]:
+    failure = _permanent_failure(task) if terminal["ok"] else None
+    if failure is None:
+        return terminal
+    kept = {k: v for k, v in terminal.items() if k != "persistReturn"}
+    gaps = terminal.get("gaps")
+    return {
+        **kept,
+        "ok": False,
+        "error": failure,
+        "artifactPaths": {},
+        "gaps": [*(gaps if isinstance(gaps, list) else []), failure],
+    }
+
+
 # Check result-object, result-string, then self. Recursive hunts promote agent receipts.
 def terminal_from(value: object) -> tuple[Mapping[str, object] | None, bool]:
     saw_bare_ok = False
     if isinstance(value, dict):
         result = value.get("result")
         if is_terminal_return(result):
-            return cast(Mapping[str, object], result), saw_bare_ok
+            finished = cast(Mapping[str, object], result)
+            return _refuse_permanent_failure(value, finished), saw_bare_ok
         saw_bare_ok = saw_bare_ok or _has_bare_ok(result)
         if isinstance(result, str):
             try:
@@ -211,7 +276,9 @@ def terminal_from(value: object) -> tuple[Mapping[str, object] | None, bool]:
             except (ValueError, RecursionError):
                 parsed = None
             if is_terminal_return(parsed):
-                return cast(Mapping[str, object], parsed), saw_bare_ok
+                return _refuse_permanent_failure(
+                    value, cast(Mapping[str, object], parsed)
+                ), saw_bare_ok
             saw_bare_ok = saw_bare_ok or _has_bare_ok(parsed)
     if is_terminal_return(value):
         return cast(Mapping[str, object], value), saw_bare_ok

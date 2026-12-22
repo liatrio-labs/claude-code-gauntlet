@@ -1,6 +1,6 @@
 import { READ_PLAN_MAX_BYTES, READ_PLAN_MAX_LINES } from './contextPlan.js';
-import { defineAgentCall } from './agentCalls.js';
-import { fnv1a32, pythonArgv, shellWord } from './wire.js';
+import { defineScriptCall } from './agentCalls.js';
+import { fnv1a32, pythonArgv } from './wire.js';
 import { trustedScriptPath } from './paths.js';
 import { modelFor, TRUSTED_SCRIPT_BASENAMES, DISCOVERY_TRANSPORT_LIMITS, DISCOVERY_AGENT_TYPES } from './registry.js';
 
@@ -11,14 +11,14 @@ export const discoveryArtifactName = (kind, sha, nonce = '') => `code-gauntlet-$
 export const unavailableCoverage = () => ({version:2,status:'unavailable',regions:[],uncovered:[],remaining_uncovered:[],omitted:[],hunters:[],budget_bytes:READ_PLAN_MAX_BYTES,assigned_bytes:0,omitted_fact_packets:0});
 const integer = {type:'integer'};
 const string = {type:'string'};
-const callPlanner = defineAgentCall('discover:plan', () => ({type:'object',properties:{
+const callPlanner = defineScriptCall('discover:plan', () => ({type:'object',properties:{
   status:string, nonce_checksum:string, part:integer,parts:integer,input_checksum:string,request_checksum:string,receipt_checksum:string,reason:string,
   result:{type:'object',properties:{stored:{type:'boolean'},available:{type:'boolean'},reason:string,
     ledger_checksum:string,state_checksum:string,assigned_count:integer,assignment_checksum:{type:['string','null']},assignment_lines:integer,assignment_prompt:string,
     summary:{type:'object',properties:{version:integer,status:string,region_count:integer,uncovered_count:integer,remaining_uncovered_count:integer,omitted_count:integer,hunter_count:integer,
       hunters:{type:'array',items:{type:'object',properties:{}}},omitted:{type:'array',items:{type:'object',properties:{}}},budget_bytes:integer,assigned_bytes:integer,omitted_fact_packets:integer},additionalProperties:false},
   },additionalProperties:false},
-},required:['status'],additionalProperties:false}));
+},required:['status'],additionalProperties:false}), 'Run exactly once and return the complete JSON stdout unchanged:\n');
 
 const spanText = ([a,b]) => a === b ? String(a) : `${a}-${b}`;
 function mergedSpans(spans) {
@@ -109,13 +109,13 @@ export async function planOnDisk(ctx, input, phase, request) {
   let result=null;
   for(let part=0;part<parts;part++) {
     const plain=JSON.stringify(requests[part]);
-    const command = [...pythonArgv(input.python),trustedScriptPath(input.pluginRoot,TRUSTED_SCRIPT_BASENAMES.discovery),
+    const argv = [...pythonArgv(input.python),trustedScriptPath(input.pluginRoot,TRUSTED_SCRIPT_BASENAMES.discovery),
       '--output-dir',input.outputDir,'--sha',input.headShaShort,'--nonce',input.nonce,'--phase',phase,
-      '--plan-checksum',ref.sha256,'--input-checksum',inputChecksum,'--part',String(part),'--parts',String(parts),'--request',plain].map(shellWord).join(' ');
+      '--plan-checksum',ref.sha256,'--input-checksum',inputChecksum,'--part',String(part),'--parts',String(parts),'--request',plain];
     let env;
     try {
-      env = await callPlanner(ctx,`Run exactly once and return the complete JSON stdout unchanged:\n${command}`, {
-        label:`discovery-plan-${phase}-${part}`,agentType:'code-gauntlet:executor',model:modelFor('code-gauntlet:executor',input.policy || {}),
+      env = await callPlanner(ctx,{argv}, {
+        label:`discovery-plan-${phase}-${part}`,model:modelFor('code-gauntlet:executor',input.policy || {}),
       });
     } catch { return null; }
     if (!env || JSON.stringify(env).length > DISCOVERY_RECEIPT_CHARS || env.status !== 'ok'

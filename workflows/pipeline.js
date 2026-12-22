@@ -49,6 +49,7 @@ function shellWord(tok) {
   if (s === '' || SHELL_SAFE_RE.test(s)) return s;
   return `'${s.replaceAll("'", `'\\''`)}'`;
 }
+const shellCommand = (argv) => argv.map(shellWord).join(' ');
 const WIRE_TRIM_CLASS = String.raw`\t\n\x0b\x0c\r \x1c-\x1f\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff`;
 const WS_TRIM_RE = new RegExp(`^[${WIRE_TRIM_CLASS}]+|[${WIRE_TRIM_CLASS}]+$`, 'g');
 const INT_POLICY = Object.freeze({
@@ -1043,19 +1044,46 @@ function toolSchemaErrors(schema) {
 function defineAgentCall(name, schemaFor, variants = () => [[]]) {
   if (AGENT_CALLS.some((call) => call.name === name)) throw new Error(`Duplicate agent call ${name}`);
   AGENT_CALLS.push({ name, schemaFor, variants });
-  return async (ctx, prompt, options, ...inputs) => {
-    const request = { label: options.label, stage: name === 'refutations' ? options.label.split('-')[0] : name.split(':')[0], error: null };
-    if (ctx.agentRequests) ctx.agentRequests.push(request);
-    try {
-      const schema = schemaFor(...inputs);
-      const errors = toolSchemaErrors(schema);
-      if (errors.length) throw new Error(`Invalid agent input_schema for ${name}: ${errors.join('; ')}`);
-      return await ctx.agent(prompt, { ...options, schema });
-    } catch (error) {
-      request.error = String(error?.message ?? error).replace(/\s+/g, ' ').trim();
-      throw error;
+  return (ctx, prompt, options, ...inputs) => tracked(ctx, name, options.label, () => {
+    const schema = schemaFor(...inputs);
+    const errors = toolSchemaErrors(schema);
+    if (errors.length) throw new Error(`Invalid agent input_schema for ${name}: ${errors.join('; ')}`);
+    return ctx.agent(prompt, { ...options, schema });
+  });
+}
+async function tracked(ctx, name, label, run, direct = false) {
+  const request = { label, stage: name === 'refutations' ? label.split('-')[0] : name.split(':')[0], error: null, direct };
+  if (ctx.agentRequests) ctx.agentRequests.push(request);
+  try {
+    return await run();
+  } catch (error) {
+    request.error = String(error?.message ?? error).replace(/\s+/g, ' ').trim();
+    if (error?.permanent === true) request.permanent = true;
+    throw error;
+  }
+}
+function defineScriptCall(name, schemaFor, instruction = '') {
+  const viaExecutor = defineAgentCall(name, schemaFor);
+  return (ctx, { argv, outputPath = null }, { label, model }) => {
+    if (typeof ctx.runScript !== 'function') {
+      return viaExecutor(ctx, `${instruction}${shellCommand(argv)}`, { label, agentType: 'code-gauntlet:executor', model });
     }
+    return tracked(ctx, name, label, async () => {
+      const run = await ctx.runScript({ label, argv: argv.map((word) => String(word ?? '')), cwd: ctx.repoRoot, outputPath });
+      const text = outputPath && run.exitCode === 0 ? run.output : run.stdout;
+      let answer;
+      try { answer = JSON.parse(text ?? ''); } catch {
+        throw new Error(`script exited ${run.exitCode} without a JSON answer: ${String(run.stderr || '').trim().slice(-300) || 'no stderr'}`);
+      }
+      const errors = schemaErrors(answer, schemaFor());
+      if (errors.length) throw new Error(`script answer does not match its schema: ${errors.join('; ')}`);
+      return answer;
+    }, true);
   };
+}
+function permanentFailure(requests, stage) {
+  const request = requests.find((row) => row.stage === stage && row.permanent);
+  return request ? `permanent-failure: ${request.label}: ${request.error}` : null;
 }
 function repeatedRequestGap(requests, stage) {
   const calls = requests.filter((request) => request.stage === stage);
@@ -1806,7 +1834,7 @@ function deltaContentProof(ids, deltas) {
   return fnv1a32(JSON.stringify(canonicalDeltas(ids || [], deltasById(deltas)), null, 2));
 }
 // --- capacity.js ---
-function verifyCommand(inp, i, sliceNonce, inlinePayload, attempt = '') {
+function verifyScript(inp, i, sliceNonce, inlinePayload, attempt = '') {
   const v = inp.verify || {};
   const suffix = attempt ? `.${attempt}` : '';
   const inPath = `${v.inputPathBase || 'phase4-input'}.slice${i}${suffix}.json`;
@@ -1824,8 +1852,9 @@ function verifyCommand(inp, i, sliceNonce, inlinePayload, attempt = '') {
   for (const [key, flag] of [['contextMap', '--context-map'], ['contextFile', '--context-file'], ['targetKind', '--target-kind']]) {
     if (v[key]) parts.push(flag, v[key]);
   }
-  return parts.map(shellWord).join(' ');
+  return { argv: parts, outputPath: outPath };
 }
+const verifyCommand = (...args) => shellCommand(verifyScript(...args).argv);
 function verifyInlineBudgets(input = {}) {
   let hard = 50000;
   if (hostPlatformForRoots(input) === 'windows') {
@@ -2399,14 +2428,14 @@ const discoveryArtifactName = (kind, sha, nonce = '') => `code-gauntlet-${kind}$
 const unavailableCoverage = () => ({version:2,status:'unavailable',regions:[],uncovered:[],remaining_uncovered:[],omitted:[],hunters:[],budget_bytes:READ_PLAN_MAX_BYTES,assigned_bytes:0,omitted_fact_packets:0});
 const integer = {type:'integer'};
 const string = {type:'string'};
-const callPlanner = defineAgentCall('discover:plan', () => ({type:'object',properties:{
+const callPlanner = defineScriptCall('discover:plan', () => ({type:'object',properties:{
   status:string, nonce_checksum:string, part:integer,parts:integer,input_checksum:string,request_checksum:string,receipt_checksum:string,reason:string,
   result:{type:'object',properties:{stored:{type:'boolean'},available:{type:'boolean'},reason:string,
     ledger_checksum:string,state_checksum:string,assigned_count:integer,assignment_checksum:{type:['string','null']},assignment_lines:integer,assignment_prompt:string,
     summary:{type:'object',properties:{version:integer,status:string,region_count:integer,uncovered_count:integer,remaining_uncovered_count:integer,omitted_count:integer,hunter_count:integer,
       hunters:{type:'array',items:{type:'object',properties:{}}},omitted:{type:'array',items:{type:'object',properties:{}}},budget_bytes:integer,assigned_bytes:integer,omitted_fact_packets:integer},additionalProperties:false},
   },additionalProperties:false},
-},required:['status'],additionalProperties:false}));
+},required:['status'],additionalProperties:false}), 'Run exactly once and return the complete JSON stdout unchanged:\n');
 const spanText = ([a,b]) => a === b ? String(a) : `${a}-${b}`;
 function mergedSpans(spans) {
   const out=[];
@@ -2490,13 +2519,13 @@ async function planOnDisk(ctx, input, phase, request) {
   let result=null;
   for(let part=0;part<parts;part++) {
     const plain=JSON.stringify(requests[part]);
-    const command = [...pythonArgv(input.python),trustedScriptPath(input.pluginRoot,TRUSTED_SCRIPT_BASENAMES.discovery),
+    const argv = [...pythonArgv(input.python),trustedScriptPath(input.pluginRoot,TRUSTED_SCRIPT_BASENAMES.discovery),
       '--output-dir',input.outputDir,'--sha',input.headShaShort,'--nonce',input.nonce,'--phase',phase,
-      '--plan-checksum',ref.sha256,'--input-checksum',inputChecksum,'--part',String(part),'--parts',String(parts),'--request',plain].map(shellWord).join(' ');
+      '--plan-checksum',ref.sha256,'--input-checksum',inputChecksum,'--part',String(part),'--parts',String(parts),'--request',plain];
     let env;
     try {
-      env = await callPlanner(ctx,`Run exactly once and return the complete JSON stdout unchanged:\n${command}`, {
-        label:`discovery-plan-${phase}-${part}`,agentType:'code-gauntlet:executor',model:modelFor('code-gauntlet:executor',input.policy || {}),
+      env = await callPlanner(ctx,{argv}, {
+        label:`discovery-plan-${phase}-${part}`,model:modelFor('code-gauntlet:executor',input.policy || {}),
       });
     } catch { return null; }
     if (!env || JSON.stringify(env).length > DISCOVERY_RECEIPT_CHARS || env.status !== 'ok'
@@ -3131,7 +3160,7 @@ function discoverPrompt(inp, spec) {
   return `${base}${spec.promptExtra ? ` ${spec.promptExtra}` : ''}${audit}`;
 }
 // --- refutations.js ---
-const callRefutations = defineAgentCall('refutations', () => ({
+const callRefutations = defineScriptCall('refutations', () => ({
   type: 'object',
   properties: {
     request: { type: 'string' },
@@ -3141,7 +3170,7 @@ const callRefutations = defineAgentCall('refutations', () => ({
     } },
   },
   required: ['request', 'checks'], additionalProperties: false,
-}));
+}), 'Run exactly once and return the complete JSON stdout unchanged:\n');
 async function checkRefutations(ctx, input, entries, label) {
   const citations = entries.filter((e) => e.claim === 'refuted' && VERDICT_PROPERTIES.refutation_kind.enum.includes(e.refutation_kind)).map((e) => ({ id: e.id, refutation: e.refutation }));
   for (const entry of entries) delete entry.refutation_check;
@@ -3150,13 +3179,11 @@ async function checkRefutations(ctx, input, entries, label) {
   let result;
   try {
   if (input.repoRoot && input.pluginRoot && input.diffPath && input.headShaShort && input.targetKind) {
-    const command = [...pythonArgv(input.python), trustedScriptPath(input.pluginRoot, TRUSTED_SCRIPT_BASENAMES.refutations),
+    const argv = [...pythonArgv(input.python), trustedScriptPath(input.pluginRoot, TRUSTED_SCRIPT_BASENAMES.refutations),
       '--request', request, '--repo-root', input.repoRoot, '--head-sha', input.headShaShort,
       '--target-kind', input.targetKind, '--diff-file', input.diffPath,
-      ...(input.incremental ? ['--incremental', ...(input.baseBranch ? ['--base-ref', input.baseBranch] : [])] : [])].map(shellWord).join(' ');
-    const results = await ctx.parallel([() => callRefutations(ctx, `Run exactly once and return the complete JSON stdout unchanged:\n${command}`, {
-      label, agentType: 'code-gauntlet:executor', model: modelFor('code-gauntlet:executor', input.policy || {}),
-    })]);
+      ...(input.incremental ? ['--incremental', ...(input.baseBranch ? ['--base-ref', input.baseBranch] : [])] : [])];
+    const results = await ctx.parallel([() => callRefutations(ctx, { argv }, { label, model: modelFor('code-gauntlet:executor', input.policy || {}) })]);
     result = results[0];
   }
   } catch { result = null; }
@@ -5349,6 +5376,9 @@ function methodologyRows(input, rawFindings) {
     return `${agentType}=${inline(model)}`;
   }).join(', ');
   rows.push(['Per-stage models', models]);
+  if (input.directScripts > 0) {
+    rows.push(['Script execution', `the host ran ${inline(input.directScripts)} pipeline script(s) directly, with no agent copying their output`]);
+  }
   const tier = input.deliveryTier ?? 'all';
   const cap = typeof input.deliveryCap === 'number' ? String(input.deliveryCap) : 'uncapped';
   rows.push(['Delivery selection', `selection policy: tier=${inline(tier)}, cap=${inline(cap)}`]);
@@ -5852,7 +5882,8 @@ const VERIFY_SCHEMA = {
   },
   required: ['status'],
 };
-const callVerify = defineAgentCall('verify', () => VERIFY_SCHEMA);
+const callVerify = defineScriptCall('verify', () => VERIFY_SCHEMA,
+  'Reproduce the quoted --input-inline token character for character with no line breaks.\n');
 const VERIFY_FANOUT_DISCLOSE_THRESHOLD = 5;
 async function verifyStage(ctx, input) {
   const inp = typeof input === 'string' ? JSON.parse(input) : (input || {});
@@ -6054,11 +6085,7 @@ async function verifySliceWithRetry(c, inp, i, slice, record) {
 async function dispatchVerifySlice(c, inp, i, slice, record, sliceNonce, label, attempt = '') {
   let env;
   try {
-    env = await callVerify(c, verifyPrompt(inp, i, sliceNonce, record.inlinePayload, attempt), {
-      label,
-      agentType: 'code-gauntlet:executor',
-      model: record.model,
-    });
+    env = await callVerify(c, verifyScript(inp, i, sliceNonce, record.inlinePayload, attempt), { label, model: record.model });
   } catch (e) {
     return { ok: false, reason: `executor threw (${(e && e.message) || 'unknown'})` };
   }
@@ -6172,10 +6199,6 @@ function trustSlice(env, { nonce, headShaShort, n, ids, expectedProofs, baseBran
     inputFault: deltas.length !== ids.length
       ? (ids.some((id) => !proofs.has(id)) ? 'missing' : 'mismatch') : diagnostic?.inputFault,
   };
-}
-function verifyPrompt(inp, i, sliceNonce, inlinePayload, attempt) {
-  return 'Reproduce the quoted --input-inline token character for character with no line breaks.\n'
-    + verifyCommand(inp, i, sliceNonce, inlinePayload, attempt);
 }
 // --- args.js ---
 function resolveRemovedTestsArgs(args) {
@@ -7090,7 +7113,7 @@ const WRITTEN_SCHEMA = {
 };
 const callWriter = defineAgentCall('persist:writer', () => WRITER_SCHEMA);
 const callEntriesWriter = defineAgentCall('persist:entries', () => WRITTEN_SCHEMA);
-const callAssemble = defineAgentCall('persist:assemble', () => ASSEMBLE_RECEIPT_SCHEMA);
+const callAssemble = defineScriptCall('persist:assemble', () => ASSEMBLE_RECEIPT_SCHEMA);
 function writerEchoCoversPaths(echoed, paths) {
   if (!echoed || typeof echoed !== 'object') return false;
   return Object.keys(paths).every((k) => echoed[k] === paths[k]);
@@ -7261,9 +7284,8 @@ async function attemptDerivedPersist(c, entries, planPath, plan, paths, outputDi
   }
   let receipt;
   try {
-    receipt = await callAssemble(c, assemblePrompt(assembleScriptPath, planPath, python), {
+    receipt = await callAssemble(c, { argv: [...pythonArgv(python), assembleScriptPath, '--plan', planPath] }, {
       label: 'assemble-artifacts',
-      agentType: 'code-gauntlet:executor',
       model: modelFor('code-gauntlet:executor', policy),
     });
   } catch (e) {
@@ -7403,9 +7425,6 @@ const ASSEMBLE_RECEIPT_SCHEMA = {
     errors: { type: 'array', items: { type: 'string' } },
   },
 };
-function assemblePrompt(scriptPath, planPath, python) {
-  return `${pythonArgv(python).map(shellWord).join(' ')} ${shellWord(scriptPath)} --plan ${shellWord(planPath)}`;
-}
 // --- checkpoints.js ---
 function unwrapCheckpointMap(cp) {
   if (!isPlainObject(cp)) return null;
@@ -7815,8 +7834,13 @@ function defaultCtx() {
     agent: typeof agent === 'function' ? agent : undefined,
     parallel: typeof parallel === 'function' ? parallel : undefined,
     pipeline: typeof pipeline === 'function' ? pipeline : undefined,
+    runScript: typeof runScript === 'function' ? runScript : undefined,
     pipelineVersion: null,
   };
+}
+function stopOnPermanentFailure(requests, stage) {
+  const failure = permanentFailure(requests, stage);
+  if (failure) throw new Error(failure);
 }
 function walkHostPathText(value, transform, field = null, exempt = false) {
   if (typeof value === 'string') return transform(value, field ?? 'other', exempt);
@@ -7961,6 +7985,7 @@ async function deliverFromCheckpoint(c, A, state) {
     policy,
     deliveryTier: deliveryTier ?? 'all',
     deliveryCap: limits.deliveryCap ?? null,
+    directScripts: (c.agentRequests || []).filter((request) => request.direct).length,
     gapCount: gaps.length, gaps: [...gaps],
   };
   const { body: reviewBody, ...reviewSummary } = renderPublicSummary({ ...reportInput, delivered: postReview });
@@ -7982,6 +8007,7 @@ async function deliverFromCheckpoint(c, A, state) {
     persist: A.persist, python: A.python, pluginRoot: A.pluginRoot,
     policy,
   });
+  stopOnPermanentFailure(c.agentRequests || [], 'persist');
   gaps.push(...(writeOut.gaps || []));
   return appendDeliveryReplay(measured({
     ok: true,
@@ -8034,7 +8060,7 @@ async function runWith(ctx, rawArgs) {
       [...nullArgGaps, ...check.errors],
     );
   }
-  const c = { ...defaultCtx(), ...(ctx || {}), agentRequests: [] };
+  const c = { ...defaultCtx(), ...(ctx || {}), agentRequests: [], repoRoot: A.repoRoot };
   const nChangedFiles = (A.changedFiles || []).length;
   let limits = coarsenLimits(A.limits || {}, nChangedFiles, 0, A.baseBranch, A);
   const policy = A.policy || {};
@@ -8063,6 +8089,7 @@ async function runWith(ctx, rawArgs) {
     phaseAttempting = name;
     const replayed = checkpoints[name] !== undefined;
     const out = replayed ? checkpoints[name] : await thunk();
+    stopOnPermanentFailure(c.agentRequests, name);
     const requestError = !replayed && repeatedRequestGap(c.agentRequests, name);
     if (requestError) {
       out.gaps = requestFailureGaps(out.gaps || [], c.agentRequests, name, requestError);
