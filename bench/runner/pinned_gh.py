@@ -13,6 +13,7 @@ import os
 import shlex
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 
@@ -43,23 +44,60 @@ def isolate(env: dict[str, str], bin_dir: Path) -> None:
         env.pop(name, None)
 
 
-def fetch_description(owner: str, repo: str, number: int) -> dict[str, str]:
+_DESCRIPTION_QUERY = """
+query($owner: String!, $repo: String!, $number: Int!, $head: GitObjectID!) {
+  repository(owner: $owner, name: $repo) {
+    object(oid: $head) { ... on Commit { committedDate } }
+    pullRequest(number: $number) {
+      title body createdAt
+      userContentEdits(first: 100) { nodes { editedAt diff } }
+    }
+  }
+}"""
+# Authors often finish a description just after they open the pull request.
+_SETTLING_TIME = timedelta(hours=1)
+
+
+def _description_at(pull: dict, committed: str) -> str:
+    """The description as it stood when the commit was up for review.
+
+    A later one can say what a reviewer found and how it was fixed. GitHub lists edits
+    newest first, each with the whole text it left, or null once that text is deleted.
+    """
+    edits = pull["userContentEdits"]["nodes"]
+    if not edits:
+        return pull["body"] or ""
+    times = [datetime.fromisoformat(t[:19]) for t in (pull["createdAt"], committed)]
+    until = max(times) + _SETTLING_TIME
+    texts = [e for e in edits if e["diff"] is not None]
+    before = [e for e in texts if datetime.fromisoformat(e["editedAt"][:19]) <= until]
+    chosen = before[:1] or texts[-1:]
+    return chosen[0]["diff"] if chosen else ""
+
+
+def fetch_description(pr: dict) -> dict[str, str]:
     """The title and description, which GitHub keeps when the commits move on."""
+    fields = (("owner", "owner"), ("repo", "repo"), ("head", "head_sha"))
     out = subprocess.run(
         [
             "gh",
             "api",
-            f"repos/{owner}/{repo}/pulls/{number}",
-            "--jq",
-            '{title, body: (.body // "")}',
+            "graphql",
+            "-f",
+            f"query={_DESCRIPTION_QUERY}",
+            *(part for name, key in fields for part in ("-f", f"{name}={pr[key]}")),
+            "-F",
+            f"number={pr['pr_number']}",
         ],
         capture_output=True,
         text=True,
         encoding="utf-8",
         check=True,
     )
-    description: dict[str, str] = json.loads(out.stdout)
-    return description
+    found = json.loads(out.stdout)["data"]["repository"]
+    pull = found["pullRequest"]
+    body = _description_at(pull, found["object"]["committedDate"])
+    return {"title": pull["title"], "body": body}
 
 
 def _git_diff(pull: dict, *options: str) -> str:

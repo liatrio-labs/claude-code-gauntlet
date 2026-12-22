@@ -11,18 +11,14 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from bench.runner import invoke, ledger
 from bench.runner.contracts import ANCHORS, NAIVE_MAX_TURNS
 from bench.runner.costs import parse_costs
-
-_ASK_RE = re.compile(r'"(?:name|tool_name)"\s*:\s*"AskUserQuestion"')
 
 # The bare review has no plugin to capture comments, so it reports them in a block that
 # extract_comments reads back.
@@ -270,8 +266,7 @@ def invoke_anchor(
     try:
         out, _ = proc.communicate(input=prompt, timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        with suppress(ProcessLookupError, PermissionError, OSError):
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        invoke._kill_group(proc)
         try:
             out, _ = proc.communicate(timeout=10)
         except (subprocess.TimeoutExpired, ValueError, OSError):
@@ -280,10 +275,9 @@ def invoke_anchor(
         return result("timeout", reason="watchdog_timeout")
 
     raw_path.write_text(out or "", encoding="utf-8")
-    if _ASK_RE.search(out or ""):
-        return result("invalid", reason="askuserquestion_detected")
-
     envelope = invoke.parse_result_envelope(out)
+    if invoke._has_askuserquestion(out, envelope):
+        return result("invalid", reason="askuserquestion_detected")
     costs = parse_costs(envelope or {})
     spent = {"cost_usd": costs["cost_usd"], "per_model": costs["per_model"]}
     if envelope is None or proc.returncode != 0 or envelope.get("is_error"):

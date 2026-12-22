@@ -57,4 +57,5 @@ estimate with its own.
   that is missing here, which is why comments are also graded on their own.
 - The pull requests are public and older than current models, which may have seen their fixes.
 - GitHub has moved most of these pull requests past the reviewed commit. The harness checks
-  out the pinned commit and gives the reviewer a `gh` that answers only for that commit.
+  out the pinned commit and gives the reviewer a `gh` that answers only for that commit, with
+  the description as it stood an hour after the commit or the opening, whichever was later.

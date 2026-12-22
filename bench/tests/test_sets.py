@@ -65,11 +65,11 @@ def test_the_recorded_split_is_the_one_the_builder_makes():
 
 
 def test_the_detectable_difference_matches_a_hand_calculation():
-    # Paired differences of 1, 0, -1 and 0 bugs over four pull requests of two bugs each:
-    # the ratio is 0, so the error is sqrt(4/3 * 2) / 8.
+    # Paired differences of 2, 0, 1 and 1 bugs over four pull requests of two bugs each: the
+    # ratio is 1/2, the residuals 1, -1, 0 and 0, and the error sqrt(4/3 * 2) / 8.
     spread = {
         str(i): {"bugs": 2, "found": found}
-        for i, found in enumerate([[2, 1], [1, 1], [0, 1], [2, 2]])
+        for i, found in enumerate([[2, 0], [1, 1], [2, 1], [1, 0]])
     }
     (points,) = detectable.detectable(spread, list(spread))
     assert points == pytest.approx(100 * 2.8016 * (8 / 3) ** 0.5 / 8, rel=1e-3)

@@ -35,7 +35,7 @@ from bench.runner import (  # noqa: E402
     validity,
 )
 from bench.runner.contracts import ANCHORS, is_pinned  # noqa: E402
-from bench.runner.epochs import load_epoch, recorded_epoch_id  # noqa: E402
+from bench.runner.epochs import epoch_roots, load_epoch, recorded_epoch_id  # noqa: E402
 from bench.runner.judges import key_names  # noqa: E402
 
 # Workspace layout (all under bench/workspace/, gitignored). Referenced as module
@@ -132,13 +132,27 @@ def _clear_dir(directory):
             child.unlink()
 
 
+def _tier_epoch_id(args):
+    """The first bug set that has the requested tier, or None for the default set."""
+    key = _TIER_SUBSET_KEY.get(getattr(args, "tier", None))
+    return next(
+        (
+            epoch_id
+            for epoch_id, root in epoch_roots().items()
+            if key in _load_json(root / "subsets.json")
+        ),
+        None,
+    )
+
+
 def _run_epoch(args):
     if getattr(args, "_epoch", None) is None:
         run_id = getattr(args, "resume", None) or getattr(args, "retry_failed", None)
         recorded = recorded_epoch_id(_read_run_manifest(run_id)) if run_id else None
-        args._epoch = load_epoch(
-            epoch_id=getattr(args, "golden_epoch", None) or recorded
-        )
+        chosen = getattr(args, "golden_epoch", None)
+        if recorded and chosen and chosen != recorded:
+            raise ValueError(f"run {run_id} is on bug set {recorded}, not {chosen}")
+        args._epoch = load_epoch(epoch_id=chosen or recorded or _tier_epoch_id(args))
     return args._epoch
 
 
@@ -529,7 +543,6 @@ def _run_prs(
             counts["failed"] += 1
             continue
 
-        number = meta["pr_number"]
         pr = {"url": url, **meta}
         # pr-{owner}-{repo}-{n}: golden URLs reuse pull numbers across repos, so a bare
         # pr-{n} would collide on --tier full. run.py, invoke.py, and score.py share
@@ -583,7 +596,7 @@ def _run_prs(
             (pr_dir / "diff.patch").write_text(diff_text, encoding="utf-8")
 
             if is_pinned(meta):
-                about = pinned_gh.fetch_description(meta["owner"], meta["repo"], number)
+                about = pinned_gh.fetch_description(meta)
                 pinned_gh.install(
                     pr_dir / "gh", {**pr, **about, "worktree": str(worktree.resolve())}
                 )
@@ -1254,6 +1267,11 @@ def parse_args(argv=None):
                 "comparisons: use --tier held-out, or PRs from the tuning split"
             )
         args.prs = urls
+    if args.golden_epoch and not args.score_only:
+        try:
+            _run_epoch(args)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.tier:
         subsets = _run_epoch(args).subsets
         tiers = [t for t, key in _TIER_SUBSET_KEY.items() if key in subsets]

@@ -136,11 +136,7 @@ def _recorded_failures(run_dir):
     packet = observations.load_packet(
         Path(run_dir) / "scores" / ref.epoch_id / ref.score_id
     )
-    return {
-        o.pr_url: o.attempt_id
-        for o in packet.observations
-        if o.outcome == "operational_failure"
-    }
+    return observations.failed_reviews(packet)
 
 
 def _resolve_pr_dir(run_dir, url, payload_hint=None):
@@ -733,9 +729,9 @@ def score_run(
         )
         if url in failures:
             collection[url] = stages.TraceCollection(
-                "unavailable", "operational failure"
+                "unavailable", observations.OPERATIONAL_FAILURE
             )
-            trace_errors[url] = "operational failure"
+            trace_errors[url] = observations.OPERATIONAL_FAILURE
             continue
         try:
             pr_dir = Path(info["pr_dir"])

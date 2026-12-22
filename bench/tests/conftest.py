@@ -152,7 +152,7 @@ def scored_run(score_case, tmp_path):
 
     from bench.runner import score
 
-    def build(run_id, urls, hits, epoch_id=None, **manifest):
+    def build(run_id, urls, hits, **manifest):
         run = tmp_path / "runs" / run_id
         (run / "state").mkdir(parents=True)
         for index, url in enumerate(urls):
@@ -167,7 +167,7 @@ def scored_run(score_case, tmp_path):
         for judge, matched in hits.items():
             replace(
                 score_case, run=run, hits={"*": matched}, ledger=tmp_path / "ledger"
-            ).execute(judge=judge, epoch_id=epoch_id)
+            ).execute(judge=judge, epoch_id=manifest.get("epoch_id"))
 
     return build
 

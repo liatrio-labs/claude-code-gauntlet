@@ -89,14 +89,14 @@ def file_context(file_lines, line, radius=_CONTEXT_RADIUS):
 # ------------------------------------------------------------------- HTTP + call
 
 
-def _transport(url, headers, payload):
+def _transport(url, headers, payload, timeout=120):
     """POST ``payload`` as JSON and return the decoded JSON reply (real wire).
 
     Isolated so tests inject a fake and never hit the network.
     """
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 

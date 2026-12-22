@@ -53,7 +53,7 @@ See [vendoring](vendor/VENDORED.md) for active inputs and historical scores.
 | `aacr-v1` in [`sets/aacr/`](sets/aacr/README.md) | 184 | 518 | 10 | `tuning`, `held-out` |
 
 Both sets use the same judges, scorer and profiles. Their results are never pooled.
-`--tier` picks the set, and `--golden-epoch aacr-v1` picks it for `--prs`. `--limit N` takes
+`--tier` picks the set that has it, and `--golden-epoch aacr-v1` picks it for `--prs`. `--limit N` takes
 the first N pull requests of a tier of the second set. Named pull requests cannot come from the held-out part.
 
 Compare scored runs, one table for each set and group of pull requests:
@@ -64,24 +64,25 @@ python3 bench/results.py RUN_ID RUN_ID
 
 Each row shows the known bugs found by all of a run's comments, then by its first 4, 5 and
 8 per pull request. A reviewer's most severe comments come first by its own labels, then the
-order it posted them in. That compares reviewers that post different amounts as if each had
+order it posted them in. A bug counts for the comment the judge matched best and that
+comment's duplicates. That compares reviewers that post different amounts as if each had
 been held to the same length.
 
 ## Grading comments
 
 Matching a known bug says nothing about the other comments, so a separate grader reads the
 code and grades every comment: `correct_valuable`, `correct_minor`, `partly_correct`,
-`incorrect` or `unverifiable`. It never sees the known bugs or which reviewer wrote the
-comment. A specific comment whose claim fails is `incorrect`, whatever it would be worth.
+`incorrect` or `unverifiable`. It is never given the known bugs or told which reviewer wrote
+the comment. A specific comment whose claim fails is `incorrect`, whatever it would be worth.
 
 ```bash
-python3 bench/grade.py run PACKET --max-usd N             # grade a stored score
+python3 bench/grade.py run RUN_ID --max-usd N   # the score results.py reports
 python3 bench/grade.py check TEST_JSONL --sample N --max-usd N
 ```
 
-Grades are saved one at a time in `runs/RUN_ID/grades/`, so a stopped run continues where it
-left off. `--max-usd` stops new requests once the replies have cost that much. Requests
-already in flight can pass it slightly. `check` grades comments from
+Each grade is saved as it arrives, so a stopped run continues where it left off. `--max-usd`
+stops new requests once the replies have cost that much. Requests already in flight can pass
+it slightly. `check` grades comments from
 [CRJudgeBench](https://huggingface.co/datasets/dcloud347/CRJudgeBenchmark) that are already
 labelled right or wrong and prints how often the grader agrees. That dataset has no license,
 so download it yourself and keep it out of the repository. About a fifth of its patches do not

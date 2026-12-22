@@ -31,7 +31,7 @@ with open({log!r}, "w") as log:
         "argv": sys.argv[1:],
         "prompt": sys.stdin.read(),
         "head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-        "view": gh("pr", "view", "7", "--json", "headRefOid,title"),
+        "view": gh("pr", "view", "7", "--json", "headRefOid,title,body"),
         "comments": gh("api", "repos/octo/widget/issues/7/comments"),
         "token": os.environ.get("GH_TOKEN"),
     }}, log)
@@ -76,13 +76,30 @@ def pinned(tmp_path, git_repo, monkeypatch):
     }
 
 
+# The author opened the pull request, finished its description, and rewrote it after review.
+EDITED = {
+    "createdAt": "2025-01-01T11:00:00Z",
+    "userContentEdits": {
+        "nodes": [
+            {"editedAt": "2025-01-03T00:00:00Z", "diff": "Fixed the crash"},
+            {"editedAt": "2025-01-01T12:20:00Z", "diff": "why"},
+            {"editedAt": "2025-01-01T11:00:00Z", "diff": ""},
+        ]
+    },
+}
+
+
 @pytest.fixture
 def review(tmp_path, pinned, monkeypatch):
     """Run one anchor over the pinned pull request with a fake claude."""
     url = "https://github.com/octo/widget/pull/7"
     monkeypatch.setattr(run, "MIRRORS_DIR", tmp_path / "mirrors")
     real_bin, log, envelope = tmp_path / "bin", tmp_path / "log", tmp_path / "envelope"
-    script(real_bin / "gh", '#!/bin/sh\necho \'{"title": "Add two", "body": "why"}\'\n')
+    script(real_bin / "gh", f"#!/bin/sh\ncat {tmp_path / 'pull.json'}\n")
+    pull = {"title": "Add two", "body": "Fixed the crash", **EDITED}
+    commit = {"committedDate": "2025-01-01T12:00:00Z"}
+    answer = {"data": {"repository": {"object": commit, "pullRequest": pull}}}
+    (tmp_path / "pull.json").write_text(json.dumps(answer), encoding="utf-8")
     script(
         real_bin / "claude",
         FAKE_CLAUDE.format(python=sys.executable, log=str(log), envelope=str(envelope)),
@@ -144,10 +161,13 @@ def test_the_built_in_review_reviews_the_pinned_commit(review, pinned):
         == f"/code-review high {pinned['base_sha']}...{pinned['head_sha']}"
     )
     assert call["argv"][-4:] == ["--model", "some-model", "--effort", "high"]
+    schema = json.loads(call["argv"][call["argv"].index("--json-schema") + 1])
+    assert set(schema["properties"]["findings"]["items"]["required"]) == set(FINDING)
     # The review sees the pinned head, no later comments, and no way to log in.
     assert json.loads(call["view"][1]) == {
         "headRefOid": pinned["head_sha"],
         "title": "Add two",
+        "body": "why",
     }
     assert (call["comments"][0], call["token"]) == (1, None)
 
@@ -163,6 +183,23 @@ def test_a_built_in_review_without_usable_findings_fails(review, output):
         "code_review_output_unparseable",
         None,
     )
+
+
+def test_a_built_in_review_that_tried_to_ask_a_question_is_not_an_empty_review(review):
+    detail, _, comments = review(
+        "code-review",
+        {
+            "structured_output": {"findings": []},
+            "permission_denials": ["AskUserQuestion"],
+        },
+    )
+    assert (detail["status"], comments) == ("invalid", None)
+
+
+def test_a_description_whose_early_text_is_gone_is_left_out():
+    deleted = {"editedAt": "2025-01-01T11:00:00Z", "diff": None}
+    pull = {**EDITED, "body": "now", "userContentEdits": {"nodes": [deleted]}}
+    assert pinned_gh._description_at(pull, "2025-01-01T12:00:00Z") == ""
 
 
 def block(comments):
@@ -288,11 +325,15 @@ def test_the_second_set_runs_by_split_and_never_as_one(capsys):
     assert urls == list(held_out[:40])
     assert "tuning, held-out" in refuses(capsys, *second, "--tier", "full")
     assert "held-out split" in refuses(capsys, *second, "--prs", held_out[0])
-    assert "smoke, subset" in refuses(capsys, "--tier", "held-out")
+    first = ["--golden-epoch", load_epoch().epoch_id]
+    assert "smoke, subset" in refuses(capsys, *first, "--tier", "held-out")
+    # A tier names its own set.
+    assert run._run_epoch(run.parse_args(["--tier", "tuning"])).epoch_id == SECOND_SET
+    assert run._run_epoch(run.parse_args(["--tier", "full"])).epoch_id == first[1]
     assert "--limit" in refuses(capsys, "--tier", "smoke", "--limit", "2")
 
 
-def test_a_run_records_its_set_and_a_resume_reads_it_back(tmp_path, monkeypatch):
+def test_a_run_records_its_set_and_a_resume_keeps_it(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(run, "RUNS_ROOT", tmp_path)
     flags = ["--anchor", "code-review", "--child-model", "m", "--child-effort", "low"]
     args = run.parse_args(
@@ -312,6 +353,8 @@ def test_a_run_records_its_set_and_a_resume_reads_it_back(tmp_path, monkeypatch)
     ]
     assert manifest["invocation"] == ANCHORS["code-review"].invocation
     assert run._run_epoch(run.parse_args(["--resume", "r"])).epoch_id == SECOND_SET
+    other = ["--resume", "r", "--golden-epoch", load_epoch().epoch_id]
+    assert f"is on bug set {SECOND_SET}" in refuses(capsys, *other)
 
 
 @pytest.mark.parametrize(

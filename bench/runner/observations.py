@@ -23,6 +23,9 @@ from bench.runner.epochs import (
 )
 from bench.runner.profiles import profile_metrics, severity_of
 
+# The recorded reason a failed review has no trace.
+OPERATIONAL_FAILURE = "operational failure"
+
 Dimension = Literal[
     "bug",
     "security",
@@ -517,6 +520,20 @@ def build_observations(
                 )
             )
     return tuple(observations)
+
+
+def failed_reviews(packet: ScorePacket) -> dict[str, str]:
+    """``{url: attempt_id}`` for the reviews this score counted as failed.
+
+    A failed review of a pull request with no known bugs has no observation to say so.
+    """
+    failed = {
+        o.pr_url for o in packet.observations if o.outcome == "operational_failure"
+    }
+    for url, collection in packet.manifest.trace_collection.items():
+        if collection.reason == OPERATIONAL_FAILURE:
+            failed.add(url)
+    return {url: packet.manifest.selected_attempts[url] for url in failed}
 
 
 def begin_packet(run_dir: Path, epoch: GoldenEpoch, score_id: str | None):

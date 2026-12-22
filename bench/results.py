@@ -4,7 +4,7 @@
     bench/results.py RUN_ID...
 
 Runs only share a table when they reviewed the same pull requests of the same set and the
-same judge scored them. Reads stored scores and grades and calls no model.
+same judge and scoring code scored them. Reads stored scores and grades and calls no model.
 """
 
 from __future__ import annotations
@@ -19,8 +19,14 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from bench.grader import store  # noqa: E402
 from bench.release_scores import RUNS_ROOT, judge_packet  # noqa: E402
-from bench.runner.epochs import GoldenEpoch, load_epoch, read_json  # noqa: E402
-from bench.runner.observations import ScorePacket  # noqa: E402
+from bench.runner.epochs import (  # noqa: E402
+    GoldenEpoch,
+    load_epoch,
+    read_json,
+    recorded_epoch_id,
+)
+from bench.runner.ledger import cost_is_billable  # noqa: E402
+from bench.runner.observations import ScorePacket, failed_reviews  # noqa: E402
 from bench.runner.profiles import (  # noqa: E402
     COMMENT_LIMITS,
     bugs_found,
@@ -34,6 +40,7 @@ HEADER = (
     "Known bugs found",
     *(f"In its first {n} comments" for n in COMMENT_LIMITS),
     "Comments per PR",
+    "Failed reviews",
     "Correct comments",
     "Incorrect comments",
     "Cost per PR",
@@ -52,13 +59,20 @@ def _scope(epoch: GoldenEpoch, urls: frozenset[str]) -> str:
     return f"{epoch.epoch_id}, {smallest}, {len(urls)} pull requests"
 
 
+def _cost(packet: ScorePacket, prs: int) -> str:
+    cost = packet.metadata.get("cost_usd")
+    if cost is None:
+        return "unknown"
+    billed = cost_is_billable(packet.metadata)
+    return f"${cost / prs:.2f}" + ("" if billed else " (estimate, not billed)")
+
+
 def row(packet: ScorePacket, epoch: GoldenEpoch, grader: str) -> tuple[str, ...]:
     manifest = read_json(packet.root / "run-provenance.json")
     prs = len(packet.manifest.requested_pr_urls)
     total = len(packet.candidates)
     profile = epoch.primary_profile
     grades = store.grade_counts(packet, grader)
-    cost = packet.metadata.get("cost_usd")
     model = (manifest.get("requested_models") or {}).get("orchestrator")
     return (
         packet.metadata["tool"],
@@ -76,32 +90,43 @@ def row(packet: ScorePacket, epoch: GoldenEpoch, grader: str) -> tuple[str, ...]
             for limit in COMMENT_LIMITS
         ),
         f"{total / prs:.1f}",
+        str(len(failed_reviews(packet))),
         _share(grades["correct_valuable"] + grades["correct_minor"], total)
         if grades
         else "not graded",
         _share(grades["incorrect"], total) if grades else "not graded",
-        f"${cost / prs:.2f}" if cost is not None else "unknown",
+        _cost(packet, prs),
         packet.run_id,
     )
+
+
+def scored(
+    run_id: str, judge: str, runs_root: Path = RUNS_ROOT
+) -> tuple[ScorePacket, GoldenEpoch]:
+    """The score a run is reported by: its first by ``judge``, on its own bug set."""
+    run_dir = runs_root / run_id
+    epoch = load_epoch(recorded_epoch_id(read_json(run_dir / "run.json")))
+    return judge_packet(run_dir, epoch.epoch_id, judge), epoch
 
 
 def render(
     run_ids: list[str], judge: str, grader: str, runs_root: Path = RUNS_ROOT
 ) -> str:
-    tables: dict[tuple[str, frozenset[str]], list[tuple[str, ...]]] = defaultdict(list)
-    epochs = {}
+    tables = defaultdict(list)
     for run_id in run_ids:
-        run_dir = runs_root / run_id
-        epoch = load_epoch(read_json(run_dir / "latest-score.json")["epoch_id"])
-        epochs[epoch.epoch_id] = epoch
-        packet = judge_packet(run_dir, epoch.epoch_id, judge)
-        urls = frozenset(packet.manifest.requested_pr_urls)
-        tables[epoch.epoch_id, urls].append(row(packet, epoch, grader))
+        packet, epoch = scored(run_id, judge, runs_root)
+        scope = _scope(epoch, frozenset(packet.manifest.requested_pr_urls))
+        # Scoring code that changed between two runs can move a number by itself.
+        scorer = packet.manifest.evaluator.evaluator_id[:8]
+        tables[scope, tuple(sorted(packet.manifest.requested_pr_urls)), scorer].append(
+            row(packet, epoch, grader)
+        )
     parts = []
-    for (epoch_id, urls), rows in tables.items():
+    for (scope, _, scorer), rows in tables.items():
         lines = [HEADER, ("---",) * len(HEADER), *rows]
         parts.append(
-            f"## {_scope(epochs[epoch_id], urls)}\n\nJudge {judge}, grader {grader}.\n\n"
+            f"## {scope}\n\n"
+            f"Judge {judge}, scoring code {scorer}, grader {grader}.\n\n"
             + "\n".join("| " + " | ".join(line) + " |" for line in lines)
         )
     return "\n\n".join(parts) + "\n"

@@ -12,7 +12,9 @@ import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
+from threading import Timer
 from typing import Literal, TypedDict, get_args
 
 from bench.adjudicator.adjudicate import _extract_content, _transport
@@ -25,6 +27,9 @@ MAX_REPLIES = 12
 MAX_LINES = 400
 MAX_MATCHES = 80
 MAX_CHARS = 40_000
+TOOL_TIMEOUT_S = 120
+# Each later reply pays for these answers again.
+MAX_REQUESTS = 8
 
 Grade = Literal[
     "correct_valuable", "correct_minor", "partly_correct", "incorrect", "unverifiable"
@@ -72,10 +77,9 @@ class Change:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=120,
+            timeout=TOOL_TIMEOUT_S,
         )
-        # ``git grep`` exits 1 when nothing matches.
-        if done.returncode and done.stderr:
+        if done.returncode:
             raise ValueError(done.stderr.strip()[:300])
         return done.stdout
 
@@ -106,10 +110,30 @@ class Change:
 
     def search(self, pattern: str, path: str | None = None) -> str:
         where = ["--", path] if path else []
-        found = self._git("grep", "-n", "-I", "-E", "-e", pattern, *where).splitlines()
-        shown = [line[:300] for line in found[:MAX_MATCHES]]
-        if len(found) > len(shown):
-            shown.append(f"({len(found) - len(shown)} more matches not shown)")
+        # Read only what is shown: a loose pattern can match most of a large repository.
+        with subprocess.Popen(
+            ["git", "grep", "-n", "-I", "-E", "-e", pattern, *where],
+            cwd=self.tree,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        ) as grep:
+            timer = Timer(TOOL_TIMEOUT_S, grep.kill)
+            timer.start()
+            try:
+                found = list(islice(grep.stdout or (), MAX_MATCHES + 1))
+            finally:
+                timer.cancel()
+                stopped = grep.poll() is None
+                grep.kill()
+        shown = [line.rstrip("\n")[:300] for line in found[:MAX_MATCHES]]
+        if len(found) > MAX_MATCHES:
+            shown.append("(more matches not shown)")
+        # An exit status of 1 means that nothing matched.
+        elif not stopped and grep.returncode not in (0, 1):
+            raise ValueError("\n".join(shown) or "the search was stopped")
         return "\n".join(shown) or "no matches"
 
     def show_diff(self, path: str) -> str:
@@ -192,7 +216,7 @@ def grade_comment(
                 following = "\n\n".join(
                     f"<result request={json.dumps(json.dumps(r))}>\n"
                     f"{change.answer(r)}\n</result>"
-                    for r in value["requests"]
+                    for r in value["requests"][:MAX_REQUESTS]
                 )
             else:
                 grade, reason = _verdict(value)

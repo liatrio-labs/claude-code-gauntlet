@@ -19,7 +19,7 @@ Reply with one JSON object and nothing else. To read more, reply:
 ]}
 "version" is "after" for the reviewed code or "before" for the code the change started
 from. "search" covers the reviewed code, and its "path" is optional. Ask for everything
-you need at once, because the number of replies is limited.
+you need at once, up to eight requests, because the number of replies is limited.
 
 When you have decided, reply:
 {"claim": "...", "worth": "...", "reason": "at most three sentences naming the code that settles it"}

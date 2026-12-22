@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Grade review comments for correctness, or check the grader against labelled comments.
 
-    bench/grade.py run PACKET... --max-usd N
+    bench/grade.py run RUN_ID... --max-usd N
     bench/grade.py check TEST_JSONL --sample N --max-usd N
 
-``run`` grades every comment of a stored score and keeps each grade as it arrives, so a
-stopped run continues where it left off. ``check`` grades comments people have already
-labelled right or wrong and reports how often the grader agrees. Both call a paid model
-and send nothing more once the replies have cost --max-usd.
+``run`` grades every comment of the score that bench/results.py reports for each run.
+``check`` grades comments people have already labelled right or wrong and reports how often
+the grader agrees. Both call a paid model, keep each grade as it arrives so that a stopped
+run continues where it left off, and send nothing more once the replies have cost --max-usd.
 """
 
 from __future__ import annotations
@@ -15,11 +15,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -30,8 +32,11 @@ from pathlib import Path
 from threading import Lock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT))
+sys.path[:0] = [str(REPO_ROOT), str(REPO_ROOT / "scripts")]
 
+from gauntlet.delivery.compose import BRAND_TRAILER  # noqa: E402
+
+from bench import results  # noqa: E402
 from bench.adjudicator.adjudicate import _transport  # noqa: E402
 from bench.grader import store  # noqa: E402
 from bench.grader.grade import (  # noqa: E402
@@ -47,11 +52,14 @@ from bench.runner import mirrors  # noqa: E402
 from bench.runner.contracts import _load_dotenv_key  # noqa: E402
 from bench.runner.epochs import from_context, load_epoch, read_json  # noqa: E402
 from bench.runner.judges import JUDGES, Route, key_names, route_for  # noqa: E402
-from bench.runner.observations import load_packet  # noqa: E402
+from bench.runner.observations import ScorePacket  # noqa: E402
 from bench.runner.scoring_costs import total_cost, usage_record  # noqa: E402
 
 WORKSPACE = REPO_ROOT / "bench" / "workspace"
 WORKERS = 6
+# A long answer from a reasoning model that times out has still been paid for.
+REPLY_TIMEOUT_S = 900
+MAX_LOST_REPLIES = 5
 
 # https://huggingface.co/datasets/dcloud347/CRJudgeBenchmark. It carries no license, so
 # its rows stay out of this repository and only the agreement numbers are kept.
@@ -60,28 +68,42 @@ LABELLED_SHA256 = "d320ae1ca0e86c0cc98003f638b3c961154d115e50840cfb04787111298ce
 LABELLED_SEED = "grader-check-v1"
 
 
+_send = partial(_transport, timeout=REPLY_TIMEOUT_S)
+
+
 class OverBudget(Exception):
     pass
 
 
 @dataclass(slots=True)
 class Meter:
-    """Sends requests until their replies have cost ``limit``."""
+    """Sends requests until their replies have cost ``limit``.
+
+    A reply that never arrives, or arrives unreadable or without a price, may have been
+    charged for, so a few of those also end the run.
+    """
 
     limit: float
-    send: Callable[[str, dict, dict], dict] = _transport
+    send: Callable[[str, dict, dict], dict] = _send
     spent: float = 0.0
+    lost: int = 0
     lock: Lock = field(default_factory=Lock)
 
     def __call__(self, url: str, headers: dict, payload: dict) -> dict:
         with self.lock:
-            if self.spent >= self.limit:
+            if self.spent >= self.limit or self.lost >= MAX_LOST_REPLIES:
                 raise OverBudget
-        reply = self.send(url, headers, payload)
-        cost = total_cost([usage_record(reply, payload["model"])])
-        with self.lock:
-            # A reply with no price would let the run spend without counting it.
-            self.spent = self.limit if cost is None else self.spent + cost
+        cost = None
+        try:
+            reply = self.send(url, headers, payload)
+            cost = total_cost([usage_record(reply, payload["model"])])
+        except urllib.error.HTTPError:
+            cost = 0.0  # The provider refused the request.
+            raise
+        finally:
+            with self.lock:
+                self.spent += cost or 0.0
+                self.lost += cost is None
         return reply
 
 
@@ -127,11 +149,16 @@ def grade_jobs(jobs: Iterable[Job], pin: str, route: Route, meter: Meter) -> int
                         except (ValueError, OSError) as exc:
                             print(f"{job.name}: {exc}", file=sys.stderr)
             except OverBudget:
-                print(f"{job.name}: stopped at the spending limit", file=sys.stderr)
+                print(f"{job.name}: stopped before spending more", file=sys.stderr)
             except subprocess.CalledProcessError as exc:
                 detail = (exc.stderr or b"")[:500]
                 print(f"{job.name}: {exc}: {detail!r}", file=sys.stderr)
-            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            except (
+                ValueError,
+                OSError,
+                subprocess.SubprocessError,
+                mirrors.DriftError,
+            ) as exc:
                 print(f"{job.name}: {exc}", file=sys.stderr)
             failed += left
         return failed
@@ -157,12 +184,13 @@ def _reviewed(meta: dict) -> Callable[[Path], tuple[Path, Change]]:
     return checkout
 
 
-def packet_jobs(path: Path, pin: str) -> Iterator[Job]:
-    packet = load_packet(path)
+def packet_jobs(packet: ScorePacket, pin: str) -> Iterator[Job]:
+    grades = store.of_packet(packet, pin)
     epoch = from_context(read_json(packet.root / "golden-context.json"))
     waiting = defaultdict(list)
-    for candidate in store.ungraded(packet, pin):
-        waiting[candidate.pr_url].append(candidate)
+    for candidate in packet.candidates:
+        if grades.get(candidate.candidate_id) is None:
+            waiting[candidate.pr_url].append(candidate)
     for url, candidates in waiting.items():
         meta = dict(epoch.shas[url])
         title = epoch.scorer_input[url]["pr_title"]
@@ -172,8 +200,15 @@ def packet_jobs(path: Path, pin: str) -> Iterator[Job]:
             _reviewed(meta),
             tuple(
                 (
-                    Comment(c.text, c.path, f"line {c.line}" if c.line else "", title),
-                    partial(store.save, packet, pin, c),
+                    Comment(
+                        # The plugin signs its comments, and the grader is not told who
+                        # wrote one.
+                        c.text.replace(BRAND_TRAILER, "").rstrip(),
+                        c.path,
+                        f"line {c.line}" if c.line else "",
+                        title,
+                    ),
+                    partial(grades.save, c.candidate_id),
                 )
                 for c in candidates
             ),
@@ -207,8 +242,9 @@ def _patched(repo: str, base: str, patch: str) -> Callable[[Path], tuple[Path, C
         clone_url = f"https://github.com/{repo}.git"
         mirror = mirrors.ensure_pinned(clone_url, WORKSPACE / "mirrors", base)
         mirrors.make_worktree(mirror, base, base, base, tree, pr_number=None)
+        # In the index too, or a search would miss the files the patch adds.
         subprocess.run(
-            ["git", "apply", "--whitespace=nowarn", "-"],
+            ["git", "apply", "--index", "--whitespace=nowarn", "-"],
             cwd=tree,
             input=_with_file_headers(patch).encode("utf-8"),
             capture_output=True,
@@ -219,17 +255,26 @@ def _patched(repo: str, base: str, patch: str) -> Callable[[Path], tuple[Path, C
     return checkout
 
 
-def labelled_jobs(
-    rows: list[dict], sample: int, keep: Callable[[dict, Verdict], None]
-) -> Iterator[Job]:
-    """A random sample of the labelled comments, without the fields that give a label away."""
+def _labelled_name(row: dict) -> str:
+    return f"{row['instance_id']}:{row['judged_entry_id']}"
+
+
+def labelled_sample(rows: list[dict], size: int) -> list[dict]:
+    """The same random rows for the same size, and the smaller sample within the larger."""
 
     def rank(row: dict) -> str:
-        name = f"{LABELLED_SEED}:{row['instance_id']}:{row['judged_entry_id']}"
+        name = f"{LABELLED_SEED}:{_labelled_name(row)}"
         return hashlib.sha256(name.encode()).hexdigest()
 
+    return sorted(rows, key=rank)[:size]
+
+
+def labelled_jobs(rows: list[dict], grades: store.Grades) -> Iterator[Job]:
+    """The ungraded rows, without the fields that give a label away."""
     grouped = defaultdict(list)
-    for row in sorted(rows, key=rank)[:sample]:
+    for row in rows:
+        if grades.get(_labelled_name(row)) is not None:
+            continue
         pull = row["pull_request"]
         change = row["repo"], pull["base_commit"], pull["patch_to_review"]
         grouped[change].append(row)
@@ -248,7 +293,7 @@ def labelled_jobs(
                         f"at the last line of this hunk:\n{hunk}" if hunk else "",
                         row["pull_request"]["title"],
                     ),
-                    partial(keep, row),
+                    partial(grades.save, _labelled_name(row)),
                 )
             )
         yield Job(repo, repo, _patched(repo, base, patch), tuple(comments))
@@ -297,9 +342,10 @@ def _check(path: Path, sample: int, pin: str, route: Route, meter: Meter) -> int
     if hashlib.sha256(path.read_bytes()).hexdigest() != LABELLED_SHA256:
         raise ValueError(f"{path} is not test.jsonl of revision {LABELLED_REVISION}")
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    graded: list[tuple[dict, Verdict]] = []
-    jobs = labelled_jobs(rows, sample, lambda row, v: graded.append((row, v)))
-    failed = grade_jobs(jobs, pin, route, meter)
+    rows = labelled_sample(rows, sample)
+    grades = store.Grades.under(WORKSPACE / "grader-check", pin)
+    failed = grade_jobs(labelled_jobs(rows, grades), pin, route, meter)
+    graded = [(r, v) for r in rows if (v := grades.get(_labelled_name(r)))]
     slices = {"all": graded}
     for source in sorted({row["source"] for row, _ in graded}):
         slices[source] = [(r, v) for r, v in graded if r["source"] == source]
@@ -322,14 +368,20 @@ def _check(path: Path, sample: int, pin: str, route: Route, meter: Meter) -> int
     return 1 if failed else 0
 
 
-def _run(packets: list[Path], pin: str, route: Route, meter: Meter) -> int:
-    jobs = [job for path in packets for job in packet_jobs(path, pin)]
+def _run(packets: list[ScorePacket], pin: str, route: Route, meter: Meter) -> int:
+    jobs = [job for packet in packets for job in packet_jobs(packet, pin)]
     failed = grade_jobs(jobs, pin, route, meter)
-    for path in packets:
-        packet = load_packet(path)
+    for packet in packets:
         print(f"{packet.run_id}: {store.grade_counts(packet, pin) or 'incomplete'}")
     print(f"spent ${meter.spent:.2f}; {failed} comments not graded")
     return 1 if failed else 0
+
+
+def _dollars(text: str) -> float:
+    value = float(text)
+    if not 0 < value < math.inf:
+        raise argparse.ArgumentTypeError("must be a positive amount")
+    return value
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -338,12 +390,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
-    run.add_argument("packets", nargs="+", type=Path)
+    run.add_argument("runs", nargs="+", metavar="RUN_ID")
+    run.add_argument("--judge", choices=list(JUDGES), default=load_epoch().judge_pin)
     check = commands.add_parser("check")
     check.add_argument("labelled", type=Path)
     check.add_argument("--sample", type=int, required=True)
     for command in (run, check):
-        command.add_argument("--max-usd", type=float, required=True)
+        command.add_argument("--max-usd", type=_dollars, required=True)
         command.add_argument(
             "--grader", choices=list(JUDGES), default=load_epoch().judge_pin
         )
@@ -359,7 +412,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"grading needs one of: {', '.join(key_names(args.grader))}")
     meter = Meter(args.max_usd)
     if args.command == "run":
-        return _run([p.resolve() for p in args.packets], args.grader, route, meter)
+        packets = [
+            results.scored(run_id, args.judge)[0] for run_id in dict.fromkeys(args.runs)
+        ]
+        return _run(packets, args.grader, route, meter)
     return _check(args.labelled, args.sample, args.grader, route, meter)
 
 
