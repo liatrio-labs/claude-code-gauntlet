@@ -124,15 +124,16 @@ class Change:
             timer.start()
             try:
                 found = list(islice(grep.stdout or (), MAX_MATCHES + 1))
+                if len(found) > MAX_MATCHES:
+                    grep.kill()
+                grep.wait()
             finally:
                 timer.cancel()
-                stopped = grep.poll() is None
-                grep.kill()
         shown = [line.rstrip("\n")[:300] for line in found[:MAX_MATCHES]]
         if len(found) > MAX_MATCHES:
             shown.append("(more matches not shown)")
         # An exit status of 1 means that nothing matched.
-        elif not stopped and grep.returncode not in (0, 1):
+        elif grep.returncode not in (0, 1):
             raise ValueError("\n".join(shown) or "the search was stopped")
         return "\n".join(shown) or "no matches"
 
