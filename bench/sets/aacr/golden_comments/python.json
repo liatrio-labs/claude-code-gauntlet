@@ -1,0 +1,439 @@
+[
+ {
+  "pr_title": "Alllow providing chrome_remote_debugging_port in browser config. Fix launching user provided chrome browser.",
+  "url": "https://github.com/browser-use/browser-use/pull/1482",
+  "comments": [
+   {
+    "comment": "chrome_remote_debugging_port is typed int | None but None is never handled: builtin launch crashes with TypeError and URLs become localhost:None\n\nBrowserConfig declares `chrome_remote_debugging_port: int | None = CHROME_DEBUG_PORT` (browser.py:111), so pydantic accepts an explicit None (e.g. a user trying to disable the debugging port). No code path handles None: _setup_builtin_browser formats '--remote-debugging-port=None' (:277) and then calls `s.connect_ex(('localhost', self.config.chrome_remote_debugging_port))` (:291), which raises TypeError for a None port, so the browser never launches; _setup_user_provided_browser builds 'http://localhost:None/json/version' and passes '--remote-debugging-port=None' to Chrome (:202, :220, :255), so it can never connect.\n\nMust say that the Optional/None port is not handled (TypeError in connect_ex or a 'None' port in URLs/args), or that the field should be a plain int. R2 counts. Comments that only ask for range validation (out-of-range ints) without the None case are near-misses; C16 counts because it names None -> TypeError.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "New custom-port test mocks requests.get, which the code never uses, so it depends on the host's real port 9223 and may skip the launch it claims to verify\n\ntest_user_provided_browser_launch_on_custom_chrome_remote_debugging_port (tests/test_browser.py:160-233) monkeypatches requests.get (:173-180), but _setup_user_provided_browser probes with httpx.AsyncClient.get (browser.py:199-213, :238-247). The mock is dead: on a machine where nothing listens on 9223 the real pre-probe fails, the mocked create_subprocess_exec runs, then all ten real post-launch probes fail with ~1 s sleeps (≈10 s added to the suite) before the dummy connect_over_cdp succeeds; if anything answers 200 on 9223, the reuse branch is taken and create_subprocess_exec (which holds the only port-argument assertion) is never called, yet the test passes. Its DummyResponse returning 200 for the custom URL would, if it were effective, also route to the reuse branch — the test cannot verify the launch it documents.\n\nMust say the test patches requests.get while the code uses httpx (so the mock is ineffective / the test depends on the real port), or that the launch assertion may never run because nothing checks the subprocess mock was called. Generic 'add more tests' does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Documented 'launch another Chrome without closing open ones' does not work: a different port alone does not give the new process its own profile\n\nThe new BrowserConfig doc (browser.py:82-86) and the PR promise that a non-default chrome_remote_debugging_port lets users launch the user-provided Chrome without closing already-open instances and run several with the same binary. The launch (browser.py:217-235) passes no --user-data-dir (it is commented out in CHROME_ARGS, chrome.py:100-103), so a second invocation of the same Chrome with the default profile is handed to the already-running process by Chrome's profile singleton and exits; the new debugging port never opens, the ten probes fail and connect_over_cdp raises, ending in the RuntimeError telling the user to close all Chrome instances (browser.py:256-262). The feature only works if the caller also supplies a distinct --user-data-dir, which nothing states.\n\nMust say that a separate port without a separate user-data-dir/profile does not let a second Chrome start alongside a running one (the invocation is forwarded to the existing process), so the promised concurrent launch fails. Comments that only ask for docs updates (C7) or error-message changes (C8/C13) do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "speed-ups",
+  "url": "https://github.com/browser-use/browser-use/pull/3172",
+  "comments": [
+   {
+    "comment": "thinking_budget hardcoded to -1: the caller's configured budget is ignored\n\nainvoke checks `if self.thinking_budget is not None` but then always sends `{'thinking_budget': -1}` (chat.py:201-203); the base sent `self.thinking_budget`. A caller who sets thinking_budget=0 to disable thinking, or a positive token cap, now silently gets dynamic (unbounded) thinking, increasing latency and token cost, and the public field no longer has any effect beyond None vs not-None.\n\nMust say the configured thinking_budget value is ignored/overridden by the hardcoded -1. Comments only about the default changing to 0 and older models receiving a thinking config belong to D3.",
+    "severity": "High",
+    "category": "api"
+   },
+   {
+    "comment": "Retry/backoff removed on the false premise that the genai client retries\n\nThe 10-attempt retry loop with exponential backoff for rate-limit/5xx/connection errors was deleted and replaced by one `_make_api_call()` (chat.py:381-384) with the comment 'Let Google client handle retries internally'. get_client() builds genai.Client from only the user's params (chat.py:102-127) with no retry_options, and google-genai does not retry by default, so a transient 429/503 now surfaces immediately as ModelProviderError and counts toward the agent's failure limit.\n\nMust say removing the retry loop drops resilience to rate limits/transient errors because the client is not configured to retry.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Default thinking_budget=0 makes every request carry thinking_config, including non-thinking models\n\nChanging the default from None to 0 (chat.py:78) makes the `is not None` guard (201) always true, so every default request now includes thinking_config (with -1), including requests to the listed Gemini 2.0 and Gemma models (chat.py:24-37) that do not support thinking; previously default requests sent no thinking config. Those models can reject the request with an invalid-argument error, breaking callers that never set the parameter (e.g. examples and tests using gemini-2.0-flash / -exp).\n\nMust say the new non-None default sends a thinking config on every request, including to models without thinking support. Saying only that the user's value is overridden by -1 is D1.",
+    "severity": "Medium",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add anti bot detection via patchright",
+  "url": "https://github.com/browser-use/browser-use/pull/857",
+  "comments": [
+   {
+    "comment": "Hard-coded channel='chrome' makes the default launch require a system Google Chrome - agents fail to start after the documented `playwright install chromium`\n\n_setup_builtin_browser - the path for every Browser()/Agent() without cdp_url, wss_url or browser_binary_path - now always calls browser_class.launch(..., channel='chrome', ...). With the default browser_class 'chromium' this selects the branded Google Chrome stable install instead of the Playwright-managed Chromium. On machines without Chrome (Linux servers, Docker, CI, anyone who followed the README's `playwright install chromium`) launch raises \"Chromium distribution 'chrome' is not found\", _setup_browser re-raises, and the agent cannot start.\n\nCounts if the comment says the unconditional channel='chrome' requires Google Chrome (not the Playwright/bundled Chromium the README installs), so the default launch fails where Chrome is not installed. A comment only about firefox/webkit counts for D3, not here; a generic 'patchright may behave differently' remark does not count.",
+    "severity": "High",
+    "category": "api"
+   },
+   {
+    "comment": "Headful (default) contexts no longer pass no_viewport=True, so a fixed 1280x720 emulated viewport sits inside the screen-sized window\n\nBase created every new context with no_viewport=True, so the page viewport tracked the real window (launched with --window-size=<screen resolution> in headful mode). Head sets viewport kwargs only when browser.config.headless is true; in headful mode (the default, headless=False) neither viewport nor no_viewport is passed and Playwright falls back to its default emulated 1280x720 viewport. Pages render and are inspected at 1280x720 inside a full-screen window: less content is visible to the DOM extractor and screenshots, responsive layouts change, and innerWidth/outerWidth disagree (itself a bot signal for an anti-detection PR).\n\nMust tie the regression to headful mode: no no_viewport/viewport is passed when headless=False, so the default fixed viewport is used / the viewport no longer matches the window. Near-miss that must NOT count on its own: 'the no_viewport config field is ignored' (it was ignored in base too) or remarks about the headless viewport now using browser_window_size.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "channel='chrome' is also passed to the firefox/webkit launchers, which reject it - browser_class 'firefox'/'webkit' can no longer launch\n\nbrowser_class still accepts 'firefox' and 'webkit' and the args dict just above still carries per-engine arguments for them, but the same launch call now passes channel='chrome' to whichever BrowserType was selected. Playwright resolves the channel to the Chrome executable, whose browserName is chromium, and throws `Unsupported firefox channel \"chrome\"` (likewise for webkit), so those supported configurations fail to launch on every machine, whether or not Chrome is installed.\n\nMust say the hard-coded channel='chrome' is passed to (or invalid for) the firefox/webkit browser_class and breaks their launch. A comment only about Chrome needing to be installed counts for D1, not here.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Agent.__init__ unconditionally overwrites new_context_config.disable_security with the browser-level flag, clobbering an explicit context setting and mutating the caller's Browser\n\nAgent now assigns self.browser.config.new_context_config.disable_security = self.browser.config.disable_security on every construction. A caller who set only the context-level flag (BrowserConfig default disable_security=False, new_context_config=BrowserContextConfig(disable_security=True)) - honoured by base - has it silently reset to False, so ignore_https_errors/bypass_csp are dropped and e.g. self-signed intranet sites fail; conversely BrowserConfig(disable_security=True) with an explicit context-level False now gets CSP bypass and certificate errors ignored. The write also mutates an injected, possibly shared Browser, so later contexts created from it (including Browser.new_context()) depend on whether an Agent was constructed first.\n\nMust say the Agent line overrides/clobbers an explicitly set context-level disable_security (either direction) or mutates the injected/shared Browser config. A comment merely restating the line, praising the sync, or only asking for the flag to also flow through Browser.new_context() (see C6 exclusion) does not count.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Dropping the attachShadow open-mode override hides elements inside closed shadow roots from the DOM extractor\n\nThe base init script wrapped Element.prototype.attachShadow to force mode 'open', which is what let buildDomTree.js descend into shadow trees via node.shadowRoot. The PR deletes that block together with the stealth overrides. For pages that create closed shadow roots, node.shadowRoot is now null, buildDomTree skips the subtree, and the agent can no longer see or interact with those controls - a functional capability loss unrelated to detection evasion.\n\nMust mention the removed attachShadow/force-open override and its effect on closed shadow DOM extraction/interaction. Remarks only about losing webdriver/plugins/languages/window.chrome spoofing do not count (deliberately delegated to patchright).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Enforce all pyflake lint rules",
+  "url": "https://github.com/comfyanonymous/ComfyUI/pull/6033",
+  "comments": [
+   {
+    "comment": "Colab notebook: localtunnel and iframe launch cells lose the imports their threads still use (NameError, UI never exposed)\n\nTo silence ruff F811 (a cross-cell redefinition report), the PR deletes `import subprocess/time/socket/urllib.request` from the localtunnel launch cell and `import time/socket` from the colab-iframe launch cell. Both cells' `iframe_thread` still calls `time.sleep`, `socket.socket`, and in the localtunnel cell also `urllib.request.urlopen` and `subprocess.Popen`. The only remaining imports are in the separate cloudflared launch cell, which is an alternative launcher that ends in a blocking `!python main.py`. A user who picks localtunnel or the iframe fallback without having run cloudflared first gets a NameError in the daemon thread on its first `time.sleep`. The thread dies, ComfyUI starts, but no tunnel URL or iframe ever appears, so the UI is unreachable through those two documented run modes.\n\nTo count, a comment must say that imports removed from the localtunnel cell and/or the iframe cell (time, socket, subprocess, urllib.request) are still used by that cell's thread code, so running that cell raises NameError and the tunnel or iframe never starts. Flagging either cell is enough, since both share one root cause. Dataset ref 3's hedged 'please verify ... likely uses time.sleep' counts because it names the NameError consequence. Near-misses that do NOT count: comments only noting that imports were removed or that F811 fired, with no runtime breakage stated; suggestions to exclude notebooks from ruff or add noqa that do not say the cells break; and comments about the cloudflared cell, which is unchanged and still works.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix for running via DirectML",
+  "url": "https://github.com/comfyanonymous/ComfyUI/pull/6542",
+  "comments": [
+   {
+    "comment": "DirectML causal mask is built from uninitialized memory, so CLIP text attention gets garbage/no causal masking\n\nIn CLIPTextModel_.forward (comfy/clip_model.py:107-108) the DirectML branch creates `torch.empty(x.shape[1], x.shape[1], ...)` and only calls `.triu_(1)` — without any fill. triu_ zeroes the lower triangle but leaves the strictly upper triangle as whatever uninitialized memory torch.empty returned (often 0, sometimes arbitrary values/NaN). The causal mask meant to be a large negative above the diagonal is therefore absent or random, so each token attends to future tokens (or softmax is corrupted by NaN/huge values), producing wrong text embeddings for every CLIP-based model on DirectML — the very backend the PR targets. is_directml_enabled() is a session-wide flag, so this applies even when the text encoder itself runs on CPU.\n\nMust say the DirectML branch never fills the tensor (torch.empty is uninitialised), so the causal mask's upper triangle is garbage/zero rather than -inf/-max.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Non-DirectML causal mask silently reverts upstream's -finfo.max fill back to -inf for every device\n\nThe else-branch at comfy/clip_model.py:109-110 changes the causal-mask fill for CUDA/CPU/MPS/XPU from `-torch.finfo(x.dtype).max` to `float(\"-inf\")`. The merge base already contained upstream commit 44e19a2 ('Use maximum negative value instead of -inf for masks in text encoders'), which deliberately switched the CLIP causal mask (and the padding masks in clip_model.py, bert.py, t5.py) away from -inf. The PR, whose stated scope is DirectML only, undoes that decision for all other backends, leaving the CLIP causal mask inconsistent with its own padding mask (still -finfo.max at clip_model.py:105) and with the other text encoders.\n\nMust say the non-DirectML branch changed the fill from -finfo(dtype).max to -inf, i.e. the change leaks beyond DirectML and reverts the previous/upstream value for other devices. The reason given does not need to be exact; note CLIP uses small_input attention (attention_pytorch/attention_basic, attention.py:534-539), so a claim that chunked/sub-quadratic attention produces NaN is not a reachable mechanism here, but the comment still counts if it names the -inf regression. Comments only about the DirectML branch lacking a fill are D1.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "LoRA Trainer: LoRA training node in weight adapter scheme",
+  "url": "https://github.com/comfyanonymous/ComfyUI/pull/8446",
+  "comments": [
+   {
+    "comment": "lora_dtype default 'bf32' is not an offered option, so Train LoRA fails with default values\n\nnodes_train.py:344-347 declares lora_dtype choices ['bf16','fp32'] but default 'bf32'. execution.py:736 combo validation rejects a value not in the list ('Value not in list'), and even if it passed, node_helpers.string_to_torch_dtype('bf32') returns None (node_helpers.py:46-52), so the adapter .to(lora_dtype) calls get None.\n\nMust say the default 'bf32' is invalid / not among the choices / not a recognised dtype.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Only one random batch is ever trained on; the rest of the dataset is ignored\n\ntrain() samples `indices = torch.randperm(num_images)[:batch_size]` and VAE-encodes that batch once (nodes_train.py:381-386) before the loop; every step at :503-514 reuses the same `encoded` tensor. With more images than batch_size (default 1) all other images are never seen.\n\nMust say the batch is selected/encoded once outside the loop so remaining images are never used.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Selecting an existing LoRA whose filename lacks the '<n>_steps_' pattern crashes with ValueError\n\nexisting_steps = int(existing_lora.split('_steps_')[0].split('_')[-1]) (nodes_train.py:403) is applied to any file from the full loras list (:349). Ordinary LoRA names, and this node's own output saved without steps ('{prefix}_{date}_lora.safetensors', :599), raise ValueError and abort training.\n\nMust name the filename-based int parse of the step count failing for non-matching names.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "SaveLoRA writes to a CWD-relative 'models/loras/' path instead of the configured loras directory\n\nSaveLoRA.save builds f'models/loras/{prefix}_...safetensors' (nodes_train.py:599/601) relative to the process working directory, ignoring folder_paths (models_dir derives from base_path/--base-directory, folder_paths.py:18-30). Started from another directory or with --base-directory / extra model paths, the save raises FileNotFoundError or lands where the loras list (and Train LoRA's existing_lora) never sees it.\n\nMust say the output path is hardcoded/relative to CWD rather than via folder_paths. Path-traversal via prefix is a separate defect (D5).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "User-supplied filename prefixes are written without path containment (SaveLoRA and Plot Loss Graph)\n\nSaveLoRA interpolates the workflow STRING `prefix` into the output path (nodes_train.py:599/601) and LossGraphNode joins `filename_prefix` onto the temp dir (:680-681) with no containment check; a prefix like '../../x' writes files outside the intended directory. The repo's existing save path (folder_paths.get_save_image_path, folder_paths.py:387-391) refuses paths outside the output folder, so these nodes bypass the established guard for API-submitted workflows.\n\nMust say the prefix / filename_prefix can contain traversal components and escape the destination directory. Either site counts. Not: the hardcoded relative path (D4). Not: the folder input of Load Image Dataset (combo-validated).",
+    "severity": "Medium",
+    "category": "security"
+   },
+   {
+    "comment": "Resuming from an existing LoRA drops its trained 1-D weight diffs and bias diffs\n\nWhen existing_lora is set only >=2-D weights are restored through the adapter loader; 1-D weight diffs ('{n}.diff') and bias diffs ('{n}.diff_b') are always recreated as zeros (nodes_train.py:443-460), so the previously trained values are discarded and the re-saved LoRA loses them.\n\nMust say existing diff/diff_b (bias or 1-D) values are not loaded on resume.",
+    "severity": "Low",
+    "category": "data"
+   },
+   {
+    "comment": "Resuming misreads the existing LoRA's alpha, changing its effective scale\n\nAlpha is looked up as f'{key}.alpha' with key='{n}.weight' (nodes_train.py:411,414), but LoRA files and this trainer's own output store '{n}.alpha' (named_parameters 'alpha' at :437-438; comfy/lora.py:41). So a stored non-1.0 alpha is replaced by 1.0; and a LoRA with no alpha (inference scale 1.0, lora.py:169-172) resumes with scale alpha/rank = 1/rank. Either way the resumed adapter no longer reproduces the checkpoint's weights.\n\nEither the wrong key ('.weight.alpha') or the missing-alpha → 1/rank scale mismatch counts.",
+    "severity": "Low",
+    "category": "data"
+   },
+   {
+    "comment": "Resuming a DoRA / reshape-weight LoRA ignores dora_scale and reshape\n\nLoraDiff unpacks dora_scale and reshape (lora.py:18) but __call__ (lora.py:42-52) applies only w + scale*diff, unlike calculate_weight which applies weight_decompose and pad_tensor_to_shape (lora.py:163-190); in addition the trainer looks dora_scale up under '{n}.weight.dora_scale' (nodes_train.py:415-417) rather than '{n}.dora_scale'. A DoRA LoRA resumed for training therefore loses its magnitude decomposition and changes effective weights.\n\nMust say DoRA scale (or reshape) is ignored/lost in the training conversion.",
+    "severity": "Low",
+    "category": "data"
+   },
+   {
+    "comment": "Resume looks up existing LoRA keys only by raw module name, silently starting fresh for alias-keyed files\n\nThe trainer calls adapter_cls.load(n, existing_weights, ...) with the raw module name n (nodes_train.py:418-421), while inference maps accepted aliases such as 'lora_unet_...' to model keys (comfy/lora.py:180-204). A LoRA in those formats matches nothing, so every module takes the fresh-init branch (:432-436) with no warning, yet existing_steps is still added to the returned step count.\n\nMust say alias/kohya-style keys are not resolved so the existing LoRA is silently not loaded.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Resuming from a conv (LoCon/tucker) LoRA crashes in LoraDiff construction\n\nLoraDiff.__init__ (lora.py:21-36) picks the conv class with index mid.ndim-2 (Conv3d for a 4-D mid), constructs Conv layers without kernel_size, and calls layer(mid, rank) passing a tensor as in_channels, so any LoRA with lora_mid raises TypeError; a conv LoRA without mid has 4-D up/down tensors that cannot copy_ into the 2-D Linear weights (:30-33). The trainer calls to_train() on these (nodes_train.py:431).\n\nAny of: tensor passed as channel count, wrong Conv class for mid dims, missing kernel_size, 4-D up/down into Linear. Not R8 (tucker reshape).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Resuming from a non-LoRA adapter file (LoHa/LoKr/OFT/BOFT/GLoRA) raises NotImplementedError\n\nThe resume loop tries every registered adapter class (nodes_train.py:418-423) and unconditionally calls existing_adapter.to_train() (:431), but only LoRAAdapter implements to_train; WeightAdapterBase.to_train raises NotImplementedError (base.py:18-19).\n\nMust say non-LoRA adapter types reach to_train and fail. R6 (create_train on subclasses) is a near-miss and does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "TrainSampler swallows the loss RuntimeError and then crashes with UnboundLocalError\n\nIn TrainSampler.sample (nodes_train.py:46-51) a RuntimeError from loss_fn is caught, conditionally logged and not re-raised; loss.backward() then raises UnboundLocalError, masking the real error. The matched 'does not require grad' message comes from backward(), not the loss call.\n\nMust say the exception is swallowed and 'loss' is then undefined.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Plot Loss Graph divides by zero when all losses are equal (e.g. steps=1)\n\nLossGraphNode.plot_loss scales by (max_loss - min_loss) (nodes_train.py:637-638); steps min is 1 (:293), so a one-step run or constant loss raises ZeroDivisionError.\n\nDivision by zero when min == max. The unused draw_loss_graph has the same bug but only the registered node counts.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Resize method 'Pad' stretches the image instead of padding\n\nload_and_process_images treats 'Pad' identically to 'Stretch' (nodes_train.py:107-112: both img.resize((w,h))), distorting aspect ratio despite the option name.\n\nMust say Pad resizes/stretches rather than pads.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "The seed input does not make training reproducible: the seeded generator is never used\n\ntrain() creates and seeds `generator` (nodes_train.py:394-395) but never passes it anywhere: batch selection (torch.randperm :382), sigma sampling (torch.rand :506) and LoRA init (kaiming_uniform_ in lora.py:71) all use the global RNG, contrary to the seed tooltip (:337).\n\nMust say the seed/generator is unused for init/batch/sigma.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Training patches (checkpoint forwards) leak onto the shared model if setup fails before the try/finally\n\npatch() replaces forward on modules of mp.model.diffusion_model (nodes_train.py:482-483); model.clone() shares the underlying model. The try/finally that unpatches starts only at :502, so an exception in load_models_gpu (:484) or guider setup (:494-496) leaves checkpoint-wrapped forwards installed for later workflows using that model.\n\nMust say the patching happens before the try/finally so failures leave the model patched.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Cosmos blocks take the checkpoint path during ordinary inference because the model is never in eval mode\n\nGeneralDITTransformerBlock.forward checkpoints each block when self.training (blocks.py:799-800), but nn.Module defaults to training=True and ComfyUI never calls eval() on Cosmos diffusion models (model_base.py only at :650/:679 for other models), so every inference step runs torch.utils.checkpoint machinery (RNG-state stash, hooks) for nothing.\n\nMust say self.training is True at inference so checkpointing runs there. R2 (no inference path at all) is wrong and does not count.",
+    "severity": "Low",
+    "category": "perf"
+   }
+  ]
+ },
+ {
+  "pr_title": "add option Embed into webpage",
+  "url": "https://github.com/infiniflow/ragflow/pull/5065",
+  "comments": [
+   {
+    "comment": "`languageOptions` is not exported by '@/locales/config' - TS/bundle error and an empty locale dropdown, so the new locale option is unusable\n\nindex.tsx imports `{ languageOptions }` from '@/locales/config' and passes it as the locale Select's options, but web/src/locales/config.ts exports only `translationTable` and the default i18n instance; the name exists nowhere else in web/src. TypeScript reports a missing exported member (TS2305) and the bundled binding resolves to undefined (webpack 'export not found'), so the Select renders with no options, setLocale can never be called and '&locale=' is never added to the embed URL - half of the feature this PR adds does not work (and the TS type-check of the web app fails).\n\nA finding must say that `languageOptions` is not exported by / does not exist in '@/locales/config' (compile/build error, undefined import, or empty locale dropdown). Near-misses that must NOT count: remarks about the Select lacking allowClear, an untranslated placeholder, or URL-encoding of the locale value.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Placeholder-less f-string in rewrite.py (ruff F541) turns the CI 'Static check with Ruff' step red\n\nThe new `prompt += f\"\"\"...If the user's latest question is completely...DON'T generate anything except a refined question.\"\"\"` literal has an `f` prefix but no `{}` placeholders. The tests workflow runs `ruff check --ignore E402` with ruff's default rule set (E4/E7/E9/F; the repo has no ruff config), which includes F541 f-string-without-any-placeholders. This is the only placeholder-less f-string in the tree (the other AST hits are format specs), so the lint step - which runs before the docker builds and tests in the ragflow_tests job - fails on the next push to main or ci-labelled PR. No runtime effect on the prompt.\n\nMust identify the extraneous `f` prefix / f-string without placeholders at rewrite.py:49 (ideally that it fails ruff F541 / the CI lint step). Comments only about the whitespace-only line, the 2->4 space bullet indentation, or the 'is completely' wording do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "New i18n keys `avatarHidden` and `locale` are missing from every locale file, so the new option labels render as raw keys\n\nThe new Form.Items use t('avatarHidden') and t('locale') from useTranslate('chat') (react-i18next with keyPrefix 'chat'), but neither key exists under `chat` (or anywhere) in web/src/locales/*.ts. i18next falls back to the key, so the modal shows raw key strings instead of labels in every language; the 'Option' heading and 'Select a locale' placeholder are additionally hard-coded English.\n\nMust say the translation keys (avatarHidden and/or locale) are missing so the labels show raw/untranslated keys. A comment only about the hard-coded 'Option'/'Select a locale' English strings is a near-miss and does not count on its own.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Feat: Improve 'user_canvan_version' delete and 'document' delete performance",
+  "url": "https://github.com/infiniflow/ragflow/pull/6553",
+  "comments": [
+   {
+    "comment": "get_doc_ids_by_doc_names returns None on no match, so DELETE /api/document with doc_ids only fails with TypeError\n\nThe new get_doc_ids_by_doc_names returns None, not an empty list, when no row matches. That includes the default `doc_names=[]`, because peewee renders an empty IN as `0 = 1`. document_rm then runs `doc_id not in doc_ids` against None and raises TypeError, which the except turns into server_error_response. So every request that sends doc_ids without matching doc_names (the ids-only shape) now fails and deletes nothing. The old list comprehension always gave a list.\n\nTo count, a comment must say that the new name lookup returns None, not an empty list, when no names match or doc_names is omitted or empty. It must also say that document_rm's membership test and append on doc_ids then fail with TypeError or a server error, so ids-only deletion breaks. A comment placed at either site counts. These do NOT count: a claim that the helper 'always returns None, even when documents are found' (false), and a claim that an empty doc_names list produces invalid SQL `IN ()` (peewee 3.17.1 emits `0 = 1`). Neither names the None-into-caller crash, which is dataset ref 3's near-miss. A generic 'add None handling' remark with no consequence is too vague.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Delete-by-name now deletes every document with that name in the deployment, across knowledge bases and tenants\n\nThe pre-PR name lookup already ignored tenant and knowledge base, but deleted only the first document matching each name. The new get_doc_ids_by_doc_names selects every document with a matching name across the whole deployment, so one DELETE /v1/api/document request by name now irreversibly deletes every same-named document in every tenant and knowledge base.\n\nTo count, a comment must identify that the new bulk name lookup is not scoped to the caller's tenant or knowledge base and/or returns ALL documents with a matching name. It must also say that a delete-by-name request can therefore remove documents beyond the one intended, either other tenants' documents or several same-named documents. Framing it as cross-tenant authorization or as a multi-delete behaviour change both count. These do NOT count: a comment only about the pre-existing lack of an ownership check on caller-supplied doc_ids (an id-based IDOR that this PR does not change) that says nothing about the name lookup; and generic 'add auth' remarks with no link to the name query.",
+    "severity": "High",
+    "category": "data"
+   },
+   {
+    "comment": "doc_names that match nothing are silently dropped instead of producing 'Document not found!'\n\nBefore, an unknown name put None into doc_ids, and the delete loop returned get_data_error_result('Document not found!') when it reached that entry. Now the IN query simply omits names with no match. A request that mixes valid names with a misspelled or already-deleted name therefore returns success (data=True), and the caller is never told that part of the request did nothing.\n\nTo count, a comment must say that names with no matching document are now silently ignored (no 'not found' error), so a partly unmatched name list reports success. R4's 'requests with unknown names fail the same way' does NOT count. It describes the TypeError crash, which is D1.",
+    "severity": "Low",
+    "category": "api"
+   }
+  ]
+ },
+ {
+  "pr_title": "fix: Resolve KnowledgeGraph entity resolution errors (#6653)",
+  "url": "https://github.com/infiniflow/ragflow/pull/6691",
+  "comments": [
+   {
+    "comment": "Entity resolution still crashes: change.removed_nodes is a set but _merge_graph_nodes calls .extend on it\n\nWith the connected-components fix, every selected merge group now reaches Extractor._merge_graph_nodes, whose first real statement after the length check is `change.removed_nodes.extend(nodes[1:])` (graphrag/general/extractor.py:196). GraphChange.removed_nodes is declared as a set (graphrag/utils.py:41, default_factory=set), and sets have no extend, so every merge raises AttributeError before touching the graph and the Entity Resolution action still fails - the fix for #6653 is incomplete.\n\nMust say removed_nodes is a set and .extend fails (should be update), so resolution still crashes. Comments about edge bookkeeping in the else branch (C1/C7) or attribute overwrite (C3/C5) are different.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix: whole knowledge graph lost after removing any document in the knowledge base",
+  "url": "https://github.com/infiniflow/ragflow/pull/7151",
+  "comments": [
+   {
+    "comment": "Infinity update(): the string 'remove' branch leaves the 'remove' key in newValue and writes '' to integer columns, so resetting a KB's pagerank fails\n\nIn InfinityConnection.update the `elif k == \"remove\":` branch (infinity_conn.py:574-584) handles the string form (`{\"remove\": PAGERANK_FLD}`, sent by kb_app.py:122 when pagerank is set back to 0) by writing `newValue[v] = de` but never runs `del newValue[k]`. The base code deleted it. So `table_instance.update(filter, newValue)` at line 609 is called with a column named 'remove' that does not exist in the table, and the update raises. Secondarily, the default computation is also wrong. `ty.lower().find(\"cha\")` returns -1, which is truthy, for non-char types such as pagerank_fea's 'integer' (conf/infinity_mapping.json: `\"pagerank_fea\": {\"type\": \"integer\", \"default\": 0}`). The default 0 is falsy, so de becomes '' and an empty string is written into an integer column. The base code wrote 0. Result: on Infinity, setting a knowledge base's pagerank back to 0 now errors, and the pagerank values are never cleared.\n\nThe comment must say that the 'remove' key is not deleted on the string path, or that pagerank_fea gets '' instead of 0 (the find('cha') truthiness or the integer default). Either one counts. The same find('cha') idiom in exists() is pre-existing and does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "rename_tag on Infinity now loses the tag: the new remove updates commit before the main update, which then fails on the unsupported 'add' key\n\nThe new dict-'remove' support runs per-row `table_instance.update(...)` calls (infinity_conn.py:605-607) that strip the old value from the list, and only then runs the main `table_instance.update(filter, newValue)` (:609). rename_tags (kb_app.py:281-282) sends `{\"remove\": {\"tag_kwd\": from}, \"add\": {\"tag_kwd\": to}}`. update() has no 'add' handling: it falls to `else: newValue[k] = v` (:585-586), so the main update is sent with a non-existent 'add' column and a dict value, and it fails. Before this PR the whole call failed without changing anything. Now the old tag has already been removed from every matching chunk, and the new tag is never added. The tags are silently lost.\n\nThe comment must connect the new remove-first sequencing to the unhandled 'add' key or to rename_tag, as a partial/non-atomic update that loses data. Just saying 'add is not supported on Infinity' without the new partial-write consequence is a near-miss (that part is pre-existing). A comment that ties the unhandled 'add' key to this PR's reworked update loop on the rename_tag path (e.g. C4, which says the loop handles only 'remove' and forwards 'add' to the update at :609) counts.",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "Keyword-field conditions become full-text token matches, so deletes and updates by entity/tag name hit non-identical values\n\nequivalent_condition_to_str now turns every condition on a keyword field (field_keyword: source_id and *_kwd except docnm_kwd/knowledge_graph_kwd) into `filter_fulltext('<k>', '<v>')` (infinity_conn.py:72-84). Before, it was an exact `k IN (...)` or `k='v'`. These columns use the `whitespace-#` analyzer (conf/infinity_mapping.json:13,35-39), so the filter matches any row whose value contains the query's tokens, not only the exact member. The same builder feeds delete() (:624) and update() (:554). So set_graph's `delete({\"knowledge_graph_kwd\": [\"entity\"], \"entity_kwd\": sorted(change.removed_nodes)})` (graphrag/utils.py:436) removing entity `JOHN` also deletes the stored chunk for `JOHN SMITH`. Relation deletes by from/to entity (:441) and tag updates by `tag_kwd` (kb_app.py:262, 281) likewise reach unrelated rows. The result is silent loss of knowledge-graph entities and relations on Infinity.\n\nThe comment must say that filter_fulltext is a token/full-text match rather than exact membership, so conditions on keyword fields (entity, tag, source_id) can select rows with a different value. Comments only about quote escaping in these filters do not count.",
+    "severity": "Medium",
+    "category": "data"
+   }
+  ]
+ },
+ {
+  "pr_title": "refactor:  (codeflash) ⚡️ Speed up function `update_target_handle` by 27% in `src/backend/base/langflow/graph/graph/utils.py`",
+  "url": "https://github.com/langflow-ai/langflow/pull/5388",
+  "comments": []
+ },
+ {
+  "pr_title": "fix: improve task management in _log_transaction_async to avoid database locks",
+  "url": "https://github.com/langflow-ai/langflow/pull/5896",
+  "comments": [
+   {
+    "comment": "Non-reentrant vertex lock re-acquired inside get_result: every result lookup with a flow_id deadlocks\n\nVertex.get_result holds self._lock (a plain asyncio.Lock, which is not reentrant) while it awaits self._get_result. Both _get_result implementations now await _log_transaction_async, which does `async with self._lock` on the same lock, so the coroutine waits forever on a lock its own caller holds. Every graph with flow_id set (normal API/UI runs) hangs the first time a vertex resolves a predecessor's result, on both the success path and the not-built/error path. No transaction is ever logged and the flow never finishes.\n\nTo count, a comment must say that _log_transaction_async acquires self._lock while its caller get_result already holds the same lock, and that asyncio.Lock is not reentrant, so the call deadlocks or hangs whenever flow_id is set. Pointing at either the lock acquisition (base.py:637) or any of the four awaited call sites is fine if the re-entrancy is named. Near-misses that do NOT count: generic 'awaiting logging adds latency / blocks on DB I/O' (R15, dataset ref 3); 'serializing under the lock hurts performance' with no deadlock; test requests that only mention 'a hang' as a hypothetical (R1, R12, R18, R22) without identifying the lock re-entry.",
+    "severity": "High",
+    "category": "concurrency"
+   },
+   {
+    "comment": "suppress(asyncio.CancelledError) around Task.cancel() is ineffective dead code\n\nThe new outer cancellation handler wraps `pending_task.cancel()` in `with suppress(asyncio.CancelledError)`. Task.cancel() only schedules cancellation and never raises CancelledError in the caller, so the wrapper and the new `from contextlib import suppress` import do nothing. They mislead readers about which cancellation path is handled.\n\nTo count, a comment must say that the suppress(CancelledError) around task.cancel() cannot catch anything, because cancel() does not raise in the caller, and so the wrapper is redundant or dead. Near-misses that do NOT count: a claim that the outer handler iterates an already-cleared set and therefore misses cancellations (dataset ref 1, which is wrong because the inner handler cancels the local list); generic 'simplify the task bookkeeping' (R16).",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "refactor: Implement unified serialization function",
+  "url": "https://github.com/langflow-ai/langflow/pull/6044",
+  "comments": [
+   {
+    "comment": "Strings are never truncated: the primitive fast path returns every str before the truncating str case\n\n_serialize_dispatcher calls _serialize_primitive first (serialization.py:129-131), which returns any str unchanged (serialization.py:89-90); the only truncating branch `case str(): return _serialize_str(...)` (serialization.py:134-135) is dead. ResultDataResponse.serialize_results/serialize_model (api/v1/schemas.py:273,280-283), which previously cut strings to MAX_TEXT_LENGTH, now return arbitrarily long outputs/logs/messages/artifacts in full, removing the response-size cap. The PR's own tests (test_api_schemas.py test_result_data_response_truncation / test_vertex_build_response_with_long_data, which always generate >50-char text and assert '...' in serialize(long_string, max_length=50); test_serialization.py test_string_serialization for long examples) fail.\n\nMust say that str values short-circuit through the primitive/early-return path so max_length is never applied (long strings returned in full, response cap lost, or the truncation tests fail). R7 (None-vs-not-primitive sentinel ambiguity) and R6 (claims _serialize_str returns None) do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Generic instance catch-all shadows the numpy dtype handling (and Enum branch): NumPy scalars serialize as strings\n\n`case object() if not isinstance(obj, type)` (serialization.py:160-161) matches every instance not handled earlier and returns str(obj). The later Enum/TypeVar/alias cases (162-167) and the numpy dtype handling in `case _` (168-182) can only ever see classes. np.int64, np.uint64, np.float32, np.bool_, np.complex64 are not Python int/float/bool/complex subclasses, so serialize(np.int64(42)) returns '42' and np.bool_(True) 'True': the PR's new numpy handling is dead code and its own test_numpy_int64_serialization / test_numpy_numeric_serialization (test_serialization.py:248-281) fail deterministically, turning the unit-test job red. (The replaced graph-path serialize_field also stringified these values via str(value), so the product-facing wire type is not newly changed there; the defect is the unreachable branch plus the failing tests.)\n\nCounts: the match-arm order makes the numpy/Enum/TypeVar/alias branches unreachable for instances (swallowed by the generic object() case), or NumPy scalars become strings / numpy tests fail. A comment only about returning raw class objects is D3. Pure style remarks about the match statement do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "serialize() returns non-JSON values unchanged (class objects, complex numbers), breaking json.dumps in dict_to_codeblock and the class-serialization tests\n\nA class such as `int` or a user class is a `type`, so it skips the catch-all at serialization.py:160, matches none of 162-167 and reaches `return obj` at 183; serialize() then returns the raw class because `result is not None` (209-210) precedes its own `isinstance(obj, type)` string branch (213-216). complex values are likewise returned by the primitive path (89). dict_to_codeblock (vertex_types.py:481-484) then passes them to json.dumps, which raises TypeError where the removed serialize_field returned str(value). The PR's test_class_serialization, test_builtin_type_serialization and test_nested_class_serialization fail deterministically.\n\nCounts: serialize can return a non-JSON-serializable object (raw class, complex, 'fallback returns the original object') so json.dumps in dict_to_codeblock raises TypeError, or class serialization returns the class instead of its string. The numpy-scalar-as-string issue is D2.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "serialize()'s presentation limits become defaults for non-presentation paths (run results, vertex-build history, artifacts, chat code blocks)\n\nserialize() defaults to max_length=MAX_TEXT_LENGTH, max_items=MAX_ITEMS_LENGTH (serialization.py:186-189). The replaced serialize_field / recursive_serialize_or_str never truncated, but the new call sites pass no limits: ResultData.serialize_results (graph/schema.py:26-27, flow-run results returned to API clients), log_vertex_build data/artifacts (graph/utils.py:163-165, persisted history), artifact _to_list_of_dicts (schema/artifact.py:59), build_output_logs (schema/schema.py:113) and dict_to_codeblock (vertex_types.py:482). Lists longer than 1000 items are now silently cut and get a '... [truncated N items]' string element appended (and strings would be cut at 20000 once D1 is fixed), losing data in results that previously stayed complete.\n\nCounts: a comment that one of these non-API call sites now inherits the default 20000/1000 limits and silently truncates data that serialize_field/recursive_serialize_or_str kept whole (any of the listed sites). Not: complaints about the truncation marker format in the API response path (pre-existing there).",
+    "severity": "Medium",
+    "category": "data"
+   },
+   {
+    "comment": "Aware datetimes are relabelled to UTC instead of converted, shifting the instant in graph results and output logs\n\n_serialize_datetime does `obj.replace(tzinfo=timezone.utc).isoformat()` (serialization.py:37), which keeps the wall-clock time and swaps the offset, so 12:00+02:00 becomes 12:00+00:00 (two hours off). The replaced serialize_field and recursive_serialize_or_str used obj.isoformat(), preserving the instant; graph ResultData, vertex-build history and array output logs (schema/schema.py:113) now carry wrong timestamps for offset-aware values. (The ResultDataResponse path already used replace() before this PR.)\n\nCounts: replace(tzinfo=utc) changes the offset without converting the time (should use astimezone) for aware datetimes. Must be about aware/non-UTC datetimes.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "DataFrame/Series cells are only truncated, not recursively serialized, leaving non-JSON values (Timestamps, UUIDs, bytes) in the output\n\n_serialize_dataframe/_serialize_series (serialization.py:108-121) apply _truncate_value (99-105) and return to_dict(), so object cells such as pd.Timestamp, UUID, Decimal or bytes pass through raw, unlike the recursive dict/list path. The removed serialize_field turned a DataFrame into str(df); now log_vertex_build (graph/utils.py:163) stores records containing e.g. Timestamps in a JSON column, which cannot encode them, so the vertex-build log for such a result fails (swallowed by log_vertex_build's except).\n\nCounts: DataFrame/Series cells are not passed through serialize(), so non-JSON cell values survive. Not: complaints that DataFrame truncation lacks a marker (excluded).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Bytes are truncated by byte count before decoding, contradicting the old response behaviour and the PR's own property test\n\n_serialize_bytes slices obj[:max_length] before decode(errors='ignore') and tests len(obj) in bytes (serialization.py:26-31). The removed ResultDataResponse helper decoded first and limited characters. Multibyte text is cut short (possibly mid-character, silently dropped), and >max_length invalid/multibyte bytes produce '...' when the decoded text is short, so test_bytes_serialization (test_serialization.py:64-72, which compares decoded character length) fails whenever hypothesis draws such input.\n\nCounts: bytes limit is applied to raw bytes before decoding (unit mismatch vs characters / vs the test).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "serialize() swallows every error into '[Unserializable Object]', making Log's str fallbacks and the to_str/serialize_or_str contract dead\n\nserialize() catches all exceptions and returns '[Unserializable Object]' (serialization.py:235-237). Log.serialize_message (services/tracing/schema.py:19-24) now wraps serialize() with UnicodeDecodeError/PydanticSerializationError handlers that fall back to str(value), but those can no longer fire, so a log message whose model_dump fails is replaced by the opaque marker instead of its string form as before. Likewise the documented to_str behaviour ('return a string representation if serialization fails', 202) and serialize_or_str's docstring (244) are false: failures return the marker regardless of to_str.\n\nCounts: serialize's catch-all makes the caller's fallback handlers dead / to_str or serialize_or_str does not deliver its documented string fallback.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Log messages lose jsonable_encoder's structured conversion: sets (and similar) become str(obj)\n\nLog.serialize_message previously ended with jsonable_encoder(value), which turns sets/frozensets, dataclasses, Paths etc. into JSON structures. It now calls serialize() (tracing/schema.py:20), whose instance catch-all (serialization.py:160-161) returns str(obj) for them, so a log {'tags': {'a','b'}} is exposed as the string \"{'a', 'b'}\" instead of a list.\n\nCounts: Log.message values that jsonable_encoder structured (sets etc.) are now stringified.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Instance catch-all also shadows serialize()'s dict()/model_dump() fallback: non-Pydantic objects exposing those methods become str(obj) in output logs and artifacts\n\n`case object() if not isinstance(obj, type)` (serialization.py:160-161) returns str(obj) for every instance not matched earlier, so _serialize_dispatcher never returns None for an instance and serialize()'s fallbacks `if hasattr(obj, \"model_dump\")` / `if hasattr(obj, \"dict\")` (serialization.py:226-229) are unreachable for instances. The replaced recursive_serialize_or_str (schema/serialize.py at base) converted any non-Pydantic object with .dict()/.model_dump() into a recursively serialized dict; its callers build_output_logs (schema/schema.py:113) and the artifact raw-array path (schema/artifact.py:59) now call serialize(item) and get the object's str()/repr (often '<Foo object at 0x...>') instead of its structured fields.\n\nCounts: a review saying the generic object()/instance catch-all makes the dict()/model_dump() method fallback unreachable, so non-Pydantic objects with those methods are stringified instead of converted to dicts (a regression vs recursive_serialize_or_str). Near-misses: the catch-all shadowing numpy/Enum handling is D2; raw classes returned unchanged is D3; Log losing jsonable_encoder conversion of sets is D9. Pydantic models themselves are still handled (case BaseModel at :148), so a claim that Pydantic models are stringified does not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "feat: New parser component with multiple input types and stringify add on",
+  "url": "https://github.com/langflow-ai/langflow/pull/6652",
+  "comments": [
+   {
+    "comment": "Template mode formats a Data input with only {text}, so the advertised Data key placeholders raise KeyError\n\nFor a Data input, parse_combined_text calls template.format(text=data.get_text()), so the only placeholder a template can use is {text}. The Template input's help text promises 'key values for Data' (with the example `Name: {Name}, Age: {Age}`), and the sibling ParseData helper formats with every key in data.data. Any template referencing another Data field (e.g. '{name}' on Data(data={'name': ...}), or fields of an API Request / JSON-derived Data) raises KeyError and fails the component; a Data with no 'text' key silently renders the default template as 'Text: '. Structured Data therefore cannot be formatted by field at all.\n\nMust say that for Data inputs only `text=data.get_text()` is passed to format, so other Data fields/keys cannot be used (KeyError), e.g. suggest format(**data.data)/format_map. A comment only about KeyError being unhandled for a missing DataFrame column does NOT count; a comment about Stringify returning empty for Data without text is D3, not this.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Stringify is gated behind _clean_args' type checks, so list inputs (e.g. SplitText 'Chunks' list[Data]) fail and convert_to_string's list/str handling is dead\n\nparse_combined_text calls self._clean_args() unconditionally before checking `if stringify`. _clean_args raises 'List of Data objects is not supported.' for a list of Data and 'Unsupported input type' for str and other values. convert_to_string/_validate_input/_safe_convert were written to accept Message | str | list and to join list items with newlines, but that code can never run because the input has already been rejected. In a flow, any output annotated -> list[Data] (e.g. SplitText's 'Chunks') is typed 'Data' and can be wired to the 'Data or DataFrame' handle, so enabling Stringify still errors instead of stringifying the list.\n\nMust identify that the stringify branch runs after (and is blocked by) _clean_args validation / that _validate_input+convert_to_string accept list (or str) inputs that _clean_args rejects, so they can never be stringified. Merely saying 'lists of Data are not supported' as a feature limitation, without tying it to the stringify path or the dead list handling, is a near-miss. The dict-in-stringify inconsistency (C7/C10/A5) is a different, unreachable claim.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Stringify of a Data object without a 'text' key silently returns an empty message, losing its content\n\n_safe_convert returns data.get_text() for Data. Data.get_text() falls back to default_value, which is '' (not None), so the `if data.get_text() is None` guard never fires for an ordinary Data, and any Data whose content lives under other keys (e.g. Data(data={'name': 'Alice'}), API Request results, CreateData output) stringifies to ''. The component promises to 'convert input into a readable string', but the user gets an empty Message with no error.\n\nMust say stringifying a Data uses only its text field, so a Data without text yields empty output (or that the None guard is ineffective because default_value is ''). Template-mode {text}-only formatting is D1, not this.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Stringify renders DataFrames to Markdown without escaping '|' or in-cell newlines, corrupting the table\n\n_safe_convert calls data.to_markdown(index=False) directly. The ChatOutput converter this code was copied from escapes pipe characters and turns in-cell newlines into <br/> before to_markdown because tabulate's pipe format otherwise breaks: a cell containing '\\n' is rendered as extra physical table rows (one record appears as several) and a '|' in a cell adds a column separator. Clean Data only collapses repeated newlines, it does not remove them. Text columns routinely contain newlines, so the stringified table is misleading for downstream prompt/LLM use.\n\nMust mention unescaped pipes and/or embedded newlines breaking the Markdown table in stringify mode. Generic 'the clean_data regexes are odd' comments do not count; the whitespace-row ordering issue is D6.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "'Clean Data' promises to clean Data objects but Data text is returned uncleaned\n\nThe dynamic Clean Data toggle is described as removing 'empty rows and lines in each cell of the DataFrame/ Data object', but _safe_convert applies the cleaning only in the DataFrame branch; the Data (and Message) branch returns get_text() verbatim regardless of clean_data. Stringifying Data(text='A\\n\\nB') with Clean Data on keeps the empty line, contrary to the option's stated contract.\n\nMust say Clean Data has no effect on Data/Message text (only DataFrames are cleaned) despite the option's description. The PR test test_stringify_data_object only checks words are present, so it does not contradict this.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Clean Data drops empty rows before normalising whitespace cells, so whitespace-only rows survive as blank table rows\n\nIn the DataFrame stringify branch, dropna(how='all') runs first and only removes rows whose cells are all NaN; the regex that turns whitespace-only cells into '' runs afterwards and nothing re-checks row emptiness. A row consisting of whitespace (or empty-string) cells therefore remains and renders as a blank Markdown row, although Clean Data promises to remove empty rows.\n\nMust say the empty-row removal happens before (or ignores) whitespace/empty-string normalisation so such rows survive. Comments about newline/pipe escaping are D4.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "[Core][v1] Unify allocating slots in prefill and decode in KV cache manager",
+  "url": "https://github.com/vllm-project/vllm/pull/12608",
+  "comments": [
+   {
+    "comment": "Failed allocation touches then untouches prefix-hit blocks, moving them to the MRU tail of the free queue and changing LRU eviction order\n\nallocate_slots now calls _touch(new_computed_blocks) before the capacity check (vllm/v1/core/kv_cache_manager.py:147-148); _touch removes every ref_cnt==0 hit from its position in free_block_queue (:421-422). When the check fails (:163-166), _untouch (:425-438) re-appends those blocks at the tail in forward order. The old code only counted evictable hits and never moved them. Since eviction pops from the head (_get_new_blocks :358) and free() appends in reverse so tail blocks are evicted first (:229-237), every failed attempt (repeated each step for the head waiting request under memory pressure) makes an unscheduled request's cached prefix look most-recently-used and inverts its order, so other prefixes are evicted instead and the chain's first block is evicted before its tail. Eviction policy changes as a side effect of a refactor billed as no functional change.\n\nMust say that on allocation failure the touch/untouch changes the free-queue position or order of the prefix-hit blocks (appended to the tail, not restored to original position, LRU order changed). Docstring typos in _untouch do not count.",
+    "severity": "Low",
+    "category": "perf"
+   }
+  ]
+ },
+ {
+  "pr_title": "[Benchmark][Doc] Update throughput benchmark and README",
+  "url": "https://github.com/vllm-project/vllm/pull/15998",
+  "comments": [
+   {
+    "comment": "New online AIMO example requests Qwen/QwQ-32B from a section whose documented server serves Qwen/Qwen2-VL-7B-Instruct\n\nThe AIMO serving example (README.md:196-205) sits under 'Other HuggingFaceDataset Examples', whose only server command is `vllm serve Qwen/Qwen2-VL-7B-Instruct` (README.md:166), yet it passes `--model Qwen/QwQ-32B` with no matching `vllm serve` step. benchmark_serving.py sends that model name in its initial test request and aborts when the server rejects an unserved model, so following the documentation as written fails.\n\nCounts: the new serving example's model does not match the server the section starts (needs its own vllm serve QwQ-32B). Script path prefix (vllm/benchmarks vs benchmarks) comments do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "[Fix] Support passing args to logger",
+  "url": "https://github.com/vllm-project/vllm/pull/17425",
+  "comments": [
+   {
+    "comment": "Multimodal profiling passes a dict to the lru_cache'd warning_once, raising TypeError: unhashable type 'dict' and aborting V0 profiling/engine startup instead of warning\n\n_print_warning_once is decorated with functools.lru_cache, which hashes every positional argument to build its cache key. Both converted warnings in MultiModalProfiler (encoder: get_encoder_dummy_data; decoder: get_decoder_dummy_data) pass self._get_mm_num_tokens(mm_inputs), which returns a dict {modality: num_tokens}. When the warning condition holds (V0, total_len > seq_len), the call raises TypeError: unhashable type: 'dict' before anything is logged, so dummy-data construction, memory profiling and engine start-up abort where base only printed a warning. Reachable with normal configs: encoder-decoder models such as Llama-3.2-Vision (mllama) run on V0, the enc-dec profile_run does not shrink max_num_seqs, and seq_len = max_num_batched_tokens // max_num_seqs is far below the thousands of encoder image tokens; decoder-only multimodal models hit the decoder branch on V0 when max_num_batched_tokens < max_mm_tokens.\n\nMust identify that an unhashable value (the dict from _get_mm_num_tokens) reaches the lru_cache-backed warning_once and raises TypeError instead of logging. Either profiling.py site counts. A logger.py comment counts only if it states concretely that lru_cache hashes the *args so a dict/list argument raises TypeError (the fix can land there); a bare 'args should be hashable' or cache-size remark does not. Comments about message wording, noqa spacing, line length or %d vs %s do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "[Multimodal] Optimize Qwen2/2.5-VL startup time",
+  "url": "https://github.com/vllm-project/vllm/pull/19756",
+  "comments": [
+   {
+    "comment": "Hardcoded video bound (98304) ignores seq_len/mm_counts: wrong encoder budget for every context other than 128k (inflated 6x for Qwen2-VL's 32k, startup ValueError under disable_chunked_mm_input/TPU, under-profiled encoder memory; undersized for video-only long context)\n\nThe old path took the per-video maximum from a dummy video whose frame count came from `get_num_frames_with_most_features(seq_len, mm_counts)`. The new hook takes neither argument, and `get_mm_max_tokens` returns it before looking at them, so every Qwen2/2.5-VL/Omni config reports 98304 video tokens. That is correct only at max_model_len=128000 with images enabled. With a 32k context (the Qwen2-VL and Qwen2.5-Omni default, or any shorter --max-model-len) the old value was 16384. The V1 encoder compute and cache budget therefore grows about 6x beyond what profile_run measures, and startup raises a ValueError with disable_chunked_mm_input (forced on TPU) unless max_num_batched_tokens >= 98304. In a video-only 128k config the true bound (114688) is now under-reported, so such a video can never be scheduled.\n\nTo count, a comment must say that the fixed video bound (98304), or the fast path that discards seq_len/mm_counts, no longer depends on the context length or the number of items, while the old dummy path bounded video frames by seq_len. It must also name a consequence: an inflated or wrong encoder budget or cache for shorter contexts (e.g. Qwen2-VL's 32k), a startup ValueError with disable_chunked_mm_input or on TPU when max_num_batched_tokens < 98304, encoder memory the profiler never measured or OOM, or an under-reported bound so a video can never be scheduled. A generic 'hardcoded values ignore the model config, derive them' comment counts only if it names the sequence-length / frame-count / max_model_len dependency. Near-misses that do NOT count: asking to turn the literals into named constants (ref 0); a docstring 'per item' wording note (ref 2); ref 3's first bullet, which claims the result should be summed and multiplied by counts. That bullet is wrong because the caller wants per-item values; ref 3 matches this defect only through its second bullet. A bare 'please add a test' also does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Hardcoded image bound (16384) ignores the configured min/max_pixels (mm_processor_kwargs / preprocessor config): budget inflated for memory-saving configs, too small for raised max_pixels, so large images stall\n\nThe old image maximum came from a dummy image resized with `image_processor.max_pixels`, which honours `--mm-processor-kwargs` and the checkpoint's preprocessor config. The constant 16384 (and the 98304 video bound built on it) is right only for the default 12845056 pixels. A common memory-saving setting, e.g. max_pixels=1280*28*28, makes each image about 1280 tokens. The encoder budget is still sized to 98304, while profile_run measures one small dummy item, so far more encoder work per step is admitted than was profiled (OOM risk). Raising max_pixels with video disabled has the opposite effect: an image larger than max(max_num_batched_tokens, 16384) tokens can never be allocated in the encoder cache, and the request stalls forever.\n\nTo count, a comment must say that the fixed image bound (or both constants) does not follow the configured image processor size (max_pixels/min_pixels/size from mm_processor_kwargs or preprocessor_config), and name a consequence: an image larger than the reported bound exceeds the encoder budget or cache and cannot be scheduled or stalls, or a smaller max_pixels gives a budget that no longer matches what is profiled. A comment that names both the max_pixels and the seq_len dependency (e.g. R2) counts for both D1 and D2. Near-misses that do NOT count: 'use named constants'; 'verify the numbers' with no mention of processor/pixel configuration; requests for tests.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Qwen2.5-Omni thinker inherits the Qwen2-VL constant and loses its \"audio\" modality; an audio-only config gets a zero encoder budget and audio requests never finish\n\n`Qwen2_5OmniThinkerProcessingInfo(Qwen2AudioProcessingInfo, Qwen2_5_VLProcessingInfo)` supports audio, image and video, but its MRO resolves the new hook to `Qwen2VLProcessingInfo.get_max_tokens_per_item`. The returned map therefore has no \"audio\" key, where the old dummy-processing path reported one. With image and video disabled (`limit_mm_per_prompt={audio: N, image: 0, video: 0}`), the non-zero filter yields an empty dict. The encoder budget and cache become (0, 0), profiling is skipped, and every audio item fails the `num_encoder_tokens > encoder_budget` check, so the request stalls forever. Audio is also dropped from V0's get_max_multimodal_tokens sum.\n\nTo count, a comment must say that Qwen2.5-Omni (the thinker's processing info) inherits the Qwen2-VL override, so the returned map lacks \"audio\". It must also name the consequence: audio is missing from the encoder budget, and with only audio enabled the budget is empty or zero and audio requests cannot be scheduled. Dataset ref 1's hand label mentions the missing audio key, but its note does not; a reviewer matching only ref 1's note text does NOT find this. Near-misses that do NOT count: a comment that only says subclasses (Qwen2.5-VL) inherit the constants, with no mention of audio or Omni.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "[P/D] MultiConnector supports shutdown",
+  "url": "https://github.com/vllm-project/vllm/pull/24425",
+  "comments": []
+ }
+]

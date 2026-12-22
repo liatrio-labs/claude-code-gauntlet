@@ -1,0 +1,568 @@
+[
+ {
+  "pr_title": "Avoid spawning too many idle threads",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/72920",
+  "comments": [
+   {
+    "comment": "Initial tasks and all initial async tasks are assigned to thread 0, serializing async (remote) sources on one thread\n\ninitializeExecution now calls tasks.init(num_threads, 1, ...) (src/Processors/Executors/PipelineExecutor.cpp:372), so ExecutorTasks::fill (src/Processors/Executors/ExecutorTasks.cpp:176-208) wraps next_thread to 0 after every element: every initial async task goes into thread 0's async queue and every initial task into queue 0. Async tasks are thread-affine: processAsyncTasks pushes a ready async task into executor_contexts[task.thread_num] (src/Processors/Executors/ExecutorTasks.cpp:228) and only that thread's tryPopAsyncTask (src/Processors/Executors/ExecutorTasks.cpp:69) takes it; rescheduling via pushTasks keeps the executing thread's number (src/Processors/Executors/ExecutorTasks.cpp:143). So all async sources that start the pipeline (remote/distributed reads) are processed by thread 0 for the whole query even after more threads start — a parallelism regression for distributed queries, which is why 02845's peak-thread thresholds had to be dropped from 77/95 to 1.\n\nMust identify that passing use_threads=1 to init/fill concentrates the initial async tasks on thread 0 (thread-affine), losing parallelism. A generic 'may reduce parallelism' without the init/fill mechanism is a near-miss; C16 (scan overhead stealing ordinary tasks from queue 0) does not count.",
+    "severity": "Medium",
+    "category": "perf"
+   },
+   {
+    "comment": "Thread-count regression tests weakened to vacuous `>= 1` checks\n\ntests/queries/0_stateless/01415_overlimiting_threads_for_repica_bug.sql:11, tests/queries/0_stateless/02015_global_in_threads.sh:11 and tests/queries/0_stateless/02845_threads_count_in_distributed_queries.sql.j2:105,219 now assert `length(thread_ids) >= 1` / `peak_threads >= 1`, which any executed query satisfies (the 02845 comment still says 'we have 95 parts'). These tests were written to catch under- or over-parallelisation regressions and can no longer fail, so D1 and future regressions pass CI silently.\n\nMust say the thresholds were relaxed to trivially-true values so the tests no longer detect loss of parallelism (or excessive spawning).",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Throttled spawning leaves granted CPU slots unacquired but still counted by ConcurrencyControl\n\nConcurrencyControl::allocate counts every granted slot in cur_concurrency immediately; granted slots return only when an acquired slot is destroyed or the allocation is freed. Before, spawnThreads acquired every granted slot; now it stops once tasks.shouldSpawn() is false (src/Processors/Executors/PipelineExecutor.cpp:389, src/Processors/Executors/ExecutorTasks.h:75: more than 4 idle threads), so the remaining granted slots sit unused yet counted against concurrent_threads_soft_limit until the query ends, delaying/under-granting other queries.\n\nMust say that not acquiring granted slots keeps them reserved in ConcurrencyControl so other queries lose concurrency. Comments only about this query using fewer threads are D1, not this.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Comment on upscale still says use_threads never drops below the initially granted count\n\nsrc/Processors/Executors/PipelineExecutor.cpp:393-395 keeps `NOTE: this will not decrease use_threads below initially granted count`, but use_threads is now initialised to 1 (src/Processors/Executors/PipelineExecutor.cpp:372) regardless of the grant and grows one spawned thread at a time; the note describes the removed behaviour and misleads readers reasoning about the finish condition (src/Processors/Executors/ExecutorTasks.cpp:88).\n\nMust point at the stale 'initially granted count' comment.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "s3queue: fix retries after failed insert",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/73546",
+  "comments": [
+   {
+    "comment": "Read error after rows were already emitted no longer aborts the insert: the partial rows are committed and the file is retried, duplicating data\n\nBefore the PR, a pull() failure on a file that had already produced rows (processed_rows > 0) re-threw, failing the insert pipeline so none of the file's rows were committed. Now the catch at ObjectStorageQueueSource.cpp:599-609 always marks the file ErrorOnRead and returns an empty chunk, which ends the stream normally. The chunks of that file returned by earlier generate() calls (:584-596) have already gone down the pipeline; the insert completes and the caller runs commit(true) (StorageObjectStorageQueue.cpp:581, or generate() :463-465), where the ErrorOnRead branch (:690-694) calls setFailed(..., reduce_retry_count=true), leaving the file retriable. On retry the whole file is read again, so the rows inserted before the error are inserted a second time (duplicate data in the destination/MVs).\n\nMust say that a read error after some chunks of the file were already emitted now ends the insert successfully (instead of throwing), so the partial rows are committed while the file is marked failed/retriable, leading to duplicate rows on retry. Comments only about the lost in-pass returnForRetry re-queue (zero-row case) do not count.",
+    "severity": "High",
+    "category": "data"
+   },
+   {
+    "comment": "Keeper response indices not shifted after dropping the check request: session-expiry case throws LOGICAL_ERROR and failures are attributed to the wrong request\n\nThe PR removes makeCheckRequest(processing_node_id_path, version) that used to sit before the two removals, but keeps the old index maps. In the new resetProcessing (ObjectStorageQueueIFileMetadata.cpp:279-331) the multi is [0]=remove processing_id node (versioned), [1]=remove ephemeral processing node, yet index 1 is treated as the 'remove processing id path' failure (unexpected_error -> LOGICAL_ERROR) and index 2 (nonexistent) as the benign ephemeral-node case. In Unordered setProcessedImpl (ObjectStorageQueueUnorderedFileMetadata.cpp:123-199) the multi is [0]=remove id, [1]=remove ephemeral, [2]=create /processed but request_index still maps REMOVE_PROCESSING_ID_PATH=1, REMOVE_PROCESSING_PATH=2, SET_PROCESSED_PATH=3. Keeper reports ZOK for ops before the failing one, so when the keeper session expired (the ephemeral node is gone — the case the code's own comment calls normal) the multi fails at index 1 and both functions throw LOGICAL_ERROR 'Failed to remove processing id path' instead of logging: this aborts debug/sanitizer builds and in release escapes commit() (resetProcessing is reached from setFailed(reduce_retry_count=false) on every insert failure), leaving the rest of the batch uncommitted. In Unordered, a ZNODEEXISTS on creating /processed (index 2) is now reported as the benign 'Failed to remove processing path' warning and setProcessed returns normally (file locally Processed without a persisted marker) instead of the intended LOGICAL_ERROR. Ordered setProcessedImpl (OrderedFileMetadata.cpp:439-492) keeps the same 4-slot enum over what is now a 3-request multi ([0]=processed, [1]=remove id, [2]=remove ephemeral), so a missing ephemeral node at index 2 now also hits the LOGICAL_ERROR branch.\n\nMust identify that the response-index constants/map were not updated after removing the check request (in resetProcessing, Unordered setProcessedImpl, or Ordered setProcessedImpl tied to this change), so a failure is attributed to the wrong request (ephemeral-node miss -> LOGICAL_ERROR, /processed-exists misreported) or an index past the responses is used. The claimed out-of-bounds read is essentially unreachable (an earlier branch always matches first), so comments whose only stated consequence is OOB still count for spotting the misalignment. A comment only about Ordered's pre-existing layout (processed request first, named CHECK) without tying it to the removed check is a near-miss. R2 (the else-branch unreachable chassert) does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Insert-failure path wipes the attempt's processed rows and timestamps before the queue log entry is written\n\nsetFailed(reduce_retry_count=false) now calls resetProcessing() (IFileMetadata.cpp:386-389), whose SCOPE_EXIT runs FileStatus::reset() (:267-269, reset at :66-73 sets processed_rows=0, processing_start_time/end_time={}, retries=0). commit() then calls appendLogElement (Source.cpp:697-700), which reads rows_processed, processing_start_time and processing_end_time from that status. So every system.s3queue_log/azure_queue_log entry for a file whose insert failed reports 0 rows and no start time, whereas before the PR (setFailed only called onFailed) the attempt's statistics were logged.\n\nMust say the reset of FileStatus during the insert-failure path loses processed rows / processing times before appendLogElement records the failure. Comments about resetting local status on keeper-cleanup exceptions (C9/C25) are a different claim.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "New comment says Cancelled files 'will not be set as Failed', but commit() sets them Failed\n\ngenerateImpl marks the half-read file FileState::Cancelled with the comment 'Mark file as Cancelled, such files will not be set as Failed' (ObjectStorageQueueSource.cpp:489-490 and :513-514), but commit() handles Cancelled by falling through to Processing and calling setFailed(exception_message, false) (:677-688), which increments ObjectStorageQueueFailedFiles, sets the local status Failed and logs processed=false. The comment misdescribes the implemented behaviour (what is avoided is charging a retry).\n\nMust point out the contradiction between the Cancelled comment and commit() calling setFailed for Cancelled files. C3 (Cancelled is redundant because commit treats it like Processing) is a simplification suggestion and does not say the comment is wrong; R9 does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "Refactor leftovers: orphaned setProcessedImpl(bool) declaration and a now-unfed returnForRetry/objects_to_retry queue\n\nThe PR deletes the definition and only caller of ObjectStorageQueueUnorderedFileMetadata::setProcessedImpl(bool remove_processing_nodes_only) but leaves its declaration in ObjectStorageQueueUnorderedFileMetadata.h:31, advertising a reset path that no longer exists. It also removes the only call to FileIterator::returnForRetry (the read-error catch in generateImpl), leaving returnForRetry, objects_to_retry and their branches in nextImpl/isFinished (ObjectStorageQueueSource.cpp:69-72, 95-105, 159-174) as dead code that suggests failed reads are re-queued in-pass.\n\nEither leftover counts: the orphaned bool overload declaration, or the unused returnForRetry/objects_to_retry machinery. Comments arguing the in-pass retry should be restored (C24/C34) are a behaviour claim, not this.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "s3queue: fix assert in tests",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/74715",
+  "comments": [
+   {
+    "comment": "new_batch is compacted but file_metadatas is not, so surviving objects are paired with the wrong file metadata\n\nWhen prepareSetProcessingRequests returns nullopt for some entry, ObjectStorageQueueSource.cpp:240-252 rebuilds new_batch without the null entries, but file_metadatas (filled per original index at :196) keeps its original size and order and is not cleared on the ZOK path. next() then returns `object_infos[index]` with `file_metadatas[index]` (:268-270). After the first skipped file, every later object is paired with another file's metadata: debug/sanitizer builds hit the chassert `Mismatch {} vs {}` (:272-275) — the very kind of assert the PR set out to fix — and release builds process file A while committing/failing/resetting file B's Keeper state (B may be owned by another table, A's processing node is left dangling), leading to lost or duplicated files. This is exactly the multi-table-same-path scenario the PR's test (10 tables) exercises.\n\nMust say file_metadatas is not filtered/compacted alongside new_batch (index misalignment between objects and metadata / path-mismatch assert). Comments about resize()+assign efficiency do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Improve compilation of Analyzer/Identifier.h",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/75218",
+  "comments": [
+   {
+    "comment": "Removing Identifier.h from IQueryTreeNode.h leaves Analyzer/Resolve/TableExpressionData.h using IdentifierView without including it\n\nThe PR drops `#include <Analyzer/Identifier.h>` from src/Analyzer/IQueryTreeNode.h (head ~line 11). src/Analyzer/Resolve/TableExpressionData.h includes only <IO/Operators.h> and <Analyzer/ColumnNode.h> (lines 3-4) and got IdentifierView transitively via ColumnNode.h -> IQueryTreeNode.h; it uses IdentifierView by value in hasFullIdentifierName and canBindIdentifier (lines 45, 50). Unlike the other files the PR fixed up with direct includes (SetsSerialization.cpp, FunctionToSubcolumnsPass.cpp, IdentifierLookup.h), this header was missed, so it is no longer self-contained: it compiles today only because its sole includer, IdentifierResolveScope.h, happens to include IdentifierLookup.h (which includes Identifier.h) first. Any new includer, or a reorder of that include list, fails to compile with IdentifierView undeclared.\n\nMust say TableExpressionData.h (Analyzer/Resolve) uses IdentifierView but lost its transitive Identifier.h include through IQueryTreeNode.h/ColumnNode.h, so it is no longer self-contained / order-dependent, and needs a direct include. Low because the current build is masked by include order in IdentifierResolveScope.h. A generic remark that removing includes may break the build, without naming this header, does not count; claims about the files the PR already fixed (StorageKafkaUtils, PostgreSQLReplicationHandler, SetsSerialization) do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Stricter checks when attaching/detaching threads to groups",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/75474",
+  "comments": [
+   {
+    "comment": "Thread names are no longer set for pool tasks that run without a thread group (or in the same group)\n\nEvery converted site previously called setThreadName(...) unconditionally (e.g. threadPoolCallbackRunnerUnsafe, ThreadPoolCallbackRunnerLocal, PipelineExecutor 'QueryPipelineEx', UniqExactSet, DWARFDecoder, PrettyWriter, SystemReplicas, pushing/completed pipeline executors). The new ThreadGroupSwitcher constructor returns before naming when thread_group is null (ThreadStatusExt.cpp:177-178) or equals the current group (:184-189); setThreadName is reached only on the attach path (:202-203). The pool worker resets the name to the default 'ThreadPool' before every job, so tasks scheduled from a group-less context (background/startup work through the callback runners, pipelines or formats run outside a query) now run under the generic/stale pool name, degrading system.stack_trace, logs, profilers and the OpenTelemetry span name derived from getThreadName() (ThreadPool.cpp:803-814).\n\nCounts if the comment says the requested thread name is not applied when the group is null (or equal to the current group), i.e. naming became conditional on attaching, at the switcher or at any converted call site. Comments that only ask for a name instead of \"\" at Aggregator/DistributedSink/merge-task sites do not count: those sites never set a name before.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Docs: array functions source code documentation. Part 7",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/80345",
+  "comments": [
+   {
+    "comment": "arrayLastIndex documentation is built but never passed to registerFunction\n\narrayFirstLastIndex.cpp builds documentation_last (lines 148-164) but the registration at line 166 is still `factory.registerFunction<FunctionArrayLastIndex>();` with no argument, so the new description, syntax, examples and version for arrayLastIndex are dead code; system.functions and the generated reference still carry no documentation for it (the 02415 reference files still list arrayLastIndex as undocumented/unversioned, consistent with this).\n\nMust say documentation_last is unused / arrayLastIndex is registered without its documentation.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "arrayMax's returned-value text says it returns the minimum of the lambda results\n\nreturned_value_max reads 'Returns the maximum element in the source array, or the minimum element of the lambda results if provided.' (arrayAggregation.cpp:482). arrayMax returns the maximum in both forms; the published doc states the opposite for the lambda overload.\n\nMust flag 'minimum' in arrayMax's returned value.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "arraySum's documented syntax names arrayMax\n\nsyntax_sum is \"arrayMax([func(x[, y1, ..., yN])], source[, cond1, ... , condN])\" (arrayAggregation.cpp:498) and is registered for FunctionArraySum, so the arraySum reference shows the wrong function name (copy-paste).\n\nMust point at the arraySum syntax string naming arrayMax.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "arrayLast's 'No match' example calls arrayFirst\n\nexamples_last's second example (arrayFirstLast.cpp:262-266) is `SELECT arrayFirst(x, y -> x=y, [0, 1, 2], [3, 3, 3]) ...`, so the arrayLast documentation demonstrates a different function (copy-paste); the output happens to be identical, hiding the mistake.\n\nMust flag the arrayFirst call in arrayLast's example.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "arrayReverseSplit documents its lambda as Optional though the function requires it\n\narguments_split marks func as 'Optional. A lambda function ...' (arraySplit.cpp:136), but ArraySplitImpl::needExpression() returns true (arraySplit.cpp:19), so FunctionArrayMapped requires at least 2 arguments (FunctionArrayMapped.h:167) and a lambda-less arrayReverseSplit call errors; the doc is wrong and inconsistent with arraySplit's entry.\n\nMust say the lambda is wrongly marked optional for arrayReverseSplit.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "arrayAll and arrayExists document the lambda as mandatory though both accept a bare array\n\nThe new syntax strings `arrayAll(func(x[, y1, ..., yN]), source[, ...])` (arrayAll.cpp:69) and `arrayExists(func(...), source[, ...])` (arrayExists.cpp:70) and their argument lists present func as required, but ArrayAllImpl/ArrayExistsImpl::needExpression() return false (arrayAll.h:16, arrayExists.h:17), so FunctionArrayMapped accepts a single array (FunctionArrayMapped.h:167). The Markdown docs these replace documented `arrayAll([func,] arr1, ...)` / `arrayExists([func,] arr1, ...)`, so the in-source docs regress by hiding the supported array-only form.\n\nMust say the lambda should be shown as optional for arrayAll and/or arrayExists. Not the arrayReverseSplit case (D5), which is the opposite error.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Metrics and Logs for Readonly and Broken Disks",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/80391",
+  "comments": [
+   {
+    "comment": "ReadonlyDisks is delta-only and misses the readonly state set at startup: it undercounts and goes negative on recovery\n\nThe gauges are maintained purely as deltas inside DiskLocalCheckThread::run() (DiskLocalCheckThread.cpp:50-51 sample, 83-84 add), but `readonly` is also set outside the thread: IDisk::startup runs checkAccess() before startupImpl (IDisk.cpp:205-218) and DiskLocal::checkAccessImpl sets `readonly = true` when the root is not writable (DiskLocal.cpp:664, 671) without touching the metric; the checker is still started afterwards (DiskLocal.cpp:763-764). The first run() samples readonly=true and, if the disk is still readonly, adds 0, so a disk readonly from startup is never counted; when it later becomes writable run() sets readonly=false and adds -1, so ReadonlyDisks goes negative. The counter is never initialised from the disk's state when the checker starts.\n\nCounts if a comment says the metrics only record transitions inside run() and so miss the initial/startup readonly state (checkAccessImpl), leading to an undercount or a negative ReadonlyDisks after recovery. Comments about SYSTEM RESTART DISK or disk removal leaving stale contributions do not count (SYSTEM RESTART DISK throws NOT_IMPLEMENTED and disks cannot be removed at runtime). Comments about exceptions from canRead/canWrite do not count (they are noexcept).",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "BrokenDisks never counts a disk marked broken during startup, because the checker that owns the gauge is disabled for it\n\nBrokenDisks is only ever moved by DiskLocalCheckThread::run() (DiskLocalCheckThread.cpp:84), but DiskLocal::startupImpl marks a disk broken itself when setup() throws (e.g. no read access to the disk directory, DiskLocal.cpp:680-684) and in the same catch sets disk_checker_can_check_read = false, so disk_checker->startup() is skipped (DiskLocal.cpp:753-761) and run() never executes for that disk. A disk that is broken from server start therefore never contributes to BrokenDisks, so the new metric reports 0 broken disks while a disk is broken - exactly the case the metric exists to alert on.\n\nMust say that a disk marked broken in DiskLocal::startupImpl (setup() failure) is never counted in BrokenDisks because the checker is disabled / run() never runs for it. The ReadonlyDisks startup undercount/negative value via checkAccessImpl is D1, not this; claims about SYSTEM RESTART DISK or disk removal leaving stale contributions do not count (unreachable, see C3/C4).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Enable binary search for wrapped primary keys with always monotonic function chains",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/80597",
+  "comments": [
+   {
+    "comment": "Non-strict (non-injective) monotonic chains are still classified as POINT constraints, so multi-column keys are wrongly treated as one continuous range (wrong exact ranges / count())\n\nThe new pre-pass (KeyCondition.cpp:2903-2939) admits any chain whose functions are is_always_monotonic, but ignores is_strict. The constraint classifier below (2956-2971) still marks a column POINT when the RPN element's range is a single value (element.range.left == element.range.right) or a one-element set — but with a monotonic chain that value lives in the FUNCTION's result space; for a non-injective function such as toDate/toStartOfHour/toStartOfInterval/Float conversion (all report is_always_monotonic without is_strict) the preimage on the key column is a RANGE of keys. With ORDER BY (ts, b) and WHERE toDate(ts) = D AND b = 5, both columns are marked POINT, the continuity check passes, and MergeTreeDataSelectExecutor takes the binary-search branch. That branch only tests the first and last marks for can_be_false and then asserts (chassert) and records the whole middle as an exact range (MergeTreeDataSelectExecutor.cpp ~1545-1557), although middle marks contain rows with b != 5. exact_ranges feed the trivial-count optimisation in optimizeUseAggregateProjection.cpp:576-595 (exact_count += rows in exact ranges), so SELECT count() ... WHERE toDate(ts)=D AND b=5 over-counts in release builds and trips the chassert in debug builds; without exact ranges it at least reads a wider mark range than the exclusion search would. Before the PR any chain returned false, so this is newly exposed.\n\nMust say that a non-strict / non-injective always-monotonic function turns an equality into a key RANGE, so treating it as POINT (or not requiring is_strict) breaks the continuity assumption for later key columns (wrong/too-wide ranges, wrong exact count, or assertion). A comment merely saying 'Field{} as range is odd' or 'check monotonicity direction' does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "New test uses the non-existent time zone 'Asia/shanghai' (wrong case), so the second query block fails and the test output mismatches its reference\n\ntests/queries/0_stateless/03518_key_condition_binary_search.sh:25 declares `DateTime64(3, 'Asia/shanghai')`. ClickHouse resolves time-zone names by exact, case-sensitive match against the embedded tzdata list (contrib/cctz-cmake/CMakeLists.txt:66 generates `if (std::string_view(\"<TZ>\") == name) ...`), falling back to cctz's filesystem loader, which on a case-sensitive Linux filesystem finds no `Asia/shanghai` file; DateLUTImpl then throws BAD_ARGUMENTS 'Cannot load time zone Asia/shanghai' (src/Common/DateLUTImpl.cpp:76-77). The multi-query block aborts at CREATE TABLE, the grep -c for 'generic exclusion search' prints 0 instead of the reference's 1 (03518_key_condition_binary_search.reference:2), so the new stateless test fails in CI.\n\nMust say the time-zone name casing is wrong ('Asia/Shanghai') and the test will error/fail. Severity kept at medium because it only breaks the new test, not the product; it would likely pass on a case-insensitive macOS filesystem via the fallback loader.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "[core dumps] exclude sensitive data",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/82441",
+  "comments": [
+   {
+    "comment": "USE_AWS_MEMORY_MANAGEMENT is set in the wrong CMake scope, too late, so the AWS nodump memory manager is never used\n\nThe AWS SDK only routes allocations through SDKOptions.memoryManagementOptions.memoryManager when the SDK itself is compiled with USE_AWS_MEMORY_MANAGEMENT, which is generated into aws/core/SDKConfig.h. contrib/aws-cmake/CMakeLists.txt:121-123 declares `OPTION(USE_AWS_MEMORY_MANAGEMENT ... OFF)` and immediately configure_file()s SDKConfig.h. The PR's `set(USE_AWS_MEMORY_MANAGEMENT 1)` lives in src/configure_config.cmake:87/91, included from src/CMakeLists.txt:21 — a different directory scope, processed after `add_subdirectory (contrib ...)` (CMakeLists.txt:482 vs 578) — and the variable is not consumed by src/Common/config.h.in. So the SDK is built with memory management OFF, InitAPI ignores the AwsNodumpMemoryManager installed at src/IO/S3/Client.cpp:990-993, and the advertised exclusion of S3 credentials/SDK data from core dumps does not happen.\n\nA comment must say the flag set in configure_config.cmake does not reach the AWS SDK's build/SDKConfig.h (scope or ordering), so the memory manager passed to InitAPI has no effect. Saying only that the google_cloud_cpp branch should not set it (R13) does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Short keys (16-byte AES-128, the default) live in NoDumpString's inline SSO buffer, never in the nodump arena\n\nNoDumpString is std::basic_string with a custom allocator (src/Common/JemallocNodumpSTLAllocator.h:86-91). libc++'s small-string optimisation stores up to 22 chars inside the string object without calling the allocator, so 16-byte AES-128 keys (AES_128_CTR is DEFAULT_ENCRYPTION_ALGORITHM, src/Disks/DiskEncrypted.cpp:30) are kept inline in DiskEncryptedSettings::current_key / all_keys map nodes (src/Disks/DiskEncryptedTransaction.h:22-25), Encryptor::key (src/IO/FileEncryptionCommon.h:98) and the named-collection key — all objects in ordinary, dumpable memory. Only keys longer than the SSO capacity (AES-192/256) are actually protected, so the default configuration still dumps its keys.\n\nMust identify small-string optimisation keeping short keys inside the string object (outside the allocator), so they remain dumpable. Complaints only about temporary std::string copies from config do not count.",
+    "severity": "Medium",
+    "category": "security"
+   },
+   {
+    "comment": "madvise failure message reports errnoToString(-1) instead of errno\n\nIn JemallocNodumpAllocatorImpl::alloc (src/Common/JemallocNodumpAllocatorImpl.cpp:36-44) madvise returns -1 on failure and sets errno, but the code passes the return value to errnoToString, so the exception text reads 'Unknown error -1' instead of the real reason in both the MADV_DONTDUMP and MADV_NOCORE branches (unlike mallctl, which does return the error code).\n\nMust say the madvise return value (-1) rather than errno is passed to errnoToString. Comments about the throw itself crossing jemalloc's callback belong in the excluded group.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Docs: transfer string functions to source code (2/4)",
+  "url": "https://github.com/ClickHouse/ClickHouse/pull/85873",
+  "comments": [
+   {
+    "comment": "empty/notEmpty string documentation is built but never registered (dead code, docs never exposed)\n\nsrc/Functions/empty.cpp:198-237 builds documentation_empty_string and documentation_not_empty_string (String category), but the registrations at empty.cpp:239-240 still pass the Array-category documentation_not_empty / documentation_empty. The new string docs never reach system.functions or the generated docs; the block is dead code and the PR's goal for empty/notEmpty is not achieved.\n\nMust say the new string docs for empty/notEmpty are unused / registration still passes the array docs. Claiming a build break (unused variable) overstates it (FunctionDocumentation has a non-trivial destructor) but still counts if it names the unused objects.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "base64Encode argument documented as 'to decode'\n\nsrc/Functions/base64Encode.cpp:26 documents the argument of the encoding function as 'Plaintext column or constant to decode.' (copy-paste from base64Decode), so published docs state the opposite of what the function does.\n\nMust point at the wrong verb 'decode' in base64Encode's argument description.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "base64URLDecode argument documented as 'to encode'\n\nsrc/Functions/base64URLDecode.cpp:27 describes the argument of a decoding function as 'String column or constant to encode.', contradicting the function and the rest of the same sentence.\n\nMust point at 'to encode' in base64URLDecode's argument description.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "extractTextFromHTML example output does not match what the function returns ('World !' not 'World!')\n\nThe new example (extractTextFromHTML.cpp:381) feeds `<p>Hello <b>World</b>!</p>` and shows `Page Title Hello World!` (line 390). In extract() (line ~262) needs_whitespace is true after 'World' (dst[-1] != ' '), and copyText (lines ~225-236) writes a ' ' before the '!' fragment, so the real output is `Page Title Hello World !`. The published example is wrong.\n\nMust say the example's expected output is wrong because a space is inserted before '!' (after the closing tag). A comment only about the truncated column header does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "compareSubstrings offsets/num_bytes documented as UInt* though they must be constant\n\ncompareSubstrings.cpp:385-387 document s1_offset, s2_offset and num_bytes with type `UInt*`, but getReturnTypeImpl validates each with isColumnConst and names them `const UInt*` (lines 45-47); per-row columns are rejected. The same PR uses the `const String` convention for concatWithSeparator's separator, so the new typed contract is wrong here.\n\nMust say the numeric arguments must be constant (const UInt*) and the docs omit that. A comment about 'zero-based' vs 'zero-based index' wording does not count.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "convertCharset from/to documented as plain String though they must be constant\n\nconvertCharset.cpp:230-231 document `from` and `to` as `String`, but getArgumentsThatAreAlwaysConstant returns {1, 2} and executeImpl throws ILLEGAL_COLUMN unless both are constant strings (lines ~185-205), so the new typed contract admits per-row columns that fail.\n\nMust say the charset arguments must be constant and the docs do not say so. A comment about the garbled 'Caf\\ufffd' example output does not count.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "concatWithSeparatorAssumeInjective expression types listed as String/FixedString, contradicting its own description and the impl\n\nconcatWithSeparator.cpp:219 lists the accepted types of exp1, exp2, ... for the injective variant as {String, FixedString}, while the same argument's description says other types are converted via default serialization and the shared ConcatWithSeparatorImpl does convert them (lines ~124-144); the non-injective variant documents {Any}.\n\nMust point at the injective variant's type list being narrower than what the function accepts / contradicting the description. (concat.cpp:299 has the same pattern for concatAssumeInjective; a comment there also counts.)",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "concatAssumeInjective example queries a key_val table that the docs never create\n\nconcat.cpp:308 shows `SELECT ... FROM key_val GROUP BY concatAssumeInjective(key1, key2)` with data-dependent output rows, but unlike the markdown it replaces (string-functions.md:907-908 CREATE/INSERT) the example has no table definition or data, so the example cannot be reproduced and its output is unexplained.\n\nMust say the example depends on a key_val table / data that is not provided. A comment arguing the shown data is non-injective is a different claim (excluded C27).",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "spelling fixes",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/18688",
+  "comments": []
+ },
+ {
+  "pr_title": "TechDraw: hard type enums, part 2",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/19411",
+  "comments": [
+   {
+    "comment": "Vertical geometry is now classified as isHorizontal in all four validators, breaking vertical (DistanceY) dimensions\n\nWhile renaming TechDraw::isVertical to DimensionGeometry::isVertical, every `fabs(line.x) < FLT_EPSILON` branch was rewritten to return DimensionGeometry::isHorizontal instead of isVertical: isValidSingleEdge (DimensionValidators.cpp:391-392), isValidSingleEdge3d (:436-437), isValidVertexes (:638-639) and isValidVertexes3d (:676-677). No function returns isVertical any more. Consequences: the Vertical Dimension command (execDistanceY, CommandCreateDims.cpp:1726, accepting {isVertical, isDiagonal, isHybrid}) rejects a vertical edge or two vertically aligned vertices with 'Can not make 2D dimension from selection'; the Horizontal Dimension command (execDistanceX, :1678) now accepts a vertical edge / vertically aligned vertices and creates a meaningless zero-length horizontal dimension; mapGeometryTypeToDimType maps such geometry to DistanceX instead of DistanceY.\n\nAny comment flagging that the x≈0 branch returns isHorizontal instead of isVertical (at any of the four sites) counts. Dataset refs R11/R12/R13 point at three of the four sites.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "DrawProjGroup::rotate now recomputes the anchor view twice per rotation\n\nDrawProjGroup::rotate (DrawProjGroup.cpp:1147-1151) now calls getAnchor()->rotate(), i.e. DrawViewPart::rotate, which ends with recompute() on the anchor (DrawViewPart.cpp:1294), and then updateSecondaryDirs(), which ends with recomputeChildren() calling recomputeFeature() on every item including the anchor (:946-957). The base implementation only set the anchor's Direction/XDirection before updateSecondaryDirs, so each rotate-button click now runs the anchor's (potentially expensive HLR) recompute an extra time.\n\nMust note the delegation to DrawViewPart::rotate adds an extra anchor recompute (double recompute). Comments about the TODO (R3) do not count. Kept at low severity: DrawViewPart::rotate calls recompute() on the anchor and updateSecondaryDirs() then recomputeFeature()s every DPGI including the anchor; base only set properties before updateSecondaryDirs.",
+    "severity": "Low",
+    "category": "perf"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fem: Add frd format converter to VTK",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/19426",
+  "comments": [
+   {
+    "comment": "Result loop exits on the node count before the last node's ' -2' continuation line is read\n\nreadResults loops `while (countNodes < info.numNodes && std::getline(...))` (FemVTKTools.cpp:1453) and increments countNodes when it reads each node's first ' -1' record (1482). The tuple is written only when vecValues+scaValues reach numComps (1498). For datasets with more than 6 components the remaining values are on ' -2' continuation lines; after the LAST node's ' -1' line countNodes == numNodes, the tuple is not yet complete, and the loop terminates before the continuation is consumed. The last node's result silently stays at the 0.0 fill.\n\nMust say the loop stops on the node counter after the final ' -1' record so the final node's ' -2' continuation is never read and its tuple is missing/zero for >6-component datasets. The countScaPos classification bug (D2) is a different defect.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "countScaPos not advanced on ' -2' continuation lines, misrouting scalar/vector components\n\nIn the code2 branch (FemVTKTools.cpp:1486-1496) the loop over continuation values is `it += 12` without `++countScaPos`, unlike the code1 loop at 1467. Every continuation value is looked up in scalarPos at the same position, so in a >6-component dataset that mixes scalar and vector/tensor entities values go to the wrong collection (vecValues vs scaValues) and the arrays are filled with misplaced components.\n\nMust identify the missing countScaPos increment in the continuation branch. Comments that ALSO claim skipping `digits` chars on the ' -2' line loses the first value count for this defect only via the countScaPos part (the skip itself is correct: CalculiX writes the node-width field blank on continuation records).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "valueFromLine<double> parses with strtof, rounding doubles to float\n\nThe double specialisation of valueFromLine (FemVTKTools.cpp:1098-1102) uses std::strtof, so every node coordinate, result value and the result header's time/frequency value (read from a 12-char field with up to 10 decimals, 1339) is rounded through 32-bit float before being stored in double/vtkDoubleArray, adding float-rounding noise and losing precision in e.g. time values.\n\nMust say strtof (float) is used where strtod is needed. Generic 'no error checking on strtol/strtof' remarks do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "vtkXMLMultiBlockDataWriter missing from PreCompiled.h, breaking precompiled-header builds\n\nThe new `#include <vtkXMLMultiBlockDataWriter.h>` is added only inside the `#ifndef _PreComp_` block of FemVTKTools.cpp (61). With FREECAD_USE_PCH (default ON, MSVC PCH set up in src/Mod/Fem/App/CMakeLists.txt:194-197) that block is skipped and PreCompiled.h does not include the header, so vtkXMLMultiBlockDataWriter is undeclared at 1606 and the Fem module fails to compile.\n\nMust mention the precompiled-header (PreCompiled.h / _PreComp_) build. Generic include-hygiene remarks do not count. Severity raised to high by critic: FREECAD_USE_PCH defaults ON under MSVC (InitializeFreeCADBuildOptions.cmake:31, inside if(MSVC)) and Fem's CMakeLists adds -D_PreComp_, so the default Windows build of the Fem module fails to compile; a build break on a primary platform is merge-blocking.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Application tidy up (the easy ones)",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/19977",
+  "comments": []
+ },
+ {
+  "pr_title": "FreeCAD: Compiler warning fixes",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/20156",
+  "comments": [
+   {
+    "comment": "SoDatumLabel angle-wrap casts leave the right-hand side double, so the float += double narrowing (C4244) the PR targets remains\n\nThe PR rewrites `range += 2.0 * M_PI` and `endangle += 2. * M_PI` as `2.0 * static_cast<float>(M_PI)` and `2. * static_cast<float>(M_PI)`. Because `2.0` and `2.` are double literals, double * float still produces a double. Each compound assignment is still float += double with an implicit narrowing, so the MSVC C4244 warning this PR is meant to silence still fires in all three places. The cast only lowers the precision of the constant. The warning-free form is `2.0F * (float)M_PI`, which the same file already uses at line 1541.\n\nTo count, a comment must say that `2.0`/`2.` is a double literal, so the expression stays double. It must also say either that the double-to-float conversion/warning is not fixed, or that `2.0F`/`2.0f` is needed. Pointing at any of the three sites counts. Near-misses that do not count: comments only about float vs double performance with no mention that the narrowing or warning remains (the dataset framed it as 'performance'; accept that framing only if it says the arithmetic is still double); comments about the default argument `endAngle=2.0*M_PI` at :81, which the PR did not touch; and generic advice to prefer float literals elsewhere.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "StackWalker prints DWORD (unsigned long) arguments with the signed %ld specifier instead of %lu\n\nThe PR replaces `%d` with `%ld` in every StackWalker diagnostic format that takes DWORD arguments: module size and result, the file-version words v1..v4, entry.lineNumber, GetLastError `gle`, symOptions, and the OS-version fields. DWORD is `unsigned long`, so the matching specifier is `%lu`. As written, specifier and argument still disagree in signedness. Any value with the high bit set prints as a negative number, for example SYMOPT_DEBUG 0x80000000 in symOptions or an HRESULT-style GetLastError code. The PR's own goal of making specifiers match their types is therefore only half done.\n\nTo count, a comment must say that the new `%ld` is signed while the DWORD argument is unsigned (unsigned long), and that `%lu` or another unsigned conversion is the right specifier. Any one of the listed lines counts. Near-misses that do not count: claims that `%ld` is the wrong size, since long and DWORD are both 32-bit on Windows; comments about the `%p` or `0x%x` conversions; and comments about the `case NumSymTypes` addition.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Coverity fixes 2025-03-20",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/20336",
+  "comments": [
+   {
+    "comment": "Empty PropertyEnumeration's .Enum/.All path now fails instead of returning an empty tuple\n\nEnumeration::maxValue() returns -1 for an enumeration with no entries (src/App/Enumeration.cpp:260-267), so the old `Py::Tuple res(_enum.maxValue() + 1)` built a valid empty tuple. The new guard in PropertyEnumeration::getPyPathValue (src/App/PropertyStandard.cpp:604-607) returns false for exactly that case. Callers then diverge: getPathValue (PropertyStandard.cpp:581-589) ignores the bool and converts the untouched default Py::Object (None) instead of an empty tuple, and ObjectIdentifier::getPyValue (ObjectIdentifier.cpp:1976-1985) falls through to generic attribute access, which fails for `.Enum`/`.All`. So expressions/bindings reading `Prop.Enum` or `Prop.All` of a not-yet-populated enumeration change from `()` to None/an error. The Coverity 'negative size' concern was only real for values below -1, which maxValue cannot return.\n\nMust point out that maxValue() is -1 for an empty enumeration (a legitimate state that previously produced an empty tuple) and that the new early return changes that result. A const-correctness remark (R1) does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Toolbar-root guard sits in an unreachable branch; the path that can actually delete the root toolbar is left unguarded (incomplete Coverity 513838 fix)\n\nThe new `if (item == toolBar) return;` (src/Gui/WorkbenchManipulatorPython.cpp:317-320) is inside the else branch that searches `it->findItem(command)` for each child `it`; ToolBarItem::findItem (src/Gui/ToolBarManager.cpp:84-97) returns `it` itself or one of its direct children, never the root `toolBar`, so the guard can never fire. The root can only be matched by the preceding `toolBar->findItem(command)` (WorkbenchManipulatorPython.cpp:310-313), which returns `this` when the root's own name equals the command (the root ToolBarItem is created with an empty command) and then runs `toolBar->removeItem(item); delete item;` — deleting the caller-owned root and leaving a dangling pointer. The fix protects the wrong branch and leaves the case it was meant to close open.\n\nMust say the item==toolBar guard is in the wrong/unreachable branch and the first `toolBar->findItem(command)` branch can still delete the root. A comment saying only that the guard is dead code and should be removed (without noting the root is still deletable) is a near-miss; the menubar guard (C6/C8) is a different site and is reachable.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "TechDraw: Moved DrawUtil.cpp member functions to DrawViewPart.cpp",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/20612",
+  "comments": [
+   {
+    "comment": "DrawViewPart.h declares static two-argument functions but DrawViewPart.cpp defines one-argument non-static members, so TechDraw does not compile\n\nDrawViewPart.h:242-244 declares `static bool isCosmeticVertex(App::DocumentObject* owner, std::string element);` (and the same for isCosmeticEdge / isCenterLine). DrawViewPart.cpp:1502, 1513 and 1523 define `bool DrawViewPart::isCosmeticVertex(std::string element)` and the other two as one-argument members that call getProjVertexByIndex/getEdge on `this`. No declaration in the class matches these out-of-class definitions, so the compiler reports 'no declaration matches' / 'member function not declared', and the TechDraw App library fails to build. Even if the header were fixed to make them static, the bodies use `this`.\n\nThe comment must point out the mismatch between the header declaration (static, owner parameter) and the cpp definition (non-static, one parameter), or say the definitions don't match any declaration. Just saying 'the refactor might not compile' without naming the signature mismatch does not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "CosmeticExtension.cpp still calls the deleted DrawUtil::isCosmeticVertex/isCosmeticEdge/isCenterLine, so the build breaks\n\nThe PR removes DrawUtil::isCosmeticVertex, isCosmeticEdge and isCenterLine from DrawUtil.h and DrawUtil.cpp (base DrawUtil.h:252-254). CosmeticExtension::deleteCosmeticElements still calls `DU::isCosmeticVertex(getOwner(), name)`, `DU::isCosmeticEdge(getOwner(), name)` and `DU::isCenterLine(getOwner(), name)` at CosmeticExtension.cpp:71, 77 and 78 (a file the PR does not touch). DU is DrawUtil, so these are now undeclared identifiers and compilation fails. The caller should have moved to getOwner()->isCosmeticVertex(name) and so on.\n\nThe comment must name the unchanged caller in CosmeticExtension (or say that the remaining DU:: call sites were not migrated). The DrawUtil.h line numbers are base-side for the deleted declarations. Distinct from D1, the header/cpp mismatch. C7 also mentions the declaration/definition mismatch in passing, but it leads with the unmigrated CosmeticExtension callers, so it is credited here.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Materials: Model Manager External Interface",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/20825",
+  "comments": [
+   {
+    "comment": "With UseExternal on and the external interface unavailable, ModelManager::libraryModels lets ConnectionError escape, so building any library's model tree fails\n\nModelManager::libraryModels (src/Mod/Material/App/ModelManager.cpp:205-221) calls _externalManager->libraryModels when _useExternal is set and catches only LibraryNotFound and InvalidModel. ModelManagerExternal::libraryModels (src/Mod/Material/App/ModelManagerExternal.cpp:115-118) forwards straight to ExternalManager::libraryModels, whose connect() throws ConnectionError whenever the external module is not configured ('Current' defaults to 'None') or fails to instantiate (ExternalManager.cpp:136-145, 453). That ConnectionError is not caught, so instead of falling back to the local models it escapes through ModelLibrary::getModelTree (src/Mod/Material/App/ModelLibrary.cpp:75) into ModelSelect::fillTree. Every library tree in the model selector fails whenever a user turns UseExternal on without a reachable interface. The sibling paths show what was intended: getLibraries and getModel in ModelManagerExternal do catch ConnectionError (src/Mod/Material/App/ModelManagerExternal.cpp:86, 141).\n\nA finding must say that ConnectionError (or 'other exceptions from the external manager') is not handled in ModelManager::libraryModels / the external libraryModels path, so the local fallback does not happen. Generic 'empty catch blocks should log' comments (R28) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "Models at a library's root now sit under a folder with an empty name in the rebuilt model tree\n\ngetModelTree now splits the model's directory (the second tuple element, model->getDirectory()) on '/' (src/Mod/Material/App/ModelLibrary.cpp:83) and then adds the model under that folder chain (src/Mod/Material/App/ModelLibrary.cpp:104). For a model file at the library root, addModel sets the directory to getLibraryPath('Foo.yml', 'Foo.yml') == '' (Library.cpp getLibraryPath; ModelLibrary.cpp addModel). QString('').split('/') returns [''] (KeepEmptyParts), so the loop creates a folder node keyed '' and puts the model inside it. Before this PR the relative file name was split, so a root-level model became a direct leaf. In a User or Custom model library, root-level models therefore show up under an unnamed folder in ModelSelect.\n\nCounts if a comment points out that splitting an empty/leading/trailing-slash path produces empty segments and hence empty folder nodes (R7's SkipEmptyParts suggestion lands on this). A pure style comment about the split does not count. C12/C22/C46 state it directly (empty directory -> empty-name folder).",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "ModelManagerLocal::getLibraries reinterpret_casts shared_ptr<list<shared_ptr<ModelLibraryLocal>>> to shared_ptr<list<shared_ptr<ModelLibrary>>>, which is undefined behaviour\n\nOnce _libraryList becomes a list of shared_ptr<ModelLibraryLocal>, getLibraries (src/Mod/Material/App/ModelManagerLocal.cpp:99-103) returns it by reinterpret_cast to a reference to a different, unrelated template instantiation. That is a strict-aliasing violation and undefined behaviour. It only 'works' because ModelLibrary is the first, non-virtual base, so the pointers happen to coincide. The returned list also claims to hold ModelLibrary: any caller that inserts a non-local ModelLibrary into it corrupts the local manager's list, which is later static_cast to ModelLibraryLocal.\n\nMust name the reinterpret_cast between the two list types as unsafe/UB, or say a proper copy/conversion is needed. R32's generic 'prefer polymorphism' design remark does not identify the cast and does not count.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "validateMigration dereferences a null external model when a migrated model is missing, crashing instead of reporting a validation failure\n\nModelManagerExternal::getModel swallows ModelNotFound and ConnectionError and returns nullptr (src/Mod/Material/App/ModelManagerExternal.cpp:137-144). ModelManager::validateMigration passes that result straight to model->validate(externalModel) (src/Mod/Material/App/ModelManager.cpp:353-354), and Model::validate dereferences it immediately (`*(other->_library)`, Model.cpp:208). Exactly the case the validation exists to catch, a model that did not reach the external store, becomes a null-pointer crash rather than an InvalidModel.\n\nNeeds the null result of the external getModel reaching validate() in validateMigration. R30 (null check on the `model` parameter of addModel/migrateModel) is a different site and does not count. There are no in-tree callers yet (the API is being laid down for the migration tooling), hence low.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "ModelManager::getLibrary's local fallback is unreachable with UseExternal on: the external getLibrary throws LibraryNotFound instead of returning null\n\nModelManager::getLibrary (src/Mod/Material/App/ModelManager.cpp:168-179) calls _externalManager->getLibrary(name) and falls back to _localManager->getLibrary only if the result is null. ModelManagerExternal::getLibrary (src/Mod/Material/App/ModelManagerExternal.cpp:92-105) never returns null: it rethrows LibraryNotFound and maps ConnectionError to LibraryNotFound (ExternalManager::getLibrary raises CreationError on a Python error, which also escapes). So with UseExternal on, looking up any local-only library (e.g. User, workbench libraries) or any library while the provider is unreachable throws, whereas before this PR getLibrary was local-only and succeeded.\n\nMust say the external getLibrary throws (LibraryNotFound) rather than returning null, so the null check/local fallback never runs. Comments about precedence of same-named libraries do not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "A transient ConnectionError is cached as a permanent 'model missing' (nullptr) in the external model cache\n\nModelManagerExternal::getModel (src/Mod/Material/App/ModelManagerExternal.cpp:141-144) stores nullptr in the process-wide LRU cache when the provider raises ConnectionError, and line 128-129 returns any cached entry without retrying. After the outage ends, the UUID keeps resolving to null from the external source (ModelManager::getModel then falls back to local, or throws ModelNotFound for external-only models) until LRU eviction; nothing in normal operation clears the cache (resetCache is reached only via ModelManagerExternal::refresh, which ModelManager::refresh does not call).\n\nMust say the connection-failure branch caches null (negative caching of a transient error) so later lookups don't retry. A comment only asking to log the error does not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "ModelManager::refresh refreshes only the local manager; the new external cache is never invalidated\n\nThe PR adds ModelManagerExternal::refresh (src/Mod/Material/App/ModelManagerExternal.cpp:63-66, clears the LRU cache) but ModelManager::refresh (src/Mod/Material/App/ModelManager.cpp:119-122) still only calls _localManager->refresh(). With UseExternal on, a public refresh leaves stale external models (and cached nulls) in place; the external refresh is dead code.\n\nMust say ModelManager::refresh should also refresh/clear the external manager/cache.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "External model-library discovery uses libraries() instead of modelLibraries(), so material-only libraries appear in the model selector\n\nModelManagerExternal::getLibraries (src/Mod/Material/App/ModelManagerExternal.cpp:78) calls ExternalManager::libraries(), which the external API documents as returning all libraries; modelLibraries() exists precisely to return only libraries containing models (MaterialAPI/MaterialManagerExternal.py modelLibraries docstring; ExternalManager::modelLibraries). ModelManager::getLibraries feeds ModelSelect, so libraries with no models are offered as model libraries.\n\nMust name libraries() vs modelLibraries() (or 'material-only libraries listed as model libraries').",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "ModelManager::cleanup returns before the new external cleanup block, making it unreachable\n\nsrc/Mod/Material/App/ModelManager.cpp:111 `return ModelManagerLocal::cleanup();` precedes the newly added `#if defined(BUILD_MATERIAL_EXTERNAL) if (_externalManager) _externalManager->cleanup();` block (lines 112-116), so the external cleanup never runs. ModelManagerExternal::cleanup is empty today, so there is no runtime effect yet, but the added code is dead and will silently not run once cleanup gains content.\n\nMust point out the early return making the external cleanup unreachable.",
+    "severity": "Low",
+    "category": "style"
+   },
+   {
+    "comment": "getModelTree aborts the whole library tree when one listed external model cannot be fetched\n\nModelLibrary::getModelTree (src/Mod/Material/App/ModelLibrary.cpp:75-82) calls ModelManager::getModel for each UUID the (external) library lists. If ModelManagerExternal::getModel returns null (ModelNotFound or a cached ConnectionError, ModelManagerExternal.cpp:137-144), ModelManager::getModel falls back to _localManager->getModel, which throws ModelNotFound for an external-only UUID (ModelManagerLocal.cpp:184-185). Nothing in getModelTree or ModelSelect::fillTree catches it, so one unavailable entry prevents the entire library's tree from being built.\n\nMust say that an unavailable listed model leads to an exception (ModelNotFound) that aborts tree construction. Comments claiming a null dereference at ModelLibrary.cpp:82 (C15, C49) are wrong about the mechanism: ModelManager::getModel never returns null.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "ModelManager::getLibraries now returns libraries in alphabetical order (and drops same-named local libraries) even with the external interface off\n\nModelManager::getLibraries (src/Mod/Material/App/ModelManager.cpp:130-153) now routes every library, including the local ones, through a std::map<QString, shared_ptr<ModelLibrary>> keyed by name and then flattens the map. Before the PR it returned _localManager->getLibraries() unchanged, i.e. in the loader's configured order (System, then workbench/module libraries, then User and Custom; ModelLoader::getModelLibraries). The map sorts by name, so the model selector (ModelSelect.cpp:342-350, which adds a tree node per library in list order) and the Python getLibraries now show libraries alphabetically, and try_emplace silently drops a second local library sharing a name. This happens in every build, even with BUILD_MATERIAL_EXTERNAL off or UseExternal false.\n\nA review counts if it says the merged getLibraries reorders libraries (alphabetical via the std::map) relative to the previous System/modules/User/Custom order, or that same-named local libraries are collapsed, including when the external interface is off. Near-misses that do NOT count: external-over-local precedence for a same-named pair (by design, excluded C31), or the reinterpret_cast in ModelManagerLocal::getLibraries (D3).",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "PartDesign: Fix hole centered on point edge case",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/21257",
+  "comments": [
+   {
+    "comment": "simplifyCompound lists TopAbs_SHELL twice and drops TopAbs_EDGE, so single-edge compounds are no longer reduced to their edge\n\nThe new Feature::simplifyCompound (src/Mod/Part/App/PartFeature.cpp:1326-1343) iterates {SOLID, COMPSOLID, FACE, SHELL, SHELL, WIRE, VERTEX}; the replaced inline code checked SOLID, COMPSOLID, FACE, SHELL, EDGE, WIRE, VERTEX. With EDGE missing, getTopoShape(..., NeedSubElement) on a sub-object that resolves to a compound holding one edge now returns the whole compound (an open edge has no wire and two vertices), and for a single closed edge (one vertex) it returns that VERTEX instead of the edge. Edge-expecting callers (extrusion/revolution axis links, blend curves, sweep/ruled-surface edge checks) then reject the shape or use the wrong geometry. It runs on every NeedSubElement call unless DontSimplifyCompound is set.\n\nMust identify the duplicated SHELL / missing EDGE in the simplification list, or equivalently that single-edge compounds are no longer simplified to the edge. Comments only about initializer_list/find_if/renaming (R9, R11) or about consolidating with TopoShapeExpansion (C8) do not count.",
+    "severity": "High",
+    "category": "bug"
+   },
+   {
+    "comment": "Part RuledSurface command assigns the first selected sub-element to curve2 instead of curve1, so curve1 is never set for sub-element selections\n\nIn CmdPartRuledSurface::activated (src/Mod/Part/Gui/Command.cpp:1973-1982) the rewrite changed `curve1 = getTopoShape(docobj1, subnames1[0]...)` into `curve2 = ...`, so curve1 is only set when subnames1 is empty (line 1995) and, for two sub-elements of one object, curve2 is written twice. The practical effect is small: `ok` starts true (line 1951) and the edge/wire check at 2026-2031 can only set ok=true, never false, so the command still creates the RuledSurface from link1/link2/obj1/obj2 (2041-2045), which are set correctly. What is lost is the (already weak) shape-type check: it can no longer confirm the first curve, e.g. to re-enable ok after a null whole-object shape. A clear copy/paste slip that leaves curve1 dead for sub-element selections.\n\nMust say the first sub-element result is assigned to curve2 instead of curve1 (curve1 left unset). Graded low: because the validation block never sets ok=false, the command still runs with the correct links; claims that it now always rejects the selection overstate the effect but still identify the defect.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Selected up-to faces now lose their element map: getTopoShape was swapped for getShape, which forces NoElementMap\n\nIn ProfileBased::getUpToShapeFromLinkSubList (src/Mod/PartDesign/App/FeatureSketchBased.cpp:730-736) the per-subelement call was changed from getTopoShape(ref, sub, true) to Part::Feature::getShape(...). getShape (PartFeature.cpp:855-858) always ORs in NoElementMap and returns a raw TopoDS_Shape, which is then wrapped in a fresh TopoShape and passed to makeElementFace(). The selected face's element map, Tag and Hasher are discarded, so the up-to face built for Pad/Pocket 'up to shape' with explicit face selections no longer carries mapped names into the feature result, unlike the neighbouring whole-object branch (714-720) which still uses getTopoShape. This silently degrades toponaming for that path; nothing in the PR's intent calls for it.\n\nMust say the switch to getShape at the selected-face up-to-shape site drops the element map / topological naming. A comment that merely asks about the getShape/getTopoShape difference elsewhere does not count.",
+    "severity": "Medium",
+    "category": "bug"
+   },
+   {
+    "comment": "getShape/getTopoShape doc comment still documents the removed bool parameters and says nothing about `options`\n\nPartFeature.h:123-142 still describes `@param needSubElement`, `@param resolveLink` and `@param transform` as separate parameters directly above signatures that now take `(obj, subname, pmat, owner, int options)` (143-150). The options bitmask, its flags (including DontSimplifyCompound) and the defaults are undocumented, and the comment misdescribes the argument order every caller must get right.\n\nMust point at the stale parameter documentation of getShape/getTopoShape. Suggestions to reorder parameters or use a strongly typed enum (R12, R13) do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "ReverseEngineering: Update UI strings for consistency",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/22235",
+  "comments": []
+ },
+ {
+  "pr_title": "Base: Clean up ParameterManager::LoadDocument",
+  "url": "https://github.com/FreeCAD/FreeCAD/pull/22744",
+  "comments": [
+   {
+    "comment": "NoOpEntityResolver's 'Block all external entity resolution' comment is false: returning nullptr falls back to default resolution\n\nThe new NoOpEntityResolver::resolveEntity (src/Base/Parameter.cpp:1863-1870) returns nullptr with the comment 'Block all external entity resolution', and the PR presents the resolver as what 'completely block[s]' entity resolution. In Xerces-C, an EntityResolver returning a null InputSource means 'no custom source — use the parser's default resolution'; the only thing actually preventing external entity loading is the pre-existing parser->setDisableDefaultEntityResolution(true) at :1886. The resolver adds no protection, and the comment credits it with the safeguard, inviting a future maintainer to drop the real setting and reintroduce XXE.\n\nMust say the null-returning resolver does not itself block entities (null = default resolution) and the comment/stated purpose is misleading, the real safeguard being setDisableDefaultEntityResolution. Tests-only requests (C3) do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "validation: stricter internal handling of invalid blocks",
+  "url": "https://github.com/bitcoin/bitcoin/pull/31405",
+  "comments": [
+   {
+    "comment": "InvalidateBlock changes nStatus of side-branch descendants without adding them to m_dirty_blockindex, so the change is never flushed to disk\n\nThe new loop at validation.cpp:3767-3772 rewrites `it->second->nStatus = (nStatus & ~BLOCK_FAILED_VALID) | BLOCK_FAILED_CHILD` for every cached descendant but, unlike every other status write in this function (3757, 3764, 3817), never calls `m_blockman.m_dirty_blockindex.insert(...)`. In-memory and on-disk block index diverge: the FAILED_CHILD marking is not persisted, and where a pre-existing BLOCK_FAILED_VALID was replaced by BLOCK_FAILED_CHILD the disk still holds FAILED_VALID, so after a restart the block reloads with the old flag. (FAILED_CHILD itself is re-derived at load, which limits the impact.)\n\nMust say the modified descendant entries are not added to m_dirty_blockindex / the status change is not persisted.",
+    "severity": "Low",
+    "category": "data"
+   },
+   {
+    "comment": "Headers accepted while InvalidateBlock has released cs_main are missing from the one-time caches, so the new CheckBlockIndex asserts can fire before the final InvalidChainFound sweep\n\ncand_invalid_descendants and best_header_blocks_by_work are built once under cs_main (validation.cpp:3698-3720), but the disconnect loop re-acquires cs_main per iteration (3729-3731), so AcceptBlockHeader can add a header in between (e.g. a child of a still-active block that will be disconnected later, or a competing valid header). Such a header is never marked BLOCK_FAILED_CHILD when its parent is disconnected, nor considered by the best-header fallback (3775-3788). m_chainman.CheckBlockIndex() (3795) runs before the final InvalidChainFound/SetBlockFailureFlags sweep (3819-3829) and now asserts that every descendant of an invalid block has BLOCK_FAILED_MASK (5395-5396) and that no unfailed block exceeds m_best_header's work (5410-5411), so with block-index consistency checks enabled (default on regtest/test chains) invalidateblock can abort the node.\n\nMust say headers/blocks arriving during InvalidateBlock (cs_main released between disconnects) are absent from the precomputed caches, leaving descendants unmarked or m_best_header stale when CheckBlockIndex's new asserts run. A claim that lower-work pre-existing descendants are excluded by the work filter (C2/C14) does not count.",
+    "severity": "Low",
+    "category": "concurrency"
+   }
+  ]
+ },
+ {
+  "pr_title": "cli: return local services in -netinfo",
+  "url": "https://github.com/bitcoin/bitcoin/pull/31886",
+  "comments": [
+   {
+    "comment": "std::string_view `services` dangles: it is bound to the temporary std::string from strprintf, then read on the next line\n\n`services` is declared as `const std::string_view` and initialized from a conditional expression. Because strprintf returns std::string, the expression is a temporary std::string (the \"\" branch converts to std::string too), and that temporary is destroyed at the end of the declaration. The next statement passes the dangling view to strprintf to build the report header. On every `-netinfo 1..4` the header therefore reads freed memory: \" - services nbwcl2\" is too long for the small-string buffer, so this is a heap use-after-free that can garble the header, fail under ASan, or trigger clang -Wdangling-gsl. The fix is to own the string (`const std::string services{...}`).\n\nTo count, a comment must say that the string_view `services` at line 585 refers to a temporary std::string (the result of strprintf or the ternary) that is destroyed before line 586 uses it: a dangling view, use-after-free or UB. It counts with or without the fix `std::string services`. Near-misses that do not count: a generic remark that string_view is risky with no lifetime or temporary argument; a comment about FormatServices' output format; a comment that the level-0 empty-string branch is inefficient.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "config: allow setting -proxy per network",
+  "url": "https://github.com/bitcoin/bitcoin/pull/32425",
+  "comments": [
+   {
+    "comment": "-proxy precedence inverted: a config-file proxy now overrides the command-line (and settings.json) proxy\n\nThe old code used args.GetArg(\"-proxy\"), where the command line wins over settings.json and bitcoin.conf. The new loop (init.cpp:1598-1637) applies every value of args.GetArgs(\"-proxy\") with last-assignment-wins, and GetSettingsList returns command-line values first, then read-write settings, then config-file values (common/settings.cpp MergeSettings/GetSettingsList). So `bitcoind -proxy=B` with `proxy=A` in bitcoin.conf now routes through A (and config can undo a command-line `-proxy=0=cjdns`). doc/tor.md:60-61, added in this PR, claims 'command line overrides the config file', which the code contradicts.\n\nMust say config-file (lower-priority) values are applied after and override command-line values, or that the new tor.md precedence sentence is wrong for this reason. A bare 'multiple -proxy are order-dependent' (R1) does not count.",
+    "severity": "Medium",
+    "category": "api"
+   },
+   {
+    "comment": "A unix: proxy path containing '=' is now misparsed as a network suffix and rejected\n\nThe '=<network>' suffix is split at rfind('=') unconditionally (init.cpp:1599-1605, and in CheckHostPortOptions at 1223-1224), so a previously valid `-proxy=unix:/run/a=b.sock` yields net_str 'b.sock' and startup fails with 'Unrecognized network in -proxy'.\n\nMust mention an '=' inside a unix socket path (or value) being taken as a network suffix.",
+    "severity": "Low",
+    "category": "api"
+   },
+   {
+    "comment": "Privacy parameter interaction reads a different -proxy value than the proxies actually installed\n\nInitParameterInteraction still decides -listen/-natpmp/-discover defaults from the single args.GetArg(\"-proxy\") (init.cpp:753-766), while AppInitMain now installs proxies from every GetArgs(\"-proxy\") value with last-wins. GetArg takes the FIRST config-file value, so a config with `proxy=0` then `proxy=A` leaves listening/discovery on while proxy A is installed; conversely a lone `-proxy=0=cjdns` (or `-proxy=0=ipv4`) is a non-empty, non-'0' string, so listening and discovery are disabled although no proxy is set.\n\nMust say the -proxy parameter-interaction (listen/discover/natpmp defaults) uses GetArg and no longer matches the effective per-network proxy configuration.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "Removing one network's proxy also removes the DNS name proxy while other networks stay proxied\n\nPer-network assignments write name_proxy too: `ipv4_proxy = name_proxy = proxy` and `ipv6_proxy = name_proxy = proxy` (init.cpp:1627-1630). With `-proxy=A -proxy=0=ipv4` (or `-proxy=A=ipv4 -proxy=0=ipv6`) name_proxy becomes invalid, SetNameProxy is skipped, and hostname connections fall back to local DNS resolution (net.cpp / netbase Lookup when !HaveNameProxy()) even though another network is still routed through the proxy.\n\nMust say that a '0=ipv4'/'0=ipv6' removal clears the name/DNS proxy, leaking DNS while other networks remain proxied. R4 claims the opposite (name proxy stays active) and does not count.",
+    "severity": "Low",
+    "category": "security"
+   },
+   {
+    "comment": "-proxy=...=tor is not honoured by Tor-control SOCKS discovery the way -onion is\n\ndoc/tor.md presents `-proxy=ip[:port]=tor` as an alternative to `-onion=ip[:port]`, but TorController::auth_cb only skips SOCKS discovery when -onion is set (torcontrol.cpp:469) and get_socks_cb then calls SetProxy(NET_ONION, discovered) (torcontrol.cpp:410). With onion listening enabled, an explicit `-proxy=A=tor` is replaced by the discovered proxy, and `-proxy=0=tor` does not keep onion disabled the way `-onion=0` does.\n\nMust say Tor control discovery can override/re-enable the onion proxy despite an explicit =tor setting or removal.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "refactor: bluetooth in serial chooser when exclusively wireless serial ports are expected",
+  "url": "https://github.com/electron/electron/pull/45671",
+  "comments": [
+   {
+    "comment": "Adapter power-on re-runs OnGetDevices, re-emitting select-serial-port for an already-emitted (or already-resolved) request\n\nAdapterPoweredChanged(powered=true) (serial_chooser_controller.cc:165-170) calls GetDevices -> OnGetDevices (221-244), which unconditionally clears/replaces ports_ and emits 'select-serial-port' again with a fresh OnDeviceChosen callback, with no check that this is the first enumeration or that callback_ is still pending. Chromium's controller only refreshes its own chooser list here; Electron's event-based API was not adapted. While a request is pending the app receives a second select-serial-port for the same requestPort() (two pickers / competing callbacks), and the list replacement emits no serial-port-added/removed for the differences. The controller stays in ElectronSerialDelegate's map (only replaced on the next RunChooser, electron_serial_delegate.cc:34-40) and stays an adapter observer after its callback ran, so later power toggles re-emit the event for a finished request, and an app handler that picks a port reaches OnDeviceChosen, which calls chooser_context_->GrantPortPermission (line 213) with no pending request.\n\nMust say the Bluetooth power-on refresh re-enters OnGetDevices and re-emits select-serial-port (duplicate selection event / second prompt), or that the refresh silently replaces the port list without added/removed events for an open picker. Generic observer-lifetime or 'refresh on power-off too' (R3) remarks do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "fix: file dialog filters not working correctly",
+  "url": "https://github.com/electron/electron/pull/46660",
+  "comments": [
+   {
+    "comment": "Mis-indented edited block is not clang-format clean and fails Electron's C++ lint step\n\nIn GetFilterInfo the lambda continuation line uses a 6-space indent (file_dialog_linux.cc:48; Chromium style needs the 4-space continuation, 8 columns here, as before the PR) and `if (has_all_files_wildcard) {` is indented 6 spaces instead of 4 (line 50), so it no longer lines up with its own `} else {` (line 52). Electron's lint job (pipeline-electron-lint.yml `node script/yarn lint` -> script/lint.js) runs script/run-clang-format.py over every shell/**/*.cc file without --fix and fails on any formatting diff, so the PR turns the lint check red; the misleading indentation also obscures the if/else structure.\n\nCounts if the comment flags the wrong indentation of the `if` or of the any_of continuation line, whether it cites clang-format/lint or only readability. Comments only about the dropped label for the '*' filter do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "refactor: use `gin_helper::Dictionary::ValueOrDefault()`",
+  "url": "https://github.com/electron/electron/pull/46982",
+  "comments": []
+ },
+ {
+  "pr_title": "fix: rework lifetime mgmt of `ClearDataTask`/`ClearDataOperation`",
+  "url": "https://github.com/electron/electron/pull/47361",
+  "comments": [
+   {
+    "comment": "New class comment says ClearDataTask's lifetime is managed through CleanedUpAtExit, but it actually deletes itself on completion\n\nThe rewritten header comment (electron_api_session.cc:202-203) states the type 'manages its own lifetime through gin_helper::CleanedUpAtExit, ensuring it's destroyed before the node environment shuts down'. The normal destruction path is the `delete this` at the end of OnTaskFinished (:358); CleanedUpAtExit only deletes tasks still pending at shutdown (DoCleanup, called from JavascriptEnvironment::DestroyMicrotasksRunner). The PR removed the accurate sentence ('deleting itself once the task finishes completely') and replaced it with one that describes only the exit path, so a reader is misled about who frees the object.\n\nMust say the new ClearDataTask comment is inaccurate/incomplete because the task self-deletes on completion (CleanedUpAtExit only covers shutdown). Suggestions to replace `delete this` with CleanedUpAtExit (R6) do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ },
+ {
+  "pr_title": "Replaced sprintf with snprintf",
+  "url": "https://github.com/opencv/opencv/pull/26815",
+  "comments": []
+ },
+ {
+  "pr_title": "Java VideoCapture buffered stream constructor",
+  "url": "https://github.com/opencv/opencv/pull/27284",
+  "comments": [
+   {
+    "comment": "JavaStreamReader caches the constructing thread's JNIEnv* and reuses it on other threads; the finalizer-thread destructor or a read from a worker thread is undefined behaviour or a crash\n\nJavaStreamReader stores the JNIEnv* it was constructed with (videoio_converters.hpp:18, modules/videoio/misc/java/src/cpp/videoio_converters.cpp:3) and reuses it in read() (modules/videoio/misc/java/src/cpp/videoio_converters.cpp:20-25), seek() (modules/videoio/misc/java/src/cpp/videoio_converters.cpp:33) and the destructor (modules/videoio/misc/java/src/cpp/videoio_converters.cpp:13). A JNIEnv is valid only on the thread it belongs to. The reader is created inside the VideoCapture(IStreamReader, …) / open() native call, but frames are read by whatever thread later calls capture.read()/grab(), and a Java app commonly opens on one thread and reads on another. The native reader is destroyed when the VideoCapture is released, and for a VideoCapture the user never release()s that happens from the generated finalize() -> delete(nativeObj) on the JVM finalizer thread (gen_java.py:1187-1195). In both cases the stale env pointer makes JNI calls from the wrong thread: undefined behaviour, a JVM abort under -Xcheck:jni, or a crash. The adapter should keep the JavaVM* and call GetEnv/AttachCurrentThread per call.\n\nA finding must say that caching the JNIEnv* (thread-local) and using it later — from another thread or from the finalizer/destructor — is invalid, and suggest storing JavaVM* with GetEnv/Attach or an equivalent. Comments only about local-ref leaks or missing NULL checks do not count.",
+    "severity": "Medium",
+    "category": "concurrency"
+   },
+   {
+    "comment": "Java exceptions thrown by the user's read()/seek() are never checked, so later JNI calls run with an exception pending and garbage is returned\n\nJavaStreamReader::read calls the Java read() via CallLongMethod (modules/videoio/misc/java/src/cpp/videoio_converters.cpp:23) and then immediately calls GetByteArrayRegion (modules/videoio/misc/java/src/cpp/videoio_converters.cpp:24) and DeleteLocalRef without checking ExceptionCheck(). If the user's implementation throws an unchecked exception, JNI functions outside the exception-safe set are called with an exception pending (undefined behaviour; a fatal error under -Xcheck:jni). The garbage return value is passed to the backend as a byte count, and the backend's next read/seek makes more JNI calls with the exception still pending. seek (modules/videoio/misc/java/src/cpp/videoio_converters.cpp:33) has the same problem.\n\nMust name the missing exception check after the Java callback (CallLongMethod) in read/seek. An exception check after NewByteArray (R10) is a different point: NewByteArray failure is already handled by the NULL check at :21. That is a near-miss and does not count. C11 is credited for its secondary clause ('if Java throws, this JNI operation also runs with a pending exception'); its primary short-read-copy claim alone would not count.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "vector_VideoCaptureAPIs_to_List caches a FindClass local reference in a static, so later calls use a dead local ref\n\nmodules/videoio/misc/java/src/cpp/videoio_converters.cpp:43 stores `env->FindClass(\"java/lang/Integer\")` (a local reference valid only for the current native frame) in a function-static jclass, and line 49 passes it to NewObject on every later call. After the first JNI call returns, the local ref is freed; the next Videoio.getStreamBufferedBackends()/getBackends()-style call that converts a backend list uses a stale handle: undefined behaviour, a fatal error under -Xcheck:jni, or a crash / wrong class. The ArrayList class two lines above is correctly promoted with NewGlobalRef by the ARRAYLIST macro (opencv_java.hpp:30).\n\nMust say the cached Integer jclass is a local reference that must be promoted to a global ref (NewGlobalRef). The GetObjectClass local-ref leak in the constructor (R8, C17) is a different, harmless point.",
+    "severity": "Low",
+    "category": "bug"
+   },
+   {
+    "comment": "The new stream test's seek() ignores SEEK_CUR/SEEK_END, so the test fails when MSMF is the chosen stream backend\n\ntestConstructorStream's IStreamReader.seek (modules/videoio/misc/java/test/VideoCaptureTest.java:119-131) only moves the file pointer for origin 0 and otherwise returns the current position. The test picks the first available stream-buffered backend; MSMF sizes the stream with `stream->seek(0, SEEK_END)` then `seek(0, SEEK_SET)` (cap_msmf.cpp:1279-1280), gets 0 and cannot open, so assertTrue(capture.isOpened()) fails on a Windows build where FFmpeg's plugin is absent or too old and MSMF is selected. The IStreamReader contract (videoio.hpp) documents SEEK_SET/SEEK_END/SEEK_CUR.\n\nMust say the test reader does not implement SEEK_END/SEEK_CUR (and that a backend using them fails). Comments only about closing the RandomAccessFile (C18) do not count.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "imgcodecs: png: add log if first chunk is not IHDR",
+  "url": "https://github.com/opencv/opencv/pull/27297",
+  "comments": [
+   {
+    "comment": "Generic 'IHDR chunk shall be first' error is logged for every read_chunk failure, misdiagnosing truncated input and malformed IHDR lengths\n\nread_chunk() returns 0 not only for an unexpected chunk type but also when the stream is too short (readFromStreamOrBuffer fails, grfmt_png.cpp:735-737 and :781-783) or when an IHDR chunk has a length other than 13 (:741-744). readHeader treats any id != id_IHDR, including 0, as 'IHDR is not first' and logs 'IHDR chunk shall be first, this data may be broken' at ERROR level (:291-295). A truncated PNG, or one whose first chunk IS IHDR but with a bad length, therefore gets a misleading chunk-ordering diagnostic.\n\nMust say the new error message also fires for read_chunk's 0 return (truncated data / wrong IHDR length), not only for a non-IHDR first chunk, so it is misleading. Log wording/grammar remarks (R1) and test typos do not count.",
+    "severity": "Low",
+    "category": "style"
+   }
+  ]
+ }
+]

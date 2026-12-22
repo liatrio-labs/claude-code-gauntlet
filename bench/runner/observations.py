@@ -21,7 +21,10 @@ from bench.runner.epochs import (
     from_context,
     read_json,
 )
-from bench.runner.profiles import profile_metrics
+from bench.runner.profiles import profile_metrics, severity_of
+
+# The recorded reason a failed review has no trace.
+OPERATIONAL_FAILURE = "operational failure"
 
 Dimension = Literal[
     "bug",
@@ -564,6 +567,20 @@ def build_observations(
     return tuple(observations)
 
 
+def failed_reviews(packet: ScorePacket) -> dict[str, str]:
+    """``{url: attempt_id}`` for the reviews this score counted as failed.
+
+    A failed review of a pull request with no known bugs has no observation to say so.
+    """
+    failed = {
+        o.pr_url for o in packet.observations if o.outcome == "operational_failure"
+    }
+    for url, collection in packet.manifest.trace_collection.items():
+        if collection.reason == OPERATIONAL_FAILURE:
+            failed.add(url)
+    return {url: packet.manifest.selected_attempts[url] for url in failed}
+
+
 def begin_packet(run_dir: Path, epoch: GoldenEpoch, score_id: str | None):
     score_id = score_id or uuid.uuid4().hex
     if len(score_id) != 32 or any(c not in "0123456789abcdef" for c in score_id):
@@ -693,7 +710,12 @@ class ScorePacket(StoredScore):
         metrics = {
             **profiles[epoch.primary_profile],
             "golden_recall": profiles[epoch.primary_profile]["recall"],
-            **bucket_metrics(self.candidates, self.observations, self.adjudications),
+            **bucket_metrics(
+                self.candidates,
+                self.observations,
+                self.adjudications,
+                self.manifest.requested_pr_urls,
+            ),
             "per_dimension": stages.dimension_metrics(
                 self.candidates,
                 self.observations,
@@ -720,7 +742,10 @@ class ScorePacket(StoredScore):
                     for p in epoch.supported_profiles
                 },
                 "metrics": bucket_metrics(
-                    view.candidates, view.observations, view.adjudications
+                    view.candidates,
+                    view.observations,
+                    view.adjudications,
+                    self.manifest.requested_pr_urls,
                 ),
                 "costs": view.costs,
             }
@@ -743,19 +768,17 @@ class ScorePacket(StoredScore):
         }
 
 
-def bucket_metrics(candidates, observations, adjudications):
-    from bench.runner.score import _severity_of
-
+def bucket_metrics(candidates, observations, adjudications, pr_urls):
     total = len(candidates)
     counts = dict.fromkeys(("golden_matched", "valid_extra", "noise"), 0)
     counts.update(Counter(a.bucket for a in adjudications))
     counts["golden_matched"] = len(bucket_candidate_ids(observations, candidates))
-    severity = dict(Counter(_severity_of(c.text) for c in candidates))
+    severity = dict(Counter(severity_of(c.text) for c in candidates))
     return {
         "valid_extra_rate": counts["valid_extra"] / total if total else 0.0,
         "noise_rate": counts["noise"] / total if total else 0.0,
         "total_candidates": total,
-        "n_prs": len({o.pr_url for o in observations}),
+        "n_prs": len(pr_urls),
         "per_bucket": counts,
         "drift": {
             "desc_len_mean": sum(len(c.text) for c in candidates) / total

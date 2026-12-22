@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from bench.runner import provenance
 from bench.runner.contracts import (
+    ANCHORS,
     EFFORT_KEYS,
     AuthMode,
     ScoreRef,
@@ -30,7 +31,6 @@ from bench.runner.contracts import (
 )
 from bench.runner.decode import decode
 from bench.runner.epochs import (
-    DEFAULT_ROOT,
     canonical,
     confined,
     digest,
@@ -425,7 +425,7 @@ def _usage_limit_possible(attempt):
         "claude_not_found",
         "incomplete_sha_entry",
         "mirror_error",
-        "naive_output_unparseable",
+        *(anchor.unparseable for anchor in ANCHORS.values()),
         "no_payload",
     }
 
@@ -781,9 +781,9 @@ def run_provenance(
     epoch=None,
     child_effort: ChildEffort | None = None,
 ):
-    epoch = epoch if epoch is not None else load_epoch(epoch_id, root=DEFAULT_ROOT)
+    epoch = epoch if epoch is not None else load_epoch(epoch_id)
     if epoch_id is not None and epoch_id != epoch.epoch_id:
-        raise ValueError("only the active golden epoch is runnable")
+        raise ValueError("the run and its golden epoch disagree")
     policy = benchmark_policy(timeout_s, resolve_limits=window is not None, root=root)
     cli = window.expected.cli_realpath if window else shutil.which("claude")
     try:
@@ -841,14 +841,14 @@ def collect_attempt(
     errors = []
     stage_failures, disclosures = (
         check.workflow_stage_outcomes(pr_dir)
-        if manifest.get("anchor") != "naive"
+        if not manifest.get("anchor")
         else ((), ())
     )
     if stage_failures:
         errors.append("pipeline_degraded")
     if result.status == "ok":
         errors.extend(
-            check.check_attempt(Path(pr_dir), naive=manifest.get("anchor") == "naive")
+            check.check_attempt(Path(pr_dir), anchored=bool(manifest.get("anchor")))
             if fp
             else ()
         )

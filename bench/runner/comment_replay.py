@@ -14,10 +14,10 @@ from typing import Any, Literal, TypedDict
 
 from bench.runner.epochs import in_profile, load_epoch, read_json
 from bench.runner.observations import judge_score_dir
+from bench.runner.profiles import COMMENT_LIMITS, severity_of
 from bench.runner.provenance import ROOT
-from bench.runner.score import _resolve_pr_dir, _severity_of
+from bench.runner.score import _resolve_pr_dir
 
-CUTS = (4, 5, 8)
 SEVERITIES = ("critical", "high", "medium", "low", "unknown")
 Finding = dict[str, Any]
 Bucket = Literal["noise", "valid_extra"]
@@ -263,7 +263,7 @@ def load_reviews(
         comments = tuple(
             Comment(
                 group,
-                _severity_of(c["text"]).lower(),
+                severity_of(c["text"]).lower(),
                 frozenset(matched[c["candidate_id"]]),
                 buckets.get(c["candidate_id"]),
             )
@@ -378,7 +378,7 @@ def summarize(reviews: list[Review]) -> dict[str, Any]:
         "untraced": sum(c.group is None for c in comments),
         "approximate": sum(c.approximate for c in comments),
         "unjudged_restored": sum(r.restored for r in reviews),
-        "kept": {str(cut or "all"): caught(cut) for cut in (*CUTS, None)},
+        "kept": {str(cut or "all"): caught(cut) for cut in (*COMMENT_LIMITS, None)},
         "severity": {
             s: {"comments": labels[s], "matched": matched[s]} for s in SEVERITIES
         },

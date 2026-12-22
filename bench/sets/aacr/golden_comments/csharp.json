@@ -1,0 +1,88 @@
+[
+ {
+  "pr_title": "Filter out the nested modules of `PSReadLine` from module name tab completion",
+  "url": "https://github.com/PowerShell/PowerShell/pull/24910",
+  "comments": [
+   {
+    "comment": "Nested-module filter also hides modules that are independently visible (for example imported globally too)\n\nThe new filter drops every Get-Module result that belongs to the current session-state module's NestedModules. It never checks whether the module is also visible on its own, for example in the top-level module table. Import-Module reuses an already-loaded PSModuleInfo instance, and AddModuleToModuleTables appends it to the importing module's NestedModules. GetModuleCore reports the local entry and suppresses the global entry with the same path. So a module the user imported globally, which the context module (such as a module that calls TabExpansion2 or hosts completion) also imported, now disappears from Get-Module/Remove-Module/-Module name completion, even though `Get-Module <name>` returns it.\n\nTo count, a finding must say that the filter hides a module that is still visible or genuinely loaded for the user, because a module can be both a nested module of the completing module AND imported globally (or otherwise independently visible). It must also say that the check should exclude only modules visible solely through the current module. Mentioning the shared/reused PSModuleInfo instance or GetModuleCore's local-before-global dedupe strengthens a finding but is not required. These near-misses do NOT count: 'this could filter unrelated nested modules on other hosts/runspaces, hard-code PSReadLine' (dataset ref 2 style: filtering the context module's nested modules is the intended design, and that comment names no over-filtering mechanism); comments on comment wording; reference-equality or null-NestedModules claims; requests for tests.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Fix up SSHConnectionInfo ssh PATH checks",
+  "url": "https://github.com/PowerShell/PowerShell/pull/25780",
+  "comments": []
+ },
+ {
+  "pr_title": "perf: get rid of MemoryStream in `KeyRingBasedDataProtector`",
+  "url": "https://github.com/dotnet/aspnetcore/pull/59322",
+  "comments": []
+ },
+ {
+  "pr_title": "Remove unneeded 'fixed' statements from SocketAddress",
+  "url": "https://github.com/dotnet/aspnetcore/pull/61006",
+  "comments": [
+   {
+    "comment": "GetPort sign-extends the port via (short), returning negative ports above 32767\n\nBoth GetPort overrides (SocketAddress.cs:40 and :62) cast the ushort sin_port/sin6_port to short and call IPAddress.NetworkToHostOrder(short), which returns a short; returning it as int sign-extends. Any port >= 32768 - including essentially every Windows client ephemeral port (49152-65535) - comes back negative (50000 -> -15536). The old code assembled a non-negative 0..65535 value. HttpSys Request.RemotePort/LocalPort (Request.cs:325,327) and IIS IHttpConnectionFeature.RemotePort/LocalPort (IISHttpContext.IHttpConnectionFeature.cs:88,98) therefore report wrong ports on normal requests.\n\nMust say the (short) cast / signed short result makes ports > 32767 negative, or that it must be ushort / masked. Comments only about byte-order correctness of the address do not count.",
+    "severity": "High",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "#62732 Fix password validation in PasswordHasher`1: add bound check for salt size before array allocation",
+  "url": "https://github.com/dotnet/aspnetcore/pull/62734",
+  "comments": []
+ },
+ {
+  "pr_title": "Update SignalR Redis tests to use internal Docker Hub mirror",
+  "url": "https://github.com/dotnet/aspnetcore/pull/62936",
+  "comments": [
+   {
+    "comment": "The redis-cli monitor container still runs the Docker Hub 'redis' image, so tests still pull from Docker Hub (now on every clean agent)\n\nOnly the server container was switched to the mirror (Docker.cs:116). Start() still launches the monitor with `run -i --name {_dockerMonitorContainerName} --link {_dockerContainerName}:redis --rm redis redis-cli ...` (Docker.cs:138), i.e. the unqualified Docker Hub image 'redis'. Before this PR that image had just been pulled by the server `run ... -d redis`, so the monitor reused the local copy; now nothing pulls 'redis' locally, so every clean CI agent must pull it from Docker Hub — exactly the rate-limited dependency the PR sets out to remove. The monitor's RunProcess result is not checked, so a rate-limited pull fails silently and the MONITOR output that the tests log for diagnosis is lost.\n\nMust point out that the monitor container (line 138) still uses the Docker Hub 'redis' image / should use _redisImageName. Comments only about the hard-coded mirror URL (R1) or the container name (R2/R3/R4) do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "CmdPal: try to fix the context menu crash, again.",
+  "url": "https://github.com/microsoft/PowerToys/pull/40814",
+  "comments": []
+ },
+ {
+  "pr_title": ".Net: Extend sample to show how to use MCP Tools from an Agent",
+  "url": "https://github.com/microsoft/semantic-kernel/pull/11361",
+  "comments": [
+   {
+    "comment": "Agent path drops RetainArgumentTypes, so MCP tools receive stringified arguments\n\nThe existing direct invocation configures the MCP tools with `FunctionChoiceBehavior.Auto(options: new() { RetainArgumentTypes = true })` (Program.cs:67) precisely because the tools are MCP-backed. The new agent uses `FunctionChoiceBehavior.Auto()` (Program.cs:82) with the default RetainArgumentTypes=false, so the OpenAI connector converts every model-supplied tool argument to a string (ClientCore.ChatCompletion.cs:190/361 pass `RetainArgumentTypes ?? false`) before the call reaches the McpClientTool. MCP tools with numeric/boolean/structured parameters (e.g. a page-size argument for 'last four commits') then receive strings and can fail the server's schema validation, so the agent half of the sample behaves differently from, and worse than, the direct call it is meant to mirror.\n\nMust say the agent's FunctionChoiceBehavior lacks RetainArgumentTypes = true (unlike the direct call), so MCP tool arguments are passed as strings. The 'GitGub' typo or README remarks do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Add \"Also fail when missing a slider tail\" option in Sudden Death mod",
+  "url": "https://github.com/ppy/osu/pull/31232",
+  "comments": [
+   {
+    "comment": "PFC mode does nothing with Classic mod: legacy slider tails miss as SmallTickMiss, not IgnoreMiss\n\nThe new check matches only result.Type == HitResult.IgnoreMiss (osu.Game.Rulesets.Osu/Mods/OsuModSuddenDeath.cs:27), which is the miss result of the lazer TailJudgement (MaxResult SliderTailHit). With Classic mod's default 'No slider head accuracy requirement' (OsuModClassic.cs:25-26, 45-47 sets slider.ClassicSliderBehaviour), SliderTailCircle.CreateJudgement returns LegacyTailJudgement (SliderTailCircle.cs:23-28, MaxResult SmallTickHit), whose miss is SmallTickMiss. SmallTickMiss does not affect combo, so neither the new branch nor the fallback rule fires: with PFC mode + Classic, missing a slider tail does not fail, contrary to the setting's description.\n\nA comment must say the IgnoreMiss-only check misses the classic/legacy tail judgement (SmallTickMiss) so the option does not fail under Classic, or recommend `!result.IsHit` for slider tails because other tail miss types are not covered. Generic 'add tests' or naming comments do not count.",
+    "severity": "Medium",
+    "category": "bug"
+   }
+  ]
+ },
+ {
+  "pr_title": "Optimize rhythm evaluation by replacing curve",
+  "url": "https://github.com/ppy/osu/pull/33423",
+  "comments": [
+   {
+    "comment": "The smoothstep bell curve is not equivalent to sin²: the 'optimisation' changes the rhythm bonus and therefore SR/pp\n\nBefore the 0.5 clamp, SmoothstepBellCurve(f) equals 12f²-16f³ for f<0.25 (mirrored for f>0.75). The old term was sin²(πf). The two agree only at f=0 and wherever both are clamped to 0.5 (f in [0.25, 0.75]). For f in (0, 0.25) ∪ (0.75, 1) the new value is always higher, by up to +0.010, so currRatio = 1 + 12·term rises by up to +0.12 (about +4%). Every pair of deltas whose ratio is not a whole or half multiple (e.g. 1.1, 1.125, 1.2, 1.89, 3.2) now gets a larger rhythm multiplier in Speed. The PR is presented as a pure speed optimisation (\"9x faster\", with a Desmos plot of the curves) with no star-rating or pp diff, although the new curve raises values for off-integer ratios.\n\nTo count, a comment must say that the new smoothstep bell curve is not a drop-in equivalent of the old sin²(π·ratio) term. It must say that it gives different (higher) values for some fractional delta ratios, so rhythm/speed difficulty, star rating or pp change, meaning the PR is not a pure performance change. Naming a concrete ratio (e.g. 1.125) or the region outside the 0.5 clamp is enough. These do not count: requests for tests (R1, R3); asking for a Version bump or star-rating cache invalidation without saying the curve changes values; saying 'tests may fail' without identifying the curve mismatch; claiming the max/min fractional-part rewrite is mathematically wrong (it is exact, since sin²(πR) has period 1); division-by-zero, long-overflow or precision concerns about the fraction; doc typos; the width==0 edge case; naming or Math.Abs simplification suggestions.",
+    "severity": "Low",
+    "category": "bug"
+   }
+  ]
+ }
+]

@@ -45,6 +45,63 @@ preserve immutable attempts, validate window identity when supplied, and collect
 stage traces on the run path.
 See [vendoring](vendor/VENDORED.md) for active inputs and historical scores.
 
+## Two bug sets
+
+| Set | Pull requests | Known bugs | Languages | Tiers |
+| --- | --- | --- | --- | --- |
+| `268e69c-v1` in [`golden/`](golden) | 50 | 173 | 5 | `smoke`, `mini`, `subset`, `holdout`, `full` |
+| `aacr-v1` in [`sets/aacr/`](sets/aacr/README.md) | 184 | 518 | 10 | `tuning`, `held-out` |
+
+Both sets use the same judges, scorer and profiles. Their results are never pooled.
+`--tier` picks the set that has it, and `--golden-epoch aacr-v1` picks it for `--prs`. `--limit N` takes
+the first N pull requests of a tier of the second set. Named pull requests cannot come from the held-out part.
+
+Compare scored runs, one table for each set and group of pull requests:
+
+```bash
+python3 bench/results.py RUN_ID RUN_ID
+```
+
+Each row shows the known bugs found by all of a run's comments, then by its first 4, 5 and
+8 per pull request. A reviewer's most severe comments come first by its own labels, then the
+order it posted them in. A bug counts for the comment the judge matched best and that
+comment's duplicates. That compares reviewers that post different amounts as if each had
+been held to the same length.
+
+## Grading comments
+
+Matching a known bug says nothing about the other comments, so a separate grader reads the
+code and grades every comment: `correct_valuable`, `correct_minor`, `partly_correct`,
+`incorrect` or `unverifiable`. It is never given the known bugs or told which reviewer wrote
+the comment. A specific comment whose claim fails is `incorrect`, whatever it would be worth.
+
+```bash
+python3 bench/grade.py run RUN_ID --max-usd N   # the score results.py reports
+python3 bench/grade.py check TEST_JSONL --sample N --max-usd N
+```
+
+Each grade is saved as it arrives, so a stopped run continues where it left off. `--max-usd`
+stops new requests once the replies have cost that much. Requests already in flight can pass
+it slightly. `check` grades comments from
+[CRJudgeBench](https://huggingface.co/datasets/dcloud347/CRJudgeBenchmark) that are already
+labelled right or wrong and prints how often the grader agrees. That dataset has no license,
+so download it yourself and keep it out of the repository. Each comment is graded on the
+commit it was written about, since its author often went on to make the change it asks for.
+
+Do not quote a grade as the share of comments that are right. On 2026-12-22, `--sample 125`
+gave these results:
+
+| Grader | Agrees with the label | Right comments called right | Wrong comments called wrong | Kappa |
+| --- | --- | --- | --- | --- |
+| `gpt-6.2-sol` | 75 of 125 | 46 of 84 | 29 of 41 | 0.28 |
+| `claude-opus-5-5` | 76 of 125 | 58 of 84 | 18 of 41 | 0.22 |
+
+Of the 113 comments both graders decided, they agree on 83 (kappa 0.47). Both disagree with
+the label on 33 of the 125. Many of those labels call a question or a matter of taste right,
+and 15 of the 41 wrong comments are true ones moved to the wrong place, so part of the gap is
+the labels. The graders also differ with each other too often to trust a small difference
+between two reviewers.
+
 ## Quickstart
 
 ```bash
@@ -115,9 +172,11 @@ headroom.
 ## CLI reference
 
 ```
-python3 bench/run.py --tier smoke|mini|subset|holdout|full [--runs N] [--fidelity dry-run|live]
+python3 bench/run.py --tier smoke|mini|subset|holdout|full|tuning|held-out
+                      [--limit N] [--runs N] [--fidelity dry-run|live]
                       [--resume RUN_ID] [--retry-failed RUN_ID]
-                      [--timeout-mins 45] [--anchor naive] [--score-only RUN_ID]
+                      [--timeout-mins 45] [--anchor naive|code-review]
+                      [--score-only RUN_ID]
                       [--check RUN_ID] [--prs URL[,URL...]|mini|dev-slice|dev-pool]
                       [--contamination PATH] [--rule PATH] [--unseal-holdout RECEIPT]
                       [--child-auth api|subscription]
@@ -130,7 +189,8 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full [--runs N] [--fidelit
 
 | Flag | Values | Default | What it does |
 |---|---|---|---|
-| `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. |
+| `--tier` | `smoke` \| `mini` \| `subset` \| `holdout` \| `full` \| `tuning` \| `held-out` | — (required for a new run unless `--prs`) | Which PR set to run. `smoke` = 3 PRs (functional smoke). `mini` = 6-PR paired cut. `subset` = 15-PR gate. `holdout` = 10 sealed PRs. `full` includes sealed PRs. Both require `--unseal-holdout RECEIPT.json` at that close. `tuning` and `held-out` are the two parts of the second bug set. |
+| `--limit` | int | all | Review only the first N PRs of `--tier tuning` or `held-out`. |
 | `--prs` | URL list, `mini`, `dev-slice`, `dev-pool` | - | Explicit or named PR list; labels the run `custom`. Dev aliases require `--contamination PATH` and resolve through the named populations. |
 | `--contamination` | JSON path | off | Resolve dev aliases and bind a candidate to frozen contamination dispositions. Required for a registered candidate run. |
 | `--rule` | JSON path | off | Frozen promotion rule whose digest and initial run count must match a rule-bound window. |
@@ -148,14 +208,14 @@ python3 bench/run.py --tier smoke|mini|subset|holdout|full [--runs N] [--fidelit
 | `--resume` | `RUN_ID` | — | Re-run only the PRs of `RUN_ID` still `pending` (skips `ok`/`invalid`/`drifted` and also `timeout`/`failed` — use `--retry-failed` for those). |
 | `--retry-failed` | `RUN_ID` | — | Re-run attempts whose validity marks them retryable, including `invalid` and `drifted` outcomes. Legacy checkpoints without validity use `timeout`/`failed`. Confirmed operational failures are terminal. |
 | `--timeout-mins` | int | `45` | Per-PR watchdog: a PR whose invocation exceeds this is killed (whole process group) and marked `timeout`. Attempt validity separately records whether it is retryable or a confirmed operational failure. No auto-retry — use `--retry-failed`. Default calibrated from the smoke shakedown, where full-skill per-PR reviews ran 16–22 minutes. |
-| `--anchor` | `naive` | — | Instead of the code-gauntlet skill, run a bare single-pass same-model review (no plugin, pinned turn budget) through the same adapter, for comparison. The naive prompt requires the model to end its reply with a fenced ```` ```json ```` block containing a `comments` list; a reply where that block can't be parsed is marked `failed` with reason `naive_output_unparseable` (retryable via `--retry-failed`). |
+| `--anchor` | `naive` \| `code-review` | — | Run another reviewer through the same scoring, for comparison. `code-review` is Claude Code's built-in `/code-review`, posting nothing; it requires `--child-model` and `--child-effort`, both recorded. `naive` is a bare single-pass same-model review (no plugin, pinned turn budget) through the same adapter, for comparison. The naive prompt requires the model to end its reply with a fenced ```` ```json ```` block containing a `comments` list; a reply where that block can't be parsed is marked `failed` with reason `naive_output_unparseable` (retryable via `--retry-failed`). |
 | `--child-auth` | `api` \| `subscription` | `api` | Which credential the **review children** spend: the metered `bench/.env` key or subscription capacity via `CLAUDE_CODE_OAUTH_TOKEN`. Recorded in `run.json` and as the ledger row's `auth_mode`. A `--resume`/`--retry-failed` run keeps the mode it started with; passing a flag that contradicts it is refused (exit 2) rather than mixing credentials within one run. Scoring is unaffected and stays API-keyed. See [Child auth modes](#child-auth-modes). |
 | `--score-only` | `RUN_ID` | - | Score captured payloads on the active epoch without invoking review children. Each execution writes a fresh immutable packet and appends its ledger projection. A review the latest score recorded as failed stays failed. |
 | `--judge` | `MODEL` | headline judge | With `--score-only`, the epoch judge that scores. The other one is the cross-check. |
-| `--golden-epoch` | `EPOCH_ID` | active epoch | Select the epoch for `--score-only`. Only the active epoch is runnable. |
+| `--golden-epoch` | `EPOCH_ID` | active epoch | The bug set for a new run with `--prs`. Resuming uses the set the run recorded, and so does `--score-only` unless this names another. |
 | `--attribution` | flag | off | With `--score-only`, also judge eliminated discovery claims and record stage losses. Missing traces leave attribution unavailable. |
 | `--surface-views` | flag | off | With `--score-only`, opt into a full paid re-score of inline and body issue candidates, including dedup, judging and adjudication. |
-| `--check` | `RUN_ID` | — | Mechanical functional-smoke checker for a completed **skill** run (not `--anchor naive`). Checks payload/schema, findings persistence, no silent degrade, plugin identity (Headless config `pipeline_version`/`plugin_root` echo receipts primary; the record's `script` bytes and `workflowName` identify the repo bundle when present; `scriptPath` resolving to the repo bundle remains accepted for older records), artifact completeness (findings, report, post-review, checkpoint present exactly once), and ≥1 comment. Prints the non-gating citation absence-preamble watch line. Exit 0 = pass; never invokes the judge. See [`MEASUREMENT.md`](MEASUREMENT.md). |
+| `--check` | `RUN_ID` | — | Mechanical functional-smoke checker for a completed **skill** run (not `--anchor`). Checks payload/schema, findings persistence, no silent degrade, plugin identity (Headless config `pipeline_version`/`plugin_root` echo receipts primary; the record's `script` bytes and `workflowName` identify the repo bundle when present; `scriptPath` resolving to the repo bundle remains accepted for older records), artifact completeness (findings, report, post-review, checkpoint present exactly once), and ≥1 comment. Prints the non-gating citation absence-preamble watch line. Exit 0 = pass; never invokes the judge. See [`MEASUREMENT.md`](MEASUREMENT.md). |
 
 At most one of `--resume` / `--retry-failed` / `--score-only` / `--check` may
 be given per invocation. `--check` also rejects `--tier` / `--prs` / `--anchor`
@@ -192,7 +252,7 @@ lands in exactly one of three buckets:
 both from the judge's aggregate counts (not a per-review average). The
 judge and adjudicator are the same pinned model
 (see [Keys and the judge](#keys-and-the-judge)), applied identically to
-every run, including the naive anchor — scoring is blind to which tool
+every run, including the anchors — scoring is blind to which tool
 produced a candidate.
 
 Canonical observations, precision, ledger rows and promotion inputs remain inline.
@@ -220,7 +280,7 @@ packet while the canonical score is still published.
 
 The plugin was formerly named deep-review; ledger labels retain that name for measurement continuity.
 Each scored run's ledger row is labeled by `tool`: `deep-review-v3` for a
-normal skill run, `naive-anchor` for a `--anchor naive` run — both flow
+normal skill run, `naive-anchor` for `--anchor naive` and `claude-code-review` for `--anchor code-review`. All flow
 through the identical candidate/adapter/scoring pipeline, differing only in
 how the candidates were produced and how the row is labeled.
 
@@ -504,7 +564,7 @@ Gitignored (`bench/workspace/`, `bench/.env`):
 - `bench/workspace/mirrors/` — cached bare git clones, reused across runs
 - `bench/workspace/runs/{run_id}/` — per-run state: per-PR worktrees
   (removed after use), `diff.patch`, raw invocation output (`raw.json` for
-  skill runs, `raw-naive.json` for `--anchor naive` runs),
+  skill and `code-review` runs, `raw-naive.json` for `--anchor naive` runs),
   `post-review-payload.json`, the delivered report, `run.json` manifest,
   `state/` checkpoint files, `scores/{epoch-id}/{score-id}/` packets and
   `latest-score.json`
@@ -519,6 +579,7 @@ Committed:
 - `bench/golden/` — raw upstream golden PR data (50 PRs, 173 golden comments),
   `subsets.json` (tier membership), `shas.json` (pinned head/base SHAs),
   `review_md_fixture.md`
+- `bench/sets/aacr/` — the second bug set, its split, license and what it can detect
 - `bench/vendor/` — pinned MIT-licensed scorer subset plus
   [`VENDORED.md`](vendor/VENDORED.md) (upstream commit, citation, file list)
 - `bench/baselines.json` - pending active-epoch measurement and calibration status.
