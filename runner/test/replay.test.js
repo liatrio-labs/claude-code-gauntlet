@@ -12,8 +12,8 @@ import { makeCtx } from '../../workflows/test/helpers/pipelineMock.js';
 const CLI = fileURLToPath(new URL('../cli.js', import.meta.url));
 const folder = () => mkdtempSync(join(tmpdir(), 'runner-'));
 
-async function record(options = {}) {
-  const args = validArgs({ persist: { returnPrimaries: true } });
+async function record(options = {}, over = {}) {
+  const args = validArgs({ persist: { returnPrimaries: true }, ...over });
   return recordReview(loadPipeline(), args, makeCtx(args, options));
 }
 
@@ -37,6 +37,11 @@ test('a recorded review replays to the same files in a new folder', async () => 
     assert.equal(saved(path), persistReturn.entries.find((entry) => entry.path === path).text);
   }
   assert.equal(JSON.parse(saved(artifactPaths.postReview)).length, JSON.parse(saved(artifactPaths.findings)).length);
+});
+
+test('a recorded output folder may end in a slash', async () => {
+  const { code, result } = await replay(await record({}, { outputDir: '/repo/.code-gauntlet/' }));
+  assert.deepEqual([code, result.failures, result.saved], [0, [], true]);
 });
 
 test('a recorded failure replays as the same failure', async () => {
