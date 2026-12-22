@@ -23,6 +23,7 @@ from gauntlet.diff import DiffFacts
 from gauntlet.forge import (
     Forge,
     ForgeUnavailable,
+    GitHub,
     GitLab,
     PostRequest,
     ReviewTarget,
@@ -69,10 +70,14 @@ class GitHubComment(_GitHubCommentRequired, total=False):
     start_side: Literal["RIGHT"]
 
 
-class GitHubReviewPayload(TypedDict):
+class _GitHubReviewRequired(TypedDict):
     body: str
     event: Literal["COMMENT"]
     comments: list[GitHubComment]
+
+
+class GitHubReviewPayload(_GitHubReviewRequired, total=False):
+    commit_id: str
 
 
 class _GitLabPositionRequired(TypedDict):
@@ -279,7 +284,13 @@ def ensure_available(forge: Forge) -> None:
 
 
 def fetch_diff_facts(target: ReviewTarget, *, forge: Forge) -> DiffFacts | None:
-    stdout, stderr, rc = forge.diff(target)
+    return _diff_facts(forge.diff(target), platform=forge.platform)
+
+
+def _diff_facts(
+    fetched: tuple[str, str, int], *, platform: Platform
+) -> DiffFacts | None:
+    stdout, stderr, rc = fetched
     if rc != 0:
         warn(
             f"Could not fetch diff (exit {rc}): {stderr.strip()}. "
@@ -287,7 +298,7 @@ def fetch_diff_facts(target: ReviewTarget, *, forge: Forge) -> DiffFacts | None:
         )
         return None
 
-    return diff.parse_diff(stdout, policy=diff.posting_policy(forge.platform))
+    return diff.parse_diff(stdout, policy=diff.posting_policy(platform))
 
 
 def _site_verdict(
@@ -630,15 +641,65 @@ def resolve_marker_sha(data: ReviewInput) -> str:
     return head
 
 
+def _reviewed_sha(data: ReviewInput) -> str | None:
+    sha = data.get("sha")
+    if isinstance(sha, str) and SHA_RE.fullmatch(sha.strip()):
+        return sha.strip().lower()
+    return None
+
+
+def _warn_moved(reviewed: str, *, anchored: bool) -> None:
+    warn(
+        f"the PR/MR head moved after {reviewed} was reviewed. "
+        + (
+            "Comments are attached to the reviewed commit."
+            if anchored
+            else "The reviewed commit is no longer part of it, so every finding "
+            "will appear in the review body."
+        )
+    )
+
+
+def _pin_github(
+    data: ReviewInput, facts: DiffFacts | None, *, forge: GitHub
+) -> tuple[str | None, DiffFacts | None]:
+    """Return the commit to attach comments to and the facts of that commit's diff.
+
+    GitHub attaches an unpinned review to whatever the head is on arrival. The head is
+    read after the diff, so a match proves the diff belongs to the reviewed commit.
+    """
+    reviewed = _reviewed_sha(data)
+    if reviewed is None:
+        return None, facts
+    # The API takes only a full commit SHA.
+    full = reviewed if len(reviewed) >= 40 else None
+    target = _target(data)
+    refs = forge.pull_refs(target)
+    if refs is None:
+        warn(
+            "could not read the PR head to check that it is still the reviewed commit."
+        )
+        return full, facts
+    if refs.head.lower().startswith(reviewed):
+        return refs.head, facts
+    if full is None or not forge.is_ancestor(target, full, refs.head):
+        _warn_moved(reviewed, anchored=False)
+        return None, None
+    _warn_moved(reviewed, anchored=True)
+    fetched = forge.diff_at(target, refs.base, full)
+    return full, _diff_facts(fetched, platform="github")
+
+
 def post_github(
     data: ReviewInput,
     facts: DiffFacts | None,
     *,
-    forge: Forge,
+    forge: GitHub,
     session: DeliverySession,
 ) -> int:
     data = validate_review_input(cast(dict[str, object], data))
     ensure_available(forge)
+    commit_id, facts = _pin_github(data, facts, forge=forge)
     plan = plan_delivery(data, facts, platform="github")
     comments: list[GitHubComment] = []
     skipped_groups: list[tuple[compose.SkippedEntry, ...]] = []
@@ -680,6 +741,8 @@ def post_github(
         "event": "COMMENT",
         "comments": comments,
     }
+    if commit_id is not None:
+        payload["commit_id"] = commit_id
     if finalized.budget_error is not None:
         die(finalized.budget_error)
     resp = session.post(github_review_request(_target(data), payload), forge=forge)
@@ -702,9 +765,11 @@ def post_github(
     return 0
 
 
-def fetch_gitlab_shas(
-    target: ReviewTarget, *, forge: GitLab
-) -> tuple[object, object, object]:
+def _pin_gitlab(
+    data: ReviewInput, facts: DiffFacts | None, *, forge: GitLab
+) -> tuple[tuple[object, object, object], DiffFacts | None]:
+    """Return the position SHAs of the reviewed MR version and its diff facts."""
+    target = _target(data)
     ensure_available(forge)
     result = forge.diff_refs(target)
     if result.error is not None:
@@ -714,12 +779,32 @@ def fetch_gitlab_shas(
     if not versions:
         die("MR versions endpoint returned an empty list.")
 
-    latest = versions[0]
+    version = versions[0]
+    reviewed = _reviewed_sha(data)
+    head = version["head_commit_sha"]
+    # An unusable head fails the caller's check; it does not mean the head moved.
+    if reviewed and head and not str(head).lower().startswith(reviewed):
+        # GitLab keeps every pushed version, so positions on one survive a force push.
+        earlier = next(
+            (
+                v
+                for v in versions[1:]
+                if str(v.get("head_commit_sha")).lower().startswith(reviewed)
+            ),
+            None,
+        )
+        _warn_moved(reviewed, anchored=earlier is not None)
+        facts = None
+        if earlier is not None:
+            version = earlier
+            facts = _diff_facts(
+                forge.diff_at(target, version.get("id")), platform="gitlab"
+            )
     return (
-        latest["base_commit_sha"],
-        latest["head_commit_sha"],
-        latest["start_commit_sha"],
-    )
+        version["base_commit_sha"],
+        version["head_commit_sha"],
+        version["start_commit_sha"],
+    ), facts
 
 
 def gitlab_prior_delivery(
@@ -757,7 +842,7 @@ def post_gitlab(
 
     ensure_available(forge)
 
-    base_sha, head_sha, start_sha = fetch_gitlab_shas(target, forge=forge)
+    (base_sha, head_sha, start_sha), facts = _pin_gitlab(data, facts, forge=forge)
 
     validated_shas: list[str] = []
     for name, value in (

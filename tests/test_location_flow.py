@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import pytest
 from gauntlet import shared_context
 from gauntlet.delivery.post import CLI
-from gauntlet.forge import JsonFetch
+from gauntlet.forge import JsonFetch, PullRefs
 
 from tests.support.forge import FakeForge, FakeGitLab, install_forge_factory
 
@@ -284,7 +284,7 @@ def _placement(tmp_path, monkeypatch, capsys, platform, prefix_lines, bypass=Fal
     path.write_text(json.dumps(data), encoding="utf-8")
     factory = install_forge_factory(monkeypatch, sys.modules[CLI.main.__module__])
     fake = (
-        FakeForge(diffs=[(PATCH, "", 0)])
+        FakeForge(diffs=[(PATCH, "", 0)], pull=PullRefs(sha, sha))
         if platform == "github"
         else FakeGitLab(
             diffs=[(PATCH, "", 0)],
@@ -455,7 +455,7 @@ process.stdout.write(JSON.stringify({all,some,missing,tampered,gaps:raw.gaps,res
         newline="",
     )
     factory = install_forge_factory(monkeypatch, sys.modules[CLI.main.__module__])
-    factory.configure(FakeForge(diffs=[(patch, "", 0)]))
+    factory.configure(FakeForge(diffs=[(patch, "", 0)], pull=PullRefs(sha, sha)))
     assert CLI.invoke([str(delivery), "--dry-run"]) == 0
     posted = json.loads(
         (tmp_path / "post-review-payload.json").read_text(encoding="utf-8")

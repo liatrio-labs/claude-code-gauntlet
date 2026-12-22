@@ -8,10 +8,11 @@ from gauntlet.cli import CliError
 from gauntlet.delivery import compose, fold, post
 from gauntlet.delivery import input as delivery_input
 from gauntlet.delivery.input import validate_review_input
-from gauntlet.forge import JsonFetch, PostResult, parse_remote
+from gauntlet.forge import JsonFetch, PostResult, PullRefs, parse_remote
 from gauntlet.marker import find_finding_markers, find_marker
 
 from tests.support.delivery import admitted_stamp
+from tests.support.forge import UNMOVED
 from tests.support.posting import (
     CONTEXT,
     CONTRACT_DIFF,
@@ -820,7 +821,7 @@ def test_canonical_quote_controls_range_and_fence(platform, posting):
         assert comment["position"] == {
             "position_type": "text",
             "base_sha": "base1",
-            "head_sha": "head1",
+            "head_sha": SHA,
             "start_sha": "start1",
             "new_path": "foo.py",
             "new_line": 2,
@@ -1073,6 +1074,75 @@ def test_oversized_inline_is_not_submitted(platform, surface, posting, monkeypat
 def test_gitlab_version_failure_posts_nothing(refs, posting):
     run = posting(review("gitlab", [located()]), diff=DIFF, refs=refs, dry_run=False)
     assert run.code == 1 and not run.requests
+
+
+MOVED = "c" * 40
+# The later push shifted the reviewed lines, so the current diff cannot place them.
+MOVED_DIFF = DIFF.replace("+1,4", "+1,5").replace(
+    " def f():\n", "+import os\n def f():\n"
+)
+
+
+def moved(posting, platform, *, reachable, **options):
+    if platform == "github":
+        options["pull"] = PullRefs(MOVED, "b" * 40)
+        options["ancestor"] = reachable
+    else:
+        versions = [(2, MOVED), *([(1, SHA)] if reachable else [])]
+        options["refs"] = JsonFetch(
+            [
+                {
+                    "id": number,
+                    "base_commit_sha": f"base{number}",
+                    "head_commit_sha": head,
+                    "start_commit_sha": f"start{number}",
+                }
+                for number, head in versions
+            ],
+            None,
+        )
+    return posting(
+        review(platform, [located()]),
+        diff=MOVED_DIFF,
+        reviewed_diff=DIFF if reachable else None,
+        **options,
+    )
+
+
+@pytest.mark.parametrize("platform", ["github", "gitlab"])
+def test_moved_head_attaches_comments_to_the_reviewed_commit(platform, posting):
+    run = moved(posting, platform, reachable=True)
+    _, comments = surfaces(run)
+    assert run.code == 0 and "Comments are attached to the reviewed commit" in run.err
+    assert len(comments) == 1
+    if platform == "github":
+        assert run.payload["payload"]["commit_id"] == SHA
+        assert (comments[0]["start_line"], comments[0]["line"]) == (2, 3)
+    else:
+        position = comments[0]["position"]
+        assert (position["head_sha"], position["base_sha"], position["new_line"]) == (
+            SHA,
+            "base1",
+            2,
+        )
+
+
+@pytest.mark.parametrize("platform", ["github", "gitlab"])
+def test_replaced_commit_moves_findings_to_the_body(platform, posting):
+    run = moved(posting, platform, reachable=False)
+    body, comments = surfaces(run)
+    assert run.code == 0 and "no longer part of it" in run.err
+    assert comments == [] and "Range bug" in body
+    if platform == "github":
+        assert "commit_id" not in run.payload["payload"]
+
+
+def test_github_review_is_pinned_even_when_the_head_cannot_be_read(posting):
+    for pull in (PullRefs(SHA, "b" * 40), None):
+        run = posting(review(findings=[located()]), diff=DIFF, pull=pull)
+        assert run.payload["payload"]["commit_id"] == SHA
+        assert len(surfaces(run)[1]) == 1
+        assert ("could not read the PR head" in run.err) == (pull is None)
 
 
 _INVALID_ADMISSION_METADATA: list[tuple[dict[str, object], str]] = [
@@ -1415,6 +1485,7 @@ def test_review_input_overrides_and_deprecated_report(data, posting, tmp_path):
     run = posting(
         data,
         arguments=(*GH_ARGS, "--report", str(report)),
+        pull=UNMOVED,
     )
     assert (run.code, run.err, run.head_calls) == (0, "", ())
     assert run.payload["endpoint"] == "repos/o/r/pulls/5/reviews"

@@ -707,6 +707,27 @@ const REPORT_FOLD_LIMITS = deepFreeze({
   evidenceChars: 8000,
   inlineChars: 512,
 });
+const SECRET_PATTERNS = deepFreeze([
+  String.raw`(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}`,
+  String.raw`(?:glpat|glrt|gldt|glptt|glcbt|glsoat|glimt|glft|glagent|gloas)-[A-Za-z0-9_-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9}|\.[0-9a-z]{9})?`,
+  String.raw`(?<![A-Za-z0-9])(?:AKIA|ASIA)(?![A-Z2-7]{9}EXAMPLE)[A-Z2-7]{16}(?![A-Za-z0-9])`,
+  String.raw`(?:aws_secret_access_key|AWS_SECRET_ACCESS_KEY|[Ss]ecretAccessKey)["']?[ \t]*[=:]>?[ \t]*["']?(?![A-Za-z0-9/+]{30}EXAMPLEKEY)[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])`,
+  String.raw`(?<![A-Za-z0-9])(?:xox[abeoprs]|xapp)-(?=[A-Za-z-]{0,20}[0-9])[A-Za-z0-9-]{20,}`,
+  String.raw`https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/]{30,}`,
+  String.raw`https://(?:[a-z]+\.)?discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,}`,
+  String.raw`(?<![A-Za-z0-9])(?:AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{28})(?![A-Za-z0-9_-])`,
+  String.raw`(?<![A-Za-z0-9])ya29\.[A-Za-z0-9_-]{40,}`,
+  String.raw`(?<![A-Za-z0-9])(?:[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,})`,
+  String.raw`(?<![A-Za-z0-9])sk-(?:(?:ant|proj|svcacct|admin|or)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{32,})`,
+  String.raw`(?<![A-Za-z0-9])(?:xai-|gsk_|vck_|lin_api_)[A-Za-z0-9]{40,}`,
+  String.raw`(?<![A-Za-z0-9])(?:hf_[A-Za-z0-9]{34}|npm_[A-Za-z0-9]{36})(?![A-Za-z0-9])`,
+  String.raw`(?<![A-Za-z0-9])(?:pypi-AgEI[A-Za-z0-9_-]{50,}|dckr_[po]at_[A-Za-z0-9_-]{27,}|rubygems_[0-9a-f]{48})`,
+  String.raw`(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}`,
+  String.raw`(?<![A-Za-z0-9])(?:do[opr]_v1_[0-9a-f]{64}|shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}|dapi[0-9a-f]{32}|glsa_[A-Za-z0-9]{32}_[0-9a-f]{8})(?![A-Za-z0-9])`,
+  String.raw`(?<![A-Za-z0-9])(?:hvs\.[A-Za-z0-9_-]{24,}|AGE-SECRET-KEY-1[A-Z0-9]{58})`,
+  String.raw`(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}`,
+  String.raw`-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:(?:[ \t\r\n"',>]|\\[nr])|[A-Za-z-]+: [^\n]*\n)*[A-Za-z0-9+/=]{16,}(?:(?:[ \t\r\n"',>]|\\[nr])+[A-Za-z0-9+/=]{16,})*(?:(?:[ \t\r\n"',>]|\\[nr])*(?:[A-Za-z0-9+/=]{1,15}(?:[ \t\r\n"',>]|\\[nr])*)?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)?`,
+]);
 const KNOB_VOCAB = deepFreeze({
   modes: ['headless', 'interactive'],
   headless: ['headless'],
@@ -4200,11 +4221,11 @@ function normalizeOutboundText(value, entities = OUTBOUND_NAMED_ENTITIES) {
   }
   return output.map((entry) => entry.character).join('');
 }
+const SECRET = new RegExp(SECRET_PATTERNS.join('|'), 'g');
 function outboundBase(value, entities = OUTBOUND_NAMED_ENTITIES) {
   const text = normalizeOutboundText(value, entities);
   if (text.trim() === '') return '';
-  return text.replace(/(?:ghp_|gho_|ghs_|ghr_|ghu_|github_pat_)[A-Za-z0-9_]{20,}/g, '[REDACTED]')
-    .replace(/(?:glpat-|glrt-)[A-Za-z0-9_-]{20,}/g, '[REDACTED]')
+  return text.replace(SECRET, '[REDACTED]')
     .replace(/[\r\n]+/g, ' ');
 }
 const OUTBOUND_PROSE_LINK = /\]\(([^\s()\\]+)(?:[ \t]+(?:"[^"\n\\]*"|'[^'\n\\]*'))?\)|(?:https?:\/\/|ftp:\/\/|www\.)[A-Za-z0-9](?:(?!\]\(|&lt;)[^\s<>])*|(?<![A-Za-z0-9.-])github\.com\/(?:(?!\]\(|&lt;)[^\s<>])+/g;

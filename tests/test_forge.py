@@ -1,6 +1,7 @@
 """Forge policy, transport and wired poster contracts."""
 
 import ast
+import json
 import sys
 import tempfile
 from pathlib import Path
@@ -526,6 +527,62 @@ def test_versions_policy(stdout, stderr, status, expected, monkeypatch):
             {"cwd": None, "timeout": None, "errors": "strict"},
         )
     ]
+
+
+def _replies(monkeypatch, *replies):
+    calls, queue = [], list(replies)
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        status, stdout = queue.pop(0)
+        return proc.CompletedProcess(command, status, stdout, "")
+
+    monkeypatch.setattr(proc, "run", run)
+    return calls
+
+
+def test_github_reviewed_commit_reads(monkeypatch):
+    calls = _replies(
+        monkeypatch,
+        (0, '{"head":{"sha":"h"},"base":{"sha":"b"}}'),
+        (0, "ahead\n"),
+        (0, "diverged\n"),
+        (0, "diff"),
+    )
+    github = forge.GitHub(host="ghe.example.com")
+    assert github.pull_refs(TARGET) == forge.PullRefs("h", "b")
+    assert github.is_ancestor(TARGET, "s", "h")
+    assert not github.is_ancestor(TARGET, "s", "h")
+    assert github.diff_at(TARGET, "b", "s") == ("diff", "", 0)
+    assert calls[0] == [
+        *("gh", "api", "--hostname", "ghe.example.com"),
+        "repos/group/sub/repo/pulls/9",
+    ]
+    assert calls[1][:5] == [
+        *("gh", "api", "--hostname", "ghe.example.com"),
+        "repos/group/sub/repo/compare/s...h",
+    ]
+    assert calls[3][-2:] == [
+        "Accept: application/vnd.github.diff",
+        "repos/group/sub/repo/compare/b...s",
+    ]
+
+
+@pytest.mark.parametrize("reply", [(1, ""), (0, "bad"), (0, "[]"), (0, "{}")])
+def test_github_unreadable_head(reply, monkeypatch):
+    _replies(monkeypatch, reply)
+    assert forge.GitHub().pull_refs(TARGET) is None
+
+
+def test_gitlab_version_diff_keeps_the_plain_shape(monkeypatch):
+    body = "@@ -1 +1 @@\n-a\n+b\n"
+    files = [{"old_path": "old.py", "new_path": "new.py", "diff": body}]
+    calls = _replies(monkeypatch, (0, json.dumps({"diffs": files})), (0, "{}"), (3, ""))
+    gitlab = forge.GitLab()
+    assert gitlab.diff_at(TARGET, 7) == (f"--- old.py\n+++ new.py\n{body}", "", 0)
+    assert gitlab.diff_at(TARGET, 7)[2] == 1
+    assert gitlab.diff_at(TARGET, 7)[2] == 3
+    assert calls[0][-1].endswith("/merge_requests/9/versions/7")
 
 
 @pytest.fixture

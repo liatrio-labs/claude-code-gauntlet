@@ -204,6 +204,12 @@ def answer(pull: Pull, args: list[str]) -> str:
         if call == (f"{base}/files", ".[].filename | @json"):
             names = _git_diff(pull, "--name-only", "-z").split("\0")
             return "".join(json.dumps(name) + "\n" for name in names if name)
+        if call == (base, None):
+            refs = {
+                "head": {"sha": pull["head_sha"]},
+                "base": {"sha": pull["base_sha"]},
+            }
+            return json.dumps(refs) + "\n"
         if call == (f"{base}/reviews", None):
             return "[]\n"
     raise Refused

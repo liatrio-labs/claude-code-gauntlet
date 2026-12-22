@@ -5,7 +5,7 @@ import os
 import sys
 
 import pytest
-from gauntlet.forge import GitHub, ReviewTarget
+from gauntlet.forge import GitHub, PullRefs, ReviewTarget
 
 from bench import run
 from bench.runner import anchors, invoke, mirrors, pinned_gh
@@ -301,6 +301,8 @@ def test_the_pinned_gh_answers_every_call_the_plugin_makes(installed, pinned):
     assert [json.loads(line) for line in names.splitlines()] == ["a.py", "né w.py"]
     assert "+two" in forge.diff(target)[0]
     assert forge.review_entries(target).error is None
+    refs = forge.pull_refs(target)
+    assert refs == PullRefs(pinned["head_sha"], pinned["base_sha"])
     assert not (installed / "refused.log").exists()
 
 

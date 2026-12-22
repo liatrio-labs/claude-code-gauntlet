@@ -191,6 +191,7 @@ _REGISTRY_FIELDS = (
     "confirmedCommentSchema: m.CONFIRMED_COMMENT_SCHEMA",
     "verdictRoutes: [...new Set([...Object.values(m.VERDICT_ROUTES.confirmed), ...Object.values(m.VERDICT_ROUTES.refuted), m.VERDICT_ROUTES.not_established, ...m.VERDICT_ROUTES.overrides].map(row => row.route))]",
     "reportFoldLimits: m.REPORT_FOLD_LIMITS",
+    "secretPatterns: m.SECRET_PATTERNS",
     "locationRights: m.LOCATION_RIGHTS",
     "locationStatuses: m.LOCATION_STATUSES",
     "dispositionRights: m.DISPOSITION_RIGHTS",
@@ -999,6 +1000,7 @@ def render_python_registry(identity: Mapping[str, Any]) -> str:
             + _python_literal(tuple(identity["discoveryAgentTypes"])),
             "CONTEXT_RECEIPT_FIELDS = "
             + _python_literal(tuple(identity["contextReceiptFields"])),
+            "SECRET_PATTERNS = " + _python_literal(tuple(identity["secretPatterns"])),
             "JS_TRIM_CHARS = (\n"
             + "\n".join(
                 "    "

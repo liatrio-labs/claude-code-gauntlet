@@ -224,7 +224,7 @@ The plugin runs on your machine inside your Claude Code session. We operate no s
 The plugin treats code under review as untrusted input and strips text that matches known prompt-injection patterns.
 Two things from the reviewed branch are trusted, as Claude Code trusts them: its rule files, and its `.claude/` settings, hooks, and workflows.
 A branch can edit the rules that steer its own review, so check what an untrusted PR changes there first.
-Before posting comments, the plugin escapes raw HTML and @mentions outside trusted code fences and redacts known GitHub and GitLab token formats.
+Before posting comments, the plugin escapes raw HTML and @mentions outside trusted code fences and redacts common secret formats, such as provider tokens, webhook URLs and private keys.
 See [security boundaries](SECURITY.md#trust-boundaries) and [PRIVACY.md](PRIVACY.md).
 
 ## Benchmark results

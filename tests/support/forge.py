@@ -13,11 +13,20 @@ from gauntlet.forge import (
     Poster,
     PostRequest,
     PostResult,
+    PullRefs,
     ReviewTarget,
 )
 
 Method = Literal[
-    "ensure_available", "diff", "review_entries", "diff_refs", "submit", "poster"
+    "ensure_available",
+    "diff",
+    "review_entries",
+    "diff_refs",
+    "submit",
+    "poster",
+    "pull_refs",
+    "is_ancestor",
+    "diff_at",
 ]
 Reply = TypeVar("Reply")
 Submissions = (
@@ -41,6 +50,9 @@ def _reply(queue: list[Reply | Exception], method: Method) -> Reply:
     return result
 
 
+UNMOVED = PullRefs("a" * 40, "b" * 40)
+
+
 class FakeForge:
     def __init__(
         self,
@@ -51,8 +63,14 @@ class FakeForge:
         diffs: Iterable[tuple[str, str, int] | Exception] = (),
         entries: Iterable[JsonFetch | Exception] | None = None,
         submissions: Submissions | None = None,
+        pull: PullRefs | None = UNMOVED,
+        ancestor: bool = False,
+        reviewed_diff: tuple[str, str, int] | None = None,
     ) -> None:
         self.platform = platform
+        self._pull = pull
+        self._ancestor = ancestor
+        self._reviewed_diff = reviewed_diff
         self._posters = list(posters) if posters is not None else None
         self.calls: list[ForgeCall] = []
         self._availability = list(availability) if availability is not None else None
@@ -88,6 +106,20 @@ class FakeForge:
     def diff(self, target: ReviewTarget) -> tuple[str, str, int]:
         self.calls.append(ForgeCall("diff", target=target))
         return _reply(self._diffs, "diff")
+
+    def pull_refs(self, target: ReviewTarget) -> PullRefs | None:
+        self.calls.append(ForgeCall("pull_refs", target=target))
+        return self._pull
+
+    def is_ancestor(self, target: ReviewTarget, sha: str, head: str) -> bool:
+        self.calls.append(ForgeCall("is_ancestor", target=target))
+        return self._ancestor
+
+    def diff_at(self, target: ReviewTarget, *refs: object) -> tuple[str, str, int]:
+        self.calls.append(ForgeCall("diff_at", target=target))
+        if self._reviewed_diff is None:
+            raise AssertionError(f"Unexpected diff_at call: {refs}")
+        return self._reviewed_diff
 
     def review_entries(self, target: ReviewTarget) -> JsonFetch:
         self.calls.append(ForgeCall("review_entries", target=target))
@@ -126,6 +158,7 @@ class FakeGitLab(FakeForge, GitLab):
         diffs: Iterable[tuple[str, str, int] | Exception] = (),
         entries: Iterable[JsonFetch | Exception] | None = None,
         submissions: Submissions | None = None,
+        reviewed_diff: tuple[str, str, int] | None = None,
     ) -> None:
         super().__init__(
             "gitlab",
@@ -134,6 +167,7 @@ class FakeGitLab(FakeForge, GitLab):
             diffs=diffs,
             entries=entries,
             submissions=submissions,
+            reviewed_diff=reviewed_diff,
         )
         self._refs = list(refs)
 
