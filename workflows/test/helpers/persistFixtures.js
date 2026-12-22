@@ -1,4 +1,4 @@
-import { hostResult } from './hostBoundary.js';
+import { parallel, plainCopy } from '../../host/pipelineHost.js';
 import { parseWriterPayload } from '../../src/persist.js';
 import assert from 'node:assert/strict';
 import { fnv1a32 } from '../../src/wire.js';
@@ -92,7 +92,7 @@ export function persistCtx({ writer, receipt } = {}) {
   let attempt = 0;
   return {
     calls,
-    agent: (prompt, dispatch = {}) => hostResult((async () => {
+    agent: async (prompt, dispatch = {}) => plainCopy(await (async () => {
       calls.push({ prompt, ...dispatch });
       if (dispatch.label === 'artifact-writer') {
         attempt += 1;
@@ -105,7 +105,7 @@ export function persistCtx({ writer, receipt } = {}) {
       if (dispatch.label === 'assemble-artifacts') return receipt ? receipt(receiptFor(plan), attempt) : receiptFor(plan);
       return null;
     })()),
-    parallel: async (thunks) => Promise.all(thunks.map((thunk) => hostResult(thunk()))),
+    parallel,
   };
 }
 
