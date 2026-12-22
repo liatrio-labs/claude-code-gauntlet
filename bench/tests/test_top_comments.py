@@ -48,7 +48,7 @@ def scored_run(tmp_path):
                         "candidate_id": f["id"],
                         "pr_url": url,
                         "index": index,
-                        "text": f"**[{f['severity'].upper()}] {f['id']}**",
+                        "text": f"**[{f['severity'].upper()}] {f['id']}** logs [CRITICAL]",
                         "source_trace_ids": [f"trace:{f['id']}"],
                     }
                 )
@@ -66,12 +66,14 @@ def scored_run(tmp_path):
                 {"pr_url": url, "bug_id": "s", "category": "style", "matches": []}
             )
             if evidence:
-                (packet / f"{number}.json").write_text(json.dumps({"findings": posted}))
+                (packet / f"{number}.json").write_text(
+                    json.dumps({"findings": posted}), encoding="utf-8"
+                )
                 versions = [
                     {"trace_id": f"trace:{f['id']}", "finding": f} for f in posted
                 ]
                 (packet / f"{number}-trace.json").write_text(
-                    json.dumps({"versions": versions})
+                    json.dumps({"versions": versions}), encoding="utf-8"
                 )
                 bindings[url] = {
                     "delivery": {"selected_path": f"{number}.json"},
@@ -88,7 +90,7 @@ def scored_run(tmp_path):
             ("stage_trace_bindings.json", bindings),
             ("complete.json", {}),
         ):
-            (packet / file).write_text(json.dumps(data))
+            (packet / file).write_text(json.dumps(data), encoding="utf-8")
         return str(run)
 
     return build
@@ -124,6 +126,13 @@ def test_a_later_run_replaces_its_prs_and_missing_evidence_keeps_the_posted_orde
     assert result["as_posted"]["known_bugs"] == 2
     assert result["reviews_not_reranked"] == 1
     assert result["this_checkout"]["severity"]["low"]["comments"] == 3
+
+
+def test_a_review_without_typed_verdicts_keeps_its_posted_order(scored_run, capsys):
+    old = {**finding("a", "high", "latent"), "verdict": None}
+    result = report(capsys, scored_run("run", [(1, [old], ["a"], True)]))
+    assert result["reviews_not_reranked"] == 1
+    assert result["this_checkout"] == result["as_posted"]
 
 
 def test_a_run_with_no_score_is_refused(tmp_path):

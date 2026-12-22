@@ -150,6 +150,10 @@ test('prompt bounds folded text and a singleton skips dispatch', async () => {
   assert.equal(fields[4].length, 600);
   assert.equal(fields[5].length, 205);
   assert.match(groupingPrompt([{ id: 'x', file: 'a', line_start: 1, line_end: 2 }]), /a:1-2/);
+  // A raised label must not change what the grouper reads.
+  for (const [severity, original_severity] of [['medium', 'low'], ['low', 'high']]) {
+    assert.match(groupingPrompt([{ id: 'x', file: 'a', line_start: 1, severity, original_severity }]), / \| low \| /);
+  }
   assert.deepEqual(await groupFindings({}, findings), { grouping_ids: ['one'] });
   assert.deepEqual((await groupFindings({ agent: async () => null }, members())).grouping_reply, null);
   const schema = groupingSchema(['x', 'y']);

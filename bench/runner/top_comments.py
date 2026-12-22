@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -16,6 +17,7 @@ from bench.runner.provenance import ROOT
 
 CUTS = (4, 5, 8)
 SEVERITIES = ("critical", "high", "medium", "low")
+LABEL = re.compile(r"\[(CRITICAL|HIGH|MEDIUM|LOW)\]")
 
 RANK = """
 import { readFileSync } from 'node:fs';
@@ -44,9 +46,19 @@ class Review:
     findings: tuple[dict[str, Any], ...] | None
 
 
+def _label(text: str) -> str:
+    label = LABEL.search(text)
+    if label is None:
+        raise ValueError("comment carries no severity label")
+    return label[1].lower()
+
+
 def _leads(packet: Path, binding: dict[str, Any]):
     """Map each trace identity to the finding whose comment delivered it."""
     findings = read_json(packet / binding["delivery"]["selected_path"])["findings"]
+    # Reviews from before typed verdicts and group stamps cannot be routed again.
+    if not all(f.get("verdict") and f.get("delivery_group") for f in findings):
+        return None, {}
     lead_of = {
         member: finding["delivery_group"]["lead_id"]
         for finding in findings
@@ -95,7 +107,7 @@ def load_reviews(run: Path) -> dict[str, Review]:
         comments = tuple(
             Comment(
                 next((leads[t] for t in c["source_trace_ids"] if t in leads), None),
-                next(s for s in SEVERITIES if f"[{s.upper()}]" in c["text"]),
+                _label(c["text"]),
                 frozenset(matched.get(c["candidate_id"], ())),
             )
             for c in candidates

@@ -157,10 +157,11 @@ The validator skip remains recorded. Unresolved results and failed or capped cal
 as held back. Consequence-based report-only findings also receive blind challenge. Finding-kind
 admission failures remain local.
 
-One ranking orders severity, consequence seriousness, the number of agents in the group, reported before raised severity, security, proven origin, main versus suggestion tier, inline
-eligibility, file, line and ID. It governs challenge capacity, delivery selection, group leads
-and report order. Confidence and prose length do not participate. Group severity is the maximum
-of the routed member severities; its tier is main when any admitted member is main. The grouper
+One ranking orders severity, consequence seriousness, the number of agents in the group, reported
+before raised severity, security, proven origin, main versus suggestion tier, inline eligibility,
+file, line and ID. It governs challenge capacity, delivery selection, group leads and report order.
+Agent count applies once findings are grouped, so it never decides challenge capacity. Confidence
+and prose length do not participate. Group severity is the maximum of the routed member severities; its tier is main when any admitted member is main. The grouper
 returns only member IDs; code chooses the lead. Folded security claims remain visible.
 
 The grouper still identifies claims fixed by one correction. Disposal assigns `deliver`, `body`,

@@ -13,14 +13,16 @@ function severityRank(severity) {
 
 export function groupSeverityRank(finding) { return severityRank(finding.severity); }
 
+export function severityRaised(finding) {
+  return Boolean(finding.original_severity) && severityRank(finding.original_severity) < groupSeverityRank(finding);
+}
+
 // Agents that reach one defect separately are better evidence than any single agent's rating.
 export function agentCount(members) { return new Set(members.map((f) => f.agent)).size; }
 
 export function rankKey(finding) {
   const consequence = CONSEQUENCE_ORDER.indexOf(finding.verdict?.consequence);
-  const severity = groupSeverityRank(finding);
-  const raised = finding.original_severity && severityRank(finding.original_severity) < severity ? 1 : 0;
-  return [-severity, Math.max(0, consequence), -(finding.agent_count ?? 1), raised, (finding.dimension ?? '').toLowerCase() === 'security' ? 0 : 1,
+  return [-groupSeverityRank(finding), Math.max(0, consequence), -(finding.agent_count ?? 1), severityRaised(finding) ? 1 : 0, (finding.dimension ?? '').toLowerCase() === 'security' ? 0 : 1,
     finding.origin === 'unknown' ? 1 : 0, -groupTier(finding), deliveryAllows(finding, 'inline') ? 0 : 1,
     asText(finding.file), Number(finding.line_start) || 0, asText(finding.id)];
 }

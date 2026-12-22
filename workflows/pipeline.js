@@ -3103,12 +3103,13 @@ function severityRank(severity) {
   return index < 0 ? 0 : SEVERITY_ORDER.length - index;
 }
 function groupSeverityRank(finding) { return severityRank(finding.severity); }
+function severityRaised(finding) {
+  return Boolean(finding.original_severity) && severityRank(finding.original_severity) < groupSeverityRank(finding);
+}
 function agentCount(members) { return new Set(members.map((f) => f.agent)).size; }
 function rankKey(finding) {
   const consequence = CONSEQUENCE_ORDER.indexOf(finding.verdict?.consequence);
-  const severity = groupSeverityRank(finding);
-  const raised = finding.original_severity && severityRank(finding.original_severity) < severity ? 1 : 0;
-  return [-severity, Math.max(0, consequence), -(finding.agent_count ?? 1), raised, (finding.dimension ?? '').toLowerCase() === 'security' ? 0 : 1,
+  return [-groupSeverityRank(finding), Math.max(0, consequence), -(finding.agent_count ?? 1), severityRaised(finding) ? 1 : 0, (finding.dimension ?? '').toLowerCase() === 'security' ? 0 : 1,
     finding.origin === 'unknown' ? 1 : 0, -groupTier(finding), deliveryAllows(finding, 'inline') ? 0 : 1,
     asText(finding.file), Number(finding.line_start) || 0, asText(finding.id)];
 }
@@ -7602,7 +7603,8 @@ function groupingPrompt(findings) {
   };
   return 'Findings:\n' + findings.map((f) => {
     const range = f.line_end && f.line_end !== f.line_start ? `${f.line_start}-${f.line_end}` : f.line_start;
-    return `- ${f.id} | ${fold(f.file)}:${range} | ${fold(f.severity)} | ${fold(f.title)} | ${fold(f.description, 600)} | Fix: ${fold(f.suggestion, 200)}`;
+    const severity = severityRaised(f) ? f.original_severity : f.severity;
+    return `- ${f.id} | ${fold(f.file)}:${range} | ${fold(severity)} | ${fold(f.title)} | ${fold(f.description, 600)} | Fix: ${fold(f.suggestion, 200)}`;
   }).join('\n');
 }
 function groupingSchema(ids) {
