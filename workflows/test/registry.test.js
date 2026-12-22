@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DIMENSIONS } from '../src/registry.js';
+import { DIMENSIONS, MODEL_PROFILES, modelProfile } from '../src/registry.js';
 import { WEB_ORIGIN_RE, resolvePolicy, modelFor } from '../src/registry.js';
 
 const POLICY_ROWS = [
@@ -30,7 +30,17 @@ for (const { name, pattern, input, expected } of PATTERN_ROWS) {
 test('supplemental reviewer dispatch and row shape are closed', async () => {
   const { discoveryReviewer, DISCOVERY_REVIEWERS } = await import('../src/registry.js');
   const row = DISCOVERY_REVIEWERS[0];
-  for (const invalid of [{ ...row, dispatch: 'later' }, { ...row, unknown: true }, { ...row, effort: undefined }]) {
+  for (const invalid of [{ ...row, dispatch: 'later' }, { ...row, unknown: true }, { ...row, tools: undefined }]) {
     assert.throws(() => discoveryReviewer(invalid), /Invalid discovery reviewer/);
   }
+});
+
+test('model profile rows are deep-frozen and reject invalid settings', () => {
+  const row = MODEL_PROFILES['claude-sonnet-5-5'];
+  assert.ok(Object.isFrozen(MODEL_PROFILES) && Object.isFrozen(row) && Object.isFrozen(row.effort));
+  for (const overrides of [
+    { extra: true }, { effort: { validator: 'extreme' } }, { reporting: 'all' },
+    { challenge: 'sometimes' }, { inlineBar: [{ agents: 0 }] },
+    { inlineBar: [{ consequences: ['unknown'] }] }, { reviewers: ['bug-detector'] },
+  ]) assert.throws(() => modelProfile({ ...row, ...overrides }), /Invalid model profile/);
 });

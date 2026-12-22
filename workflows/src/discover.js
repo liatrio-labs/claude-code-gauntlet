@@ -1,6 +1,6 @@
 import { defineAgentCall } from './agentCalls.js';
 // Summary and discovery stages, finding schemas, and scope flags.
-import { AGENT_TYPE_TEST_ANALYZER, DIMENSIONS, DISCOVERY_REVIEWERS, discoveryReviewer, DISPATCH_RESULTS, modelFor, DISCOVERY_FINDING_PROP_TYPES, FINDING_REQUIRED, conditionalSchemaActive } from './registry.js';
+import { AGENT_TYPE_TEST_ANALYZER, DIMENSIONS, DISCOVERY_REVIEWERS, discoveryReviewer, DISPATCH_RESULTS, profileFor, modelFor, DISCOVERY_FINDING_PROP_TYPES, FINDING_REQUIRED, conditionalSchemaActive } from './registry.js';
 import { computeLightEligible } from './knobs.js';
 import { LIMIT_DEFAULTS } from './registry.js';
 import { effectiveBucketSize } from './capacity.js';
@@ -251,11 +251,16 @@ export async function discover(ctx, input) {
   const discoveryCap = limits.discoveryCap;
   const hasPlan = inp.discoveryPlanRef !== undefined || inp.discoveryPlan !== undefined;
 
-  const activeSpecs = agentSpecs().filter((spec) => agentActive(spec, agentFlags));
+  const reviewers = profileFor(policy, ctx.modelProfiles).reviewers;
+  const roster = agentSpecs();
+  const profileSkipped = roster.filter((spec) => reviewers !== null && !reviewers.includes(spec.agentType))
+    .map((spec) => spec.agentType);
+  const activeSpecs = roster.filter((spec) => !profileSkipped.includes(spec.agentType) && agentActive(spec, agentFlags));
   const specs = activeSpecs.filter((spec) => spec.dispatch === 'parallel');
   const inventory = inp.removedTests || { status: 'unavailable', items: [], omitted: 0, reason: 'inventory not supplied' };
   const auditDispatched = specs.some((spec) => spec.agentType === AGENT_TYPE_TEST_ANALYZER);
-  let removedTestAudit = inventory.status === 'unavailable'
+  const auditExcluded = profileSkipped.includes(AGENT_TYPE_TEST_ANALYZER);
+  let removedTestAudit = auditExcluded ? { status: 'skipped_profile' } : inventory.status === 'unavailable'
     ? { status: 'unavailable', reason: inventory.reason }
     : !auditDispatched && inventory.items.length > 0
       ? { status: 'skipped_light_scope' }
@@ -382,7 +387,7 @@ export async function discover(ctx, input) {
   gaps.push(...ledgerGaps, ...hunterGaps);
 
   if (inventory.omitted > 0) removedTestAudit.omitted = inventory.omitted;
-  if (removedTestAudit.status !== 'ran-clean') {
+  if (!auditExcluded && removedTestAudit.status !== 'ran-clean') {
     degradedDims.push('test_coverage');
     gaps.push(`removed-test audit: ${removedTestAudit.status}${removedTestAudit.reason ? ` (${removedTestAudit.reason})` : ''}${removedTestAudit.omitted ? ` (${removedTestAudit.omitted} omitted)` : ''}`);
   }
@@ -425,6 +430,7 @@ export async function discover(ctx, input) {
     gaps,
     degraded: [...new Set(degradedDims)],
     dispatched: specs.map((spec) => spec.agentType),
+    ...(profileSkipped.length ? { profile_skipped: profileSkipped } : {}),
     removedTestAudit,
     ...(coverageExpected ? {coverageLedger:ledger,...(planned ? {coverageLedgerArtifact:planned.artifact} : {})} : {}),
   }, decisions);

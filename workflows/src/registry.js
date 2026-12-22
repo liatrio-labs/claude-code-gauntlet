@@ -1,5 +1,5 @@
 // Shared contract rows belong here; knob descriptors, injection patterns, and stage orchestration belong in their modules.
-import { deepFreeze } from './wire.js';
+import { deepFreeze, isPlainObject } from './wire.js';
 // Scope gating is opt-out so absent flags preserve full review; null flags keep core agents ungateable.
 const DEEP = 'deep';
 
@@ -259,7 +259,7 @@ export const DIMENSIONS = deepFreeze([
 
 
 export const DISCOVERY_DISPATCHES = deepFreeze(['parallel', 'uncovered']);
-const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimension', 'dispatch', 'conditionalFlag', 'label', 'objective', 'tools', 'effort', 'color', 'modelOverride'];
+const DISCOVERY_REVIEWER_KEYS = ['agentType', 'dimension', 'dispatch', 'conditionalFlag', 'label', 'objective', 'tools', 'color', 'modelOverride'];
 export function discoveryReviewer(row) {
   if (!row || Object.keys(row).length !== DISCOVERY_REVIEWER_KEYS.length
     || DISCOVERY_REVIEWER_KEYS.some((key) => !Object.hasOwn(row, key))
@@ -269,7 +269,6 @@ export function discoveryReviewer(row) {
     || ![null, DEEP].includes(row.conditionalFlag)
     || !['label', 'objective'].every((key) => typeof row[key] === 'string' && row[key].trim())
     || !Array.isArray(row.tools) || !row.tools.length || row.tools.some((t) => !['Read', 'Grep', 'Glob', 'LSP'].includes(t))
-    || !['low', 'medium', 'high'].includes(row.effort)
     || !['red', 'blue', 'green', 'yellow', 'purple', 'cyan', 'magenta'].includes(row.color)
     || !(row.modelOverride === null || (typeof row.modelOverride === 'string' && row.modelOverride.trim()))) {
     throw new Error('Invalid discovery reviewer registry row');
@@ -281,7 +280,7 @@ export function discoveryReviewer(row) {
 export const DISCOVERY_REVIEWERS = deepFreeze([
   { agentType: 'code-gauntlet:gap-hunter', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: DEEP, label: 'Gap Hunter',
     objective: 'Focus on the supplied uncovered regions and fact cards; report any defect you find, including findings anchored outside the assignment.',
-    tools: ['Read'], effort: 'high', color: 'cyan', modelOverride: 'sonnet' },
+    tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },
 ].map(discoveryReviewer));
 export const DISCOVERY_AGENT_TYPES = deepFreeze([...new Set([...DIMENSIONS, ...DISCOVERY_REVIEWERS].map(row => row.agentType))]);
 
@@ -517,7 +516,7 @@ export const FINDING_PATH_ARRAY_FIELDS = deepFreeze(Object.entries(FINDING_PATH_
   .filter(([, schema]) => schema.type === 'array' && schema.items.$comment === 'repo-path').map(([key]) => key));
 
 // Identifiers must not collide; structural paths and suggestion code retain their own semantics.
-export const FINDING_REWRITE_EXEMPT_FIELDS = deepFreeze(['id', 'consolidation_key', 'consolidation_primary', 'delivery_group', 'file', ...Object.keys(FINDING_PATH_DESCRIPTORS), ...Object.keys(ADMISSION_STAMP_PROPERTIES), 'resolved_references', 'site_requests', 'resolved_sites', 'suggested_fix_code', 'removed_test', 'anchor', 'claimed_line_start', 'claimed_line_end']);
+export const FINDING_REWRITE_EXEMPT_FIELDS = deepFreeze(['id', 'challenge_finding_id', 'consolidation_key', 'consolidation_primary', 'delivery_group', 'file', ...Object.keys(FINDING_PATH_DESCRIPTORS), ...Object.keys(ADMISSION_STAMP_PROPERTIES), 'resolved_references', 'site_requests', 'resolved_sites', 'suggested_fix_code', 'removed_test', 'anchor', 'claimed_line_start', 'claimed_line_end']);
 
 // Keep pipeline stamp names code-owned so disclosure can use a safe other fallback for unknown fields.
 export const PIPELINE_FINDING_FIELDS = deepFreeze([
@@ -527,7 +526,7 @@ export const PIPELINE_FINDING_FIELDS = deepFreeze([
   'trace_id', 'discovery_agent', 'discovery_dimension',
   'removed_test',
   'location_status', 'claimed_line_start', 'claimed_line_end',
-  'agent', 'body', 'line', 'end_line', 'verified', 'validation', 'challenge',
+  'agent', 'body', 'line', 'end_line', 'verified', 'validation', 'challenge', 'challenge_finding_id',
   'validation_justification', 'challenge_justification', 'elimination_reason',
   'reachability',
   'verdict', 'validator_verdict', 'challenge_verdict', 'verdict_route', 'refutation_check', 'validator_refutation_check', 'challenge_refutation_check',
@@ -616,6 +615,65 @@ export function modelFor(agentType, policy, dimensions = DIMENSIONS) {
 export function resolvedDispatchModels(policy) {
   const types = [...AGENTS, 'code-gauntlet:change-summarizer', ...Object.keys(STAGE_DEFAULTS).map((name) => `code-gauntlet:${name}`)];
   return Object.fromEntries(types.map((type) => [type, modelFor(type, policy)]));
+}
+
+const PROFILE_DEFAULTS = deepFreeze({
+  reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
+});
+
+const profileList = (value, allowed) => Array.isArray(value)
+  && new Set(value).size === value.length && value.every((item) => allowed.includes(item));
+
+export function validInlineBar(bar) {
+  return bar === null || (Array.isArray(bar) && bar.every((row) => isPlainObject(row)
+    && Object.keys(row).every((key) => ['agents', 'consequences'].includes(key))
+    && (!Object.hasOwn(row, 'agents') || (Number.isSafeInteger(row.agents) && row.agents > 0))
+    && (!Object.hasOwn(row, 'consequences') || profileList(row.consequences, CONSEQUENCE_ORDER))));
+}
+
+export function modelProfile(row) {
+  const agents = Object.keys(resolvedDispatchModels({})).map((type) => type.split(':').pop());
+  if (!isPlainObject(row) || Object.keys(row).some((key) => key !== 'effort' && !Object.hasOwn(PROFILE_DEFAULTS, key))
+    || !isPlainObject(row.effort) || Object.entries(row.effort).some(([name, effort]) =>
+      !agents.includes(name) || !['low', 'medium', 'high'].includes(effort))) {
+    throw new Error('Invalid model profile effort or row shape');
+  }
+  const profile = { ...PROFILE_DEFAULTS, ...row };
+  if (!['every_issue', 'stated_bar'].includes(profile.reporting)
+    || !['finding', 'issue', 'off'].includes(profile.challenge)
+    || !validInlineBar(profile.inlineBar)
+    || !(profile.reviewers === null || profileList(profile.reviewers, DISCOVERY_AGENT_TYPES))) {
+    throw new Error('Invalid model profile pipeline settings');
+  }
+  return profile;
+}
+
+export const MODEL_PROFILES = deepFreeze(Object.fromEntries(Object.entries({
+  'claude-sonnet-5-5': {
+    effort: {
+      'bug-detector': 'high', 'cross-file-impact': 'high', 'test-analyzer': 'high',
+      'conventions-and-intent': 'high', 'type-design-analyzer': 'high', 'code-simplifier': 'high',
+      'gap-hunter': 'high', validator: 'medium', challenger: 'high', grouper: 'low',
+      'change-summarizer': 'medium', executor: 'low', 'artifact-writer': 'low',
+    },
+    reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
+  },
+  'claude-opus-5-5': {
+    effort: { 'security-reviewer': 'high' },
+    reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,
+  },
+}).map(([id, row]) => [id, modelProfile(row)])));
+
+// Generation uses the pinned model's row, even when the agent frontmatter names its alias.
+for (const [type, id] of Object.entries(resolvedDispatchModels({}))) {
+  if (!Object.hasOwn(MODEL_PROFILES[id]?.effort || {}, type.split(':').pop())) {
+    throw new Error(`Missing model profile effort for ${type} on ${id}`);
+  }
+}
+
+export function profileFor(policy, profiles = MODEL_PROFILES) {
+  const id = modelFor('code-gauntlet:bug-detector', policy);
+  return { ...PROFILE_DEFAULTS, ...(Object.hasOwn(profiles, id) ? profiles[id] : profiles[MODEL_IDS.sonnet]) };
 }
 
 export const REQUIRED = deepFreeze(['mode', 'repoRoot', 'outputDir', 'headShaShort', 'nonce', 'generatedAt', 'diffPath', 'changedFiles',

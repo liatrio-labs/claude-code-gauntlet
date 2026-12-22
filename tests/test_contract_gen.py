@@ -25,15 +25,12 @@ DELIVER_PHASE = "skills/code-gauntlet/references/phase8-delivery.md"
 TARGETS = (
     ".claude-plugin/plugin.json",
     "skills/code-gauntlet/references/complete-read-contract.md",
-    "agents/gap-hunter.md",
-    "agents/bug-detector.md",
-    "agents/type-design-analyzer.md",
-    "agents/security-reviewer.md",
-    "agents/cross-file-impact.md",
-    "agents/test-analyzer.md",
-    "agents/code-simplifier.md",
-    "agents/conventions-and-intent.md",
-    *gen.VERIFICATION_TARGETS,
+    *sorted(
+        str(path.relative_to(ROOT))
+        for path in (ROOT / "agents").glob("*.md")
+        if path.name != "AGENTS.md"
+    ),
+    "skills/code-gauntlet/references/investigation-methodology.md",
     REPORT,
     DELIVERY,
     SKILL,
@@ -1243,11 +1240,14 @@ def test_supplemental_reviewer_registration_generates_agent_manifest_and_dispatc
 ):
     source = registry_tree / "workflows/src/registry.js"
     original = source.read_text(encoding="utf-8")
-    row = "  { agentType: 'code-gauntlet:probe-reader', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: 'deep', label: 'Probe', objective: 'Inspect assigned regions.', tools: ['Read'], effort: 'high', color: 'cyan', modelOverride: 'sonnet' },\n"
+    row = "  { agentType: 'code-gauntlet:probe-reader', dimension: 'bug', dispatch: 'uncovered', conditionalFlag: 'deep', label: 'Probe', objective: 'Inspect assigned regions.', tools: ['Read'], color: 'cyan', modelOverride: 'sonnet' },\n"
     source.write_text(
         original.replace(
             "export const DISCOVERY_REVIEWERS = deepFreeze([\n",
             "export const DISCOVERY_REVIEWERS = deepFreeze([\n" + row,
+        ).replace(
+            "'gap-hunter': 'high', validator:",
+            "'probe-reader': 'high', 'gap-hunter': 'high', validator:",
         ),
         encoding="utf-8",
         newline="",
@@ -1299,9 +1299,17 @@ def test_supplemental_role_frontmatter_and_read_contract_have_single_owners(
         flags=re.S,
     )
     assert replacements == 1
-    changed = changed.replace(
-        "tools: ['Read'], effort: 'high', color: 'cyan', modelOverride: 'sonnet'",
-        "tools: ['Read', 'Grep'], effort: 'medium', color: 'purple', modelOverride: 'haiku'",
+    changed = (
+        changed.replace(
+            "tools: ['Read'], color: 'cyan', modelOverride: 'sonnet'",
+            "tools: ['Read', 'Grep'], color: 'purple', modelOverride: 'haiku'",
+        )
+        .replace("'gap-hunter': 'high', validator:", "validator:")
+        .replace(
+            "  'claude-opus-5-5': {",
+            "  'claude-haiku-4-5-20251001': { effort: { 'gap-hunter': 'medium' }, reporting: 'stated_bar' },\n"
+            "  'claude-opus-5-5': {",
+        )
     )
     assert changed != original
     source.write_text(changed, encoding="utf-8", newline="")
@@ -1330,6 +1338,47 @@ def test_supplemental_role_frontmatter_and_read_contract_have_single_owners(
     assert fields["model"] == "haiku" and fields["tools"] == "Read, Grep"
     assert fields["name"] == "gap-hunter"
     assert "CANONICAL_READ_SENTINEL" in generated
+    assert gen.REPORTING_PROMPTS["stated_bar"] in generated
+
+
+def test_model_profile_generates_pinned_agents_and_reporting(registry_tree, invoke):
+    registry = registry_tree / "workflows/src/registry.js"
+    source = registry.read_text(encoding="utf-8")
+    registry.write_text(
+        source.replace("'bug-detector': 'high'", "'bug-detector': 'medium'")
+        .replace(
+            "validator: 'medium', challenger: 'high'",
+            "validator: 'high', challenger: 'medium'",
+        )
+        .replace(
+            "    reporting: 'every_issue', challenge: 'finding', inlineBar: null, reviewers: null,",
+            "    reporting: 'stated_bar', challenge: 'finding', inlineBar: null, reviewers: null,",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    args = ["--repo-root", str(registry_tree)]
+    result = invoke("generate_contract_requirements", args, registry_tree)
+    assert result.returncode == 0, result.stderr
+    for agent, effort in (
+        ("bug-detector", "medium"),
+        ("validator", "high"),
+        ("challenger", "medium"),
+    ):
+        text = (registry_tree / f"agents/{agent}.md").read_text(encoding="utf-8")
+        assert f"\neffort: {effort}\n" in text
+    for name in ("bug-detector", "code-simplifier", "gap-hunter"):
+        text = (registry_tree / f"agents/{name}.md").read_text(encoding="utf-8")
+        assert gen.REPORTING_PROMPTS["stated_bar"] in text
+        assert gen.REPORTING_PROMPTS["every_issue"] not in text
+    security = registry_tree / "agents/security-reviewer.md"
+    assert security.read_bytes() == (ROOT / "agents/security-reviewer.md").read_bytes()
+    assert (
+        invoke(
+            "generate_contract_requirements", [*args, "--check"], registry_tree
+        ).returncode
+        == 0
+    )
 
 
 def test_reader_contracts_name_every_confirmed_consequence():

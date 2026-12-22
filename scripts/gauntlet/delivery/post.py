@@ -337,6 +337,12 @@ def _group_skip_warning(
     title = primary.get("title", "?")
     if filepath is None:
         message = f"Finding '{title}' has no line number — skipping."
+    elif primary.get("disposition") == "body":
+        reasons = ", ".join(primary.get("disposition_reasons") or ["body_routed"])
+        message = (
+            f"Finding '{title}' at {filepath}:{primary['line']} "
+            f"goes in the summary only ({reasons})."
+        )
     else:
         diag = ""
         vl = diff.valid_lines_for_file(facts, filepath)
