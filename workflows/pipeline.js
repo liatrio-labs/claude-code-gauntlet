@@ -7888,7 +7888,10 @@ function rewriteHostPathText(challengeOut, summaryOut, repoRoot) {
   const { roots } = prepareHostRootPatterns([repoRoot]);
   const rewrite = (text, field, exempt) => exempt ? text : rewritePreparedRepoRoot(text, roots);
   for (const bucket of ['findings', 'unverified', 'eliminated']) {
-    if (Array.isArray(challengeOut[bucket])) walkHostPathText(challengeOut[bucket], rewrite);
+    if (!Array.isArray(challengeOut[bucket])) continue;
+    const stamped = challengeOut[bucket].filter(hasAdmission);
+    walkHostPathText(challengeOut[bucket], rewrite);
+    for (const finding of stamped) if (!hasAdmission(finding)) evaluateAdmission(finding);
   }
   for (const key of Object.keys(summaryOut)) {
     if (key !== 'gaps') summaryOut[key] = walkHostPathText(summaryOut[key], rewrite);
