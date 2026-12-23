@@ -8,7 +8,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for your question! Please include context and what you have tried.
+        Code Gauntlet is [finished](https://github.com/liatrio-labs/claude-code-gauntlet#readme), and nobody is working on new issues.
+        You can still post here for other people to find, but please do not expect an answer.
 
   - type: textarea
     id: context

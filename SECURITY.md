@@ -1,5 +1,9 @@
 # Security Policy
 
+> [!IMPORTANT]
+> Code Gauntlet is [finished](README.md) and no longer maintained. Do not expect a security fix.
+> We recommend uninstalling it and using Claude Code's built-in `/code-review`.
+
 Code Gauntlet is a Claude Code plugin, not a hosted service. It ships agent prompt contracts, a generated
 deterministic JavaScript pipeline bundle (`workflows/pipeline.js`), and standard-library Python 3.10 or newer scripts.
 It orchestrates reviews in your Claude Code session through your configured model access and shells out to `git` and the
@@ -44,21 +48,12 @@ Two cautions about attachments:
 
 - Reports are triaged privately, in the advisory thread.
 - We will tell you whether we could reproduce the report.
-- Fixes ship forward on the current release line, cut from `main` by `python-semantic-release` (see
-  `CHANGELOG.md`). Pick up a fix with `claude plugin update code-gauntlet@code-gauntlet`.
+- We do not promise a fix. If we publish one, `CHANGELOG.md` lists it, and
+  `claude plugin update code-gauntlet@code-gauntlet` installs it.
 
 ## Supported versions
 
-Only the latest released 4.x minor line receives security fixes; `.claude-plugin/plugin.json` carries the version
-number of the current release. Fixes ship forward on that line as new releases, patch releases included; they are
-not backported to earlier 4.x minors or to 3.x, and nothing is backported to 2.x, which is the retired architecture
-(the former deep-review pipeline) and is no longer maintained.
-
-| Version | Security fixes |
-|---|---|
-| Latest released 4.x minor | Yes |
-| Earlier 4.x and 3.x | No — upgrade to the latest 4.x |
-| 2.x and earlier | No — retired architecture, no backports |
+No version is supported. The project ended in December 2026, and no release line has security fixes planned.
 
 ## OpenSSF Scorecard
 

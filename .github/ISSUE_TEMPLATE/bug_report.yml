@@ -8,8 +8,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to fill out a bug report!
-        Please provide as much detail as possible so we can reproduce and fix the issue.
+        Code Gauntlet is [finished](https://github.com/liatrio-labs/claude-code-gauntlet#readme), and nobody is working on new issues.
+        You can still post here for other people to find, but please do not expect an answer.
 
   - type: input
     id: summary

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the current release's benchmark results into README.md and bench/README.md.
+"""Write the current release's benchmark results into docs/plugin.md and bench/REFERENCE.md.
 
 The first ``RELEASES`` entry in bench/report.py holds the only copy of the
 published numbers. Every span that shows them is generated here, and a bench
@@ -31,7 +31,10 @@ from bench.report import (  # noqa: E402
     score_identity,
 )
 
-FILES = {"README.md": ("pitch", "cost", "results"), "bench/README.md": ("release",)}
+FILES = {
+    "docs/plugin.md": ("pitch", "cost", "results"),
+    "bench/REFERENCE.md": ("release",),
+}
 WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 
 
@@ -192,7 +195,7 @@ def apply(text, names, spans):
 
 def main(argv=None, root=REPO_ROOT, releases=RELEASES, ledger=DEFAULT_LEDGER):
     parser = argparse.ArgumentParser(
-        description="Publish benchmark results into the READMEs."
+        description="Publish benchmark results into the docs."
     )
     parser.add_argument(
         "--check", action="store_true", help="exit 1 when a span is stale"

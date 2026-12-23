@@ -322,7 +322,7 @@ def api_key_helper_files(claude_home):
 
     Scoped to the isolated home. Settings scopes outside it -- a golden worktree's own
     ``.claude/settings.json``, enterprise managed settings -- are documented limitations
-    of the mode rather than checks here (bench/README.md, "Child auth modes").
+    of the mode rather than checks here (bench/REFERENCE.md, "Child auth modes").
     """
     home = Path(claude_home)
     found = []

@@ -1,5 +1,7 @@
 # Maintainer work-queue issue standard
 
+> The project is [finished](../README.md), and this standard is kept as a record of how its work was planned.
+
 This is the standard for **maintainer-filed work-queue issues** — the items
 maintainers open to carry planned work on this repo. External contributors do
 not use it: bug reports, feature requests, and questions go through the issue

@@ -60,6 +60,7 @@ SHIPPED = (
     "PRIVACY.md",
     "SECURITY.md",
     "docs/assets/code-gauntlet-banner.jpg",
+    "docs/assets/final-result.png",
     "docs/assets/pipeline-overview-light.svg",
 )
 # Maintainer tooling inside shipped directories that no shipped command runs. The contract

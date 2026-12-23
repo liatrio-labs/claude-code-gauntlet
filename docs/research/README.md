@@ -1,5 +1,7 @@
 # Research
 
+Most of this was written before the plugin was tested. The [findings](../findings.md) say what the tests showed later.
+
 Research artifacts that informed the design of Code Gauntlet. Each document covers a specific aspect of AI code review architecture, validated against production systems and published research.
 
 ## Artifacts

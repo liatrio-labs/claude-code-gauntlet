@@ -1235,7 +1235,7 @@ def parse_args(argv=None):
     # Which credential the review children spend. None is the "not specified" sentinel
     # (as for --child-model) so the manifest's mode wins on resume. subscription has its
     # own prerequisites -- an OAuth token and no apiKeyHelper, see check_prereqs -- and
-    # its runs are not cost-comparable with API-keyed ones; bench/README.md has the detail.
+    # its runs are not cost-comparable with API-keyed ones; bench/REFERENCE.md has the detail.
     parser.add_argument(
         "--child-auth",
         choices=list(ledger.AUTH_MODES),
