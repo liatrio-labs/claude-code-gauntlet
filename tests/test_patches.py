@@ -205,7 +205,7 @@ FAILURE_CASES = {
     "surrogate-write": (
         b'[{"file":"s.py","line":2,"end_line":2,"title":"Lone Surrogate","suggested_fix_code":"text_\\ud800_here"}]',
         b"diff --git a/s.py b/s.py\n--- a/s.py\n+++ b/s.py\n@@ -1,1 +1,2 @@\n line1\n+orig\n",
-        '{"ok": false, "path": "<OUT>/code-gauntlet-patches-abc1234.md", "oracle": "ok", "candidates": 1, "kept": 1, "downgraded": 0, "reasons": {}, "filtered_earlier": 0, "findings": 1, "warnings": [], "errors": ["UnicodeEncodeError: \'utf-8\' codec can\'t encode character \'\\\\ud800\' in position 626: surrogates not allowed"]}\n',
+        '{"ok": false, "path": "<OUT>/code-gauntlet-patches-abc1234.md", "oracle": "ok", "candidates": 1, "kept": 1, "downgraded": 0, "reasons": {}, "filtered_earlier": 0, "findings": 1, "warnings": [], "errors": ["UnicodeEncodeError: \'utf-8\' codec can\'t encode character \'\\\\ud800\' in position 634: surrogates not allowed"]}\n',
     ),
 }
 
