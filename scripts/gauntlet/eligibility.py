@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 from typing import Literal, TypedDict, cast
 
 from gauntlet.cli import CliError, Command, Parser, read_stdin_json_object
-from gauntlet.forge import PullState
+from gauntlet.forge import Platform, PullState, PullView
 from gauntlet.pr_files import FileListing, fetch_pull, list_pr_files
 
 Verdict = Literal["proceed", "stop", "ask_draft"]
@@ -65,6 +65,23 @@ def _verdict(
     return "proceed", files.reason
 
 
+def decide(
+    platform: Platform, view: PullView, mode: Mode, policy: DraftPolicy
+) -> tuple[EligibilityWire, FileListing]:
+    if view.state is None:
+        raise CliError("FAILED: unrecognized PR/MR state")
+    if view.draft is None:
+        raise CliError("FAILED: draft must be a boolean")
+    files = list_pr_files(platform, view)
+    verdict, reason = _verdict(view.state, view.draft, files, mode, policy)
+    return {
+        "verdict": verdict,
+        "reason": reason,
+        "state": view.state,
+        "draft": view.draft,
+    }, files
+
+
 def _parser() -> Parser:
     parser = Parser(prog="check_eligibility")
     parser.add_argument("--platform", choices=("github", "gitlab"), required=True)
@@ -86,20 +103,7 @@ def _handle(args: argparse.Namespace) -> tuple[EligibilityWire, int]:
     ):
         raise CliError("stdin resolved.draft_policy must be review or skip", 2)
     view = fetch_pull(args.platform, args.pr)
-    if view.state is None:
-        raise CliError("FAILED: unrecognized PR/MR state")
-    if view.draft is None:
-        raise CliError("FAILED: draft must be a boolean")
-    files = list_pr_files(args.platform, view)
-    verdict, reason = _verdict(
-        view.state, view.draft, files, mode, cast(DraftPolicy, policy)
-    )
-    return {
-        "verdict": verdict,
-        "reason": reason,
-        "state": view.state,
-        "draft": view.draft,
-    }, 0
+    return decide(args.platform, view, mode, cast(DraftPolicy, policy))[0], 0
 
 
 CLI = Command(parser=_parser(), main=_handle)

@@ -61,6 +61,7 @@ class PullView:
     title: str | None
     body: str | None
     changes_count: str | None
+    base_branch: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -482,7 +483,7 @@ def _submit(
         os.unlink(path)
 
 
-def _git_remotes() -> dict[str, Remote]:
+def git_remotes() -> dict[str, Remote]:
     listing, _, status = proc.output(["git", "remote", "-v"], errors="replace")
     remotes: dict[str, Remote] = {}
     for line in listing.splitlines() if status == 0 else ():
@@ -513,7 +514,7 @@ def _require_known_host(platform: Platform, web_origin: str) -> str:
         # A remote on the other forge's own site must not receive this forge's token.
         known.update(
             remote.hostname or ""
-            for remote in _git_remotes().values()
+            for remote in git_remotes().values()
             if detect_platform(remote).platform in (None, platform)
         )
     if host not in known:
@@ -552,7 +553,7 @@ def _gh_repository() -> tuple[str, str | None]:
         # gh api drops the host from HOST/OWNER/REPO.
         return "/".join(parts[-2:]), parts[0] if len(parts) == 3 else None
     try:
-        remotes = _git_remotes()
+        remotes = git_remotes()
         config, _, _ = proc.output(
             ["git", "config", "--get-regexp", r"^remote\..*\.gh-resolved$"],
             errors="replace",
@@ -582,6 +583,8 @@ class _ForgeAdapter:
     platform: ClassVar[Platform]
     _tool: ClassVar[str]
     _header_flag: ClassVar[str]
+    _noun: ClassVar[str]
+    _head_ref: ClassVar[str]
     host: str | None
 
     def _api_prefix(self) -> list[str]:
@@ -621,6 +624,22 @@ class _ForgeAdapter:
             "set CODE_GAUNTLET_POSTER to the account used to post reviews",
         )
 
+    def _diff_command(self, target: ReviewTarget) -> list[str]:
+        raise NotImplementedError
+
+    def diff(self, target: ReviewTarget) -> tuple[str, str, int]:
+        return proc.output(self._diff_command(target))
+
+    def diff_bytes(self, target: ReviewTarget) -> proc.CompletedProcess[bytes]:
+        """The diff as served, for saving: source need not be UTF-8."""
+        return proc.run_bytes(self._diff_command(target))
+
+    def checkout(self, reference: str) -> tuple[str, str, int]:
+        return proc.output([self._tool, self._noun, "checkout", reference])
+
+    def head_ref(self, number: int) -> str:
+        return self._head_ref.format(number)
+
     def ensure_available(self) -> None:
         _ensure_available(self._tool)
 
@@ -636,6 +655,8 @@ class GitHub(_ForgeAdapter):
     platform: ClassVar[Platform] = "github"
     _tool: ClassVar[str] = "gh"
     _header_flag: ClassVar[str] = "-H"
+    _noun: ClassVar[str] = "pr"
+    _head_ref: ClassVar[str] = "refs/pull/{}/head"
 
     def _api_prefix(self) -> list[str]:
         return [self._tool, "api", *(["--hostname", self.host] if self.host else [])]
@@ -658,6 +679,7 @@ class GitHub(_ForgeAdapter):
         )
         state = _text(payload.get("state"))
         draft, head = payload.get("draft"), payload.get("head")
+        base = payload.get("base")
         states: dict[str | None, PullState] = {
             "open": "open",
             "closed": "merged" if payload.get("merged") is True else "closed",
@@ -670,6 +692,7 @@ class GitHub(_ForgeAdapter):
             title=_text(payload.get("title")),
             body=_body(payload, "body"),
             changes_count=None,
+            base_branch=_text(base.get("ref")) if isinstance(base, dict) else None,
         )
 
     def file_names(self, target: ReviewTarget) -> tuple[str, str, int]:
@@ -684,15 +707,13 @@ class GitHub(_ForgeAdapter):
             timeout=_LIST_TIMEOUT_SECONDS,
         )
 
-    def diff(self, target: ReviewTarget) -> tuple[str, str, int]:
-        return proc.output(
-            [
-                *self._api_prefix(),
-                self._header_flag,
-                "Accept: application/vnd.github.v3.diff",
-                f"repos/{target.owner}/{target.repo}/pulls/{target.number}",
-            ]
-        )
+    def _diff_command(self, target: ReviewTarget) -> list[str]:
+        return [
+            *self._api_prefix(),
+            self._header_flag,
+            "Accept: application/vnd.github.v3.diff",
+            f"repos/{target.owner}/{target.repo}/pulls/{target.number}",
+        ]
 
     def pull_refs(self, target: ReviewTarget) -> PullRefs | None:
         stdout, _, status = proc.output(
@@ -755,6 +776,8 @@ class GitLab(_ForgeAdapter):
     platform: ClassVar[Platform] = "gitlab"
     _tool: ClassVar[str] = "glab"
     _header_flag: ClassVar[str] = "--header"
+    _noun: ClassVar[str] = "mr"
+    _head_ref: ClassVar[str] = "refs/merge-requests/{}/head"
 
     def _api_prefix(self) -> list[str]:
         named = ["--hostname", self.host] if self.name_host and self.host else []
@@ -786,6 +809,7 @@ class GitLab(_ForgeAdapter):
             title=_text(payload.get("title")),
             body=_body(payload, "description"),
             changes_count=_text(payload.get("changes_count")),
+            base_branch=_text(payload.get("target_branch")),
         )
 
     def file_names(self, target: ReviewTarget) -> tuple[str, str, int]:
@@ -800,7 +824,7 @@ class GitLab(_ForgeAdapter):
             timeout=_LIST_TIMEOUT_SECONDS,
         )
 
-    def diff(self, target: ReviewTarget) -> tuple[str, str, int]:
+    def _diff_command(self, target: ReviewTarget) -> list[str]:
         # Plain glab mr diff, never --raw or --repo: tests/fixtures/glab_diff/
         # records both output shapes, which parse_diff distinguishes per file.
         # A bare number means whichever remote glab picks, so name the project in full
@@ -808,14 +832,14 @@ class GitLab(_ForgeAdapter):
         merge_request = str(target.number)
         if self.host and {
             (remote.hostname, remote.path.strip("/"))
-            for remote in _git_remotes().values()
+            for remote in git_remotes().values()
         } != {(self.host, f"{target.owner}/{target.repo}")}:
             merge_request = (
                 f"{target.web_origin or f'https://{self.host}'}"
                 f"/{target.owner}/{target.repo}"
                 f"/-/merge_requests/{target.number}"
             )
-        return proc.output([self._tool, "mr", "diff", merge_request])
+        return [self._tool, "mr", "diff", merge_request]
 
     def review_entries(self, target: ReviewTarget) -> JsonFetch:
         # GitLab pages notes at 20 and the summary is posted first, so an
@@ -890,5 +914,5 @@ def make_forge(platform: Platform, host: str | None = None) -> GitHub | GitLab:
     return GitLab(
         host=host,
         name_host=host is not None
-        and {remote.hostname for remote in _git_remotes().values()} != {host},
+        and {remote.hostname for remote in git_remotes().values()} != {host},
     )

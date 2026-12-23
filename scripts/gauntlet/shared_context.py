@@ -5,7 +5,8 @@ import hashlib
 import json
 import os
 import sys
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, TypedDict
 
@@ -31,7 +32,7 @@ from gauntlet.discovery_plan import (
 )
 from gauntlet.fact_cards import build_fact_cards
 from gauntlet.framing import FrameLayout, frame, frame_sections
-from gauntlet.location import SourceAdapter
+from gauntlet.location import SourceAdapter, TargetKind
 from gauntlet.paths import NON_SOURCE_DIRS
 from gauntlet.pr_status import load_snapshot
 from gauntlet.registry import (
@@ -171,44 +172,56 @@ def layout_entries(source: SourceAdapter, changed_files: Iterable[str]) -> Layou
     return {"entries": sorted(names), "unavailable": unavailable, "omitted": omitted}
 
 
-def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
-    require_head_sha(args.head_sha)
-    if not os.path.isdir(args.output_dir):
+@dataclass(frozen=True, slots=True)
+class ContextTarget:
+    output_dir: str
+    head_sha: str
+    target_type: TargetKind
+    head_sha_full: str | None = None
+    snapshot_file: str | None = None
+    repo_root: str | None = None
+
+
+def write_context(
+    target: ContextTarget, read_triage: Callable[[], bytes]
+) -> dict[str, object]:
+    require_head_sha(target.head_sha)
+    if not os.path.isdir(target.output_dir):
         raise UsageError("--output-dir must be an existing directory", 2)
 
     rules_path = os.path.join(
-        args.output_dir, f"code-gauntlet-project-rules-{args.head_sha}.md"
+        target.output_dir, f"code-gauntlet-project-rules-{target.head_sha}.md"
     )
     diff_path = os.path.join(
-        args.output_dir, f"code-gauntlet-diff-{args.head_sha}.patch"
+        target.output_dir, f"code-gauntlet-diff-{target.head_sha}.patch"
     )
     output_path = os.path.join(
-        args.output_dir, f"code-gauntlet-context-{args.head_sha}.md"
+        target.output_dir, f"code-gauntlet-context-{target.head_sha}.md"
     )
     map_path = os.path.join(
-        args.output_dir, f"code-gauntlet-context-map-{args.head_sha}.json"
+        target.output_dir, f"code-gauntlet-context-map-{target.head_sha}.json"
     )
     rules = _read_input(rules_path, "project rules file")
     diff = _read_input(diff_path, "diff file")
 
     description = b""
-    if args.target_type in ("pr", "mr"):
-        if not args.snapshot_file or not args.head_sha_full:
+    if target.target_type in ("pr", "mr"):
+        if not target.snapshot_file or not target.head_sha_full:
             raise UsageError(
                 "PR/MR context requires --snapshot-file and --head-sha-full", 2
             )
         # Shared helpers raise receipt errors; this command's refusals are stderr lines.
         try:
-            require_full_sha(args.head_sha_full, "--head-sha-full")
+            require_full_sha(target.head_sha_full, "--head-sha-full")
             snapshot = load_snapshot(
-                os.path.join(args.output_dir, args.snapshot_file), args.output_dir
+                os.path.join(target.output_dir, target.snapshot_file), target.output_dir
             )
         except CliError as exc:
             raise UsageError(str(exc), 2) from None
-        expected = "github" if args.target_type == "pr" else "gitlab"
+        expected = "github" if target.target_type == "pr" else "gitlab"
         if (
-            snapshot["head_sha_full"] != args.head_sha_full
-            or not args.head_sha_full.startswith(args.head_sha)
+            snapshot["head_sha_full"] != target.head_sha_full
+            or not target.head_sha_full.startswith(target.head_sha)
             or snapshot["target"]["platform"] != expected
         ):
             raise UsageError("description snapshot head or target mismatch", 2)
@@ -229,10 +242,11 @@ def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
             if body
             else b"Description status: empty"
         )
-    elif args.snapshot_file:
+    elif target.snapshot_file:
         raise UsageError("branch/local context cannot use a PR/MR snapshot", 2)
 
-    triage = read_stdin_bytes()
+    # Read last, so a bad call is refused without waiting for its input.
+    triage = read_triage()
     if not triage.strip():
         raise UsageError(
             "stdin must contain risk classification and AI-generated-code status",
@@ -258,15 +272,15 @@ def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
     fact_layout: FrameLayout | None = None
     facts = b"Fact cards unavailable: repository root not supplied."
     layout = b"Layout unavailable: repository root not supplied."
-    if args.repo_root:
-        if args.target_type != "local":
-            if not args.head_sha_full:
+    if target.repo_root:
+        if target.target_type != "local":
+            if not target.head_sha_full:
                 raise UsageError("nonlocal layout requires --head-sha-full", 2)
-            require_full_sha(args.head_sha_full, "--head-sha-full")
-            if not args.head_sha_full.startswith(args.head_sha):
+            require_full_sha(target.head_sha_full, "--head-sha-full")
+            if not target.head_sha_full.startswith(target.head_sha):
                 raise UsageError("layout head mismatch", 2)
         source = SourceAdapter.capture(
-            Path(args.repo_root).resolve(), args.target_type, args.head_sha_full
+            Path(target.repo_root).resolve(), target.target_type, target.head_sha_full
         )
         if status == "available":
             fact_cards = build_fact_cards(source, annotated, len(diff))
@@ -402,7 +416,7 @@ def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
         )
     sidecar: ContextMap = {
         "version": 1,
-        "sha": args.head_sha,
+        "sha": target.head_sha,
         "status": status,
         "context_sha256": hashlib.sha256(content).hexdigest(),
         "diff_sha256": hashlib.sha256(diff).hexdigest(),
@@ -429,7 +443,9 @@ def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
     decoded = content.decode("utf-8", errors="replace")
     chars = len(decoded)
     files = list(changed_files)
-    manifest_path = Path(args.output_dir) / f"code-gauntlet-files-{args.head_sha}.json"
+    manifest_path = (
+        Path(target.output_dir) / f"code-gauntlet-files-{target.head_sha}.json"
+    )
     if manifest_path.exists():
         try:
             manifest = json.loads(checked_bytes(manifest_path))
@@ -453,13 +469,14 @@ def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
         "contextReadPlanVersion": 1,
         "contextReadChunks": context_read_chunks(decoded),
         "discoveryPlanRef": {
-            "path": artifact_name("discovery-plan", args.head_sha),
+            "path": artifact_name("discovery-plan", target.head_sha),
             "sha256": save(
-                Path(args.output_dir) / artifact_name("discovery-plan", args.head_sha),
+                Path(target.output_dir)
+                / artifact_name("discovery-plan", target.head_sha),
                 {
                     "version": 2,
                     "files": canonical_files(files),
-                    "sha": args.head_sha,
+                    "sha": target.head_sha,
                     "context_sha256": sidecar["context_sha256"],
                     "diff_sha256": sidecar["diff_sha256"],
                     "context_lines": lines,
@@ -468,7 +485,19 @@ def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
             ),
         },
         "removedTests": removed_tests(diff.decode("utf-8", errors="replace")),
-    }, 0
+    }
+
+
+def _execute(args: argparse.Namespace) -> tuple[dict[str, object], int]:
+    target = ContextTarget(
+        output_dir=args.output_dir,
+        head_sha=args.head_sha,
+        target_type=args.target_type,
+        head_sha_full=args.head_sha_full,
+        snapshot_file=args.snapshot_file,
+        repo_root=args.repo_root,
+    )
+    return write_context(target, read_stdin_bytes), 0
 
 
 parser = Parser(prog="write_shared_context", description=DESCRIPTION)
