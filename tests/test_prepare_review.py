@@ -254,6 +254,15 @@ def test_a_missing_branch_fails_without_moving_the_checkout(pull, prepare):
     assert git(pull.tree, "rev-parse", "HEAD") == before
 
 
+@pytest.mark.parametrize("policy", ["light", "full"])
+def test_an_unattended_small_review_reports_the_scope_it_gets(
+    policy, pull, prepare, headless, monkeypatch
+):
+    monkeypatch.setenv("CODE_GAUNTLET_TRIVIAL_SCOPE", policy)
+    collected = prepare("collect", "--target", "pr", "--pr", URL)
+    assert finish(prepare, collected, risk="low")["scope"] == policy
+
+
 def test_a_model_override_is_disclosed(pull, prepare, headless, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_SUBAGENT_MODEL", "chosen")
     collected = prepare("collect", "--target", "pr", "--pr", "-", stdin=URL.encode())

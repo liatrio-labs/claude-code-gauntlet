@@ -121,7 +121,7 @@ Before dispatch, tell the user:
 - the title, and the number of files at each risk level;
 - any files the risk answer calls AI-generated;
 - the scope: `Full`, or `Incremental since {since} ({commits} commits)` from `review_scope`;
-- the dimensions: `bugs, security (light review mode)` when `args.scopeAnswer` is `light`, otherwise
+- the dimensions: `bugs, security (light review mode)` when `scope` is `light`, otherwise
   all nine and the optional gap hunter;
 - every line of `disclosures` from both receipts;
 - for 1,000 or more `changed_lines`, `This PR is [N] lines; consider splitting it into smaller PRs.`
