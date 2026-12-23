@@ -78,6 +78,10 @@ On 15 pull requests with 66 known bugs, the price more than doubled and the bug 
 | Comments per PR | 9.3 | 14.1 |
 | Known bugs found, of 66 | 50 | 52 |
 
+The bug counts come from the same judge as the final test, averaged over three rounds on the 5.5 models and one on 5.6.
+An older judge, used when the [change was first tried](https://github.com/liatrio-labs/claude-code-gauntlet/pull/616), counted 52 and 50 instead.
+Either way, one round is too few to tell the two apart.
+
 The likely cause is our own prompt.
 It told every reviewer to report everything it found and let the later checks sort it out.
 The 5.5 models held back anyway. The 5.6 models did what they were told, and each extra finding then went through every check.
@@ -93,9 +97,11 @@ We built the pipeline for older models. They needed rounds of validation and cha
 A newer model may get there by looking once, with fewer tokens.
 
 The checks did have less to do.
-In samples of the findings they held back, they had caught about 40 false claims in 51 reviews on v4.0.
-On the rebuilt pipeline they caught about 6 in 63.
-They were still about 41% of its price, and they sometimes held back real bugs.
+We checked samples of the findings they held back and estimated the totals from those.
+On v4.0 they had caught about 40 false claims in 51 reviews, and on the rebuilt pipeline about 6 in 63.
+They were still about 41% of the rebuilt pipeline's price.
+They also held back real bugs. On 45 pull requests, known bugs were lost that way 5 times on v4.0 and 10 times on the rebuilt pipeline.
+Those samples are not in this repository.
 
 We did not separate the model from the design.
 The built-in review ran on Opus 5.6, while most of the rebuilt pipeline's agents ran on Sonnet 5.6.
@@ -103,7 +109,8 @@ The built-in review ran on Opus 5.6, while most of the rebuilt pipeline's agents
 ## Nine months of Code Gauntlet
 
 It started in March 2026 as deep-review.
-Each step below was measured on its own set of pull requests, so compare the numbers inside a step and not one step with another.
+Each step below was measured on its own set of pull requests, and the steps before December used an older judge.
+So compare the numbers inside a step and not one step with another.
 
 | When | What changed | Before | After |
 | --- | --- | --- | --- |
@@ -131,7 +138,8 @@ It found far more on the same models, with the same number of comments.
 ## Against other products
 
 This is a separate and smaller test on [Martian's public benchmark](https://github.com/withmartian/code-review-benchmark), with 15 pull requests and 66 known bugs.
-No reviewer in it ran on the 5.6 models. Code Gauntlet v4.0 and the built-in review on Opus 5.5 tied for the top score.
+No reviewer listed here ran on the 5.6 models. The unreleased model swap described above was scored on the same 15 pull requests and is left out.
+Code Gauntlet v4.0 and the built-in review on Opus 5.5 tied for the top score.
 Luxor, Qodo, GitHub Copilot, CodeRabbit and Cubic are too close to them to call.
 
 ![Known bugs found on Martian's benchmark, top 15 of 28 products. The table below has the same numbers.](assets/benchmark-market.png)

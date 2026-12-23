@@ -2,6 +2,9 @@ version: "0.2"
 language: en
 
 words:
+  - aacr
+  - Bito
+  - Bugbot
   - Liatrio
   - claudemd
   - cubic
@@ -11,16 +14,26 @@ words:
   - distros
   - frontmatter
   - glab
+  - Gitar
   - gitleaks
   - goldens
+  - Greptile
+  - Kodus
   - liatrio
   - markdownlint
   - merkle
+  - Macroscope
+  - Entelligence
   - ndjson
   - opensource
   - precommit
   - pyproject
   - pytest
+  - QODO
+  - quickreview
+  - Revix
+  - secprbench
+  - Sourcery
   - reviewdog
   - skillset
   - SKILL
@@ -58,7 +71,6 @@ overrides:
       - GitOps
       - newlines
       - Octo
-      - QODO
       - reranking
 
   - filename: CONTRIBUTING.md

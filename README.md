@@ -38,7 +38,7 @@ None of our versions had been tuned on those pull requests.
 - Both found all 50 high-severity bugs.
 - Rebuilding the pipeline for the 5.6 models did help. It found 9.7 points more than our released version.
 - Changing only the model names did not. On a smaller test the price more than doubled, and the bug count went from 50 to 52 of 66.
-- Our checking stages caught far fewer false claims on newer models, and they were still about 41% of the price.
+- In samples we checked, our later stages caught far fewer false claims on the 5.6 models. They were still about 41% of the price.
 
 We have not shown why one model in one pass did as well.
 The built-in review ran on Opus 5.6 and most of our agents ran on Sonnet 5.6, so the model and the design are mixed together.
