@@ -109,7 +109,7 @@ Claude Code's own cost estimate at API prices had a median of $4.97 per review, 
 <!-- bench:cost:end -->
 
 On a subscription, the review counts against your plan's usage instead.
-Larger changes take longer and cost more ([run history](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/bench/README.md#measurement-history)).
+Larger changes take longer and cost more ([run history](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/bench/README.md#measurement-history)).
 
 ## How it reviews
 
@@ -131,7 +131,7 @@ The gap hunter works within a fixed read budget.
 A coverage file saved beside the report records the changed code it did not reach.
 It does not run when the specialists' findings already cover every change.
 
-The security reviewer runs on Opus, a judgment call that the [routing research](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/docs/research/artifacts/12-model-routing-for-code-review.md) explains.
+The security reviewer runs on Opus, a judgment call that the [routing research](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/docs/research/artifacts/12-model-routing-for-code-review.md) explains.
 The session rates each changed file's risk.
 When every file is low risk and the change is under 50 lines, the plugin offers a light review.
 A light review runs only `bug-detector` and `security-reviewer`, with no gap hunter.
@@ -164,7 +164,7 @@ The older ones drop one severity level, though never below medium for a confirme
 When a PR or MR with a posted review gets new commits, an interactive run offers to review only what changed.
 If the earlier reviewed commit is no longer in the branch history, it runs a full review instead.
 
-[How it works](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/docs/how-it-works.md) shows the full design, stage by stage.
+[How it works](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/docs/how-it-works.md) shows the full design, stage by stage.
 
 ## What it posts
 
@@ -199,7 +199,7 @@ It needs the workflow rule above plus permission to run git, `gh` or `glab`, and
 
 The plugin reads project rules as prose from `REVIEW.md`, `CLAUDE.md`, `AGENTS.md`, and `QODO.md`.
 No `REVIEW.md` is required, and it holds rules only, not settings.
-The [authoring guide](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/docs/review-md-authoring.md) covers writing rules.
+The [authoring guide](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/docs/review-md-authoring.md) covers writing rules.
 
 ## What it runs, reads, and sends
 
@@ -243,7 +243,7 @@ A second judge, `claude-opus-5-5`, scored the same comments as a check.
 
 Eleven of the PRs ran on a pre-release build.
 The fixes made after it matter only for reviews with more than 40 findings, and the four PRs that large were rerun after the fixes.
-Only the reruns count, and the [run history](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/bench/README.md#measurement-history) lists what changed between the builds.
+Only the reruns count, and the [run history](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/bench/README.md#measurement-history) lists what changed between the builds.
 <!-- bench:results:end -->
 
 The benchmark lists only some of each PR's real problems.
@@ -252,12 +252,12 @@ The plugin runs on Anthropic models, so the main judge comes from OpenAI and onl
 The second judge scored the plugin higher, and we have not measured whether that is same-vendor bias.
 
 We run the benchmark by hand, not on every release.
-The [run history](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/bench/README.md#measurement-history) lists the runs behind these numbers, and the [method](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/bench/MEASUREMENT.md) describes the scoring.
+The [run history](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/bench/README.md#measurement-history) lists the runs behind these numbers, and the [method](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/bench/MEASUREMENT.md) describes the scoring.
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/CONTRIBUTING.md) for setup, architecture, and checks.
-[AGENTS.md](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/AGENTS.md) holds the repository rules and [docs/research](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.0/docs/research/README.md) the design evidence.
+Start with [CONTRIBUTING.md](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/CONTRIBUTING.md) for setup, architecture, and checks.
+[AGENTS.md](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/AGENTS.md) holds the repository rules and [docs/research](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/docs/research/README.md) the design evidence.
 Report bugs and ask questions in [issues](https://github.com/liatrio-labs/claude-code-gauntlet/issues).
 
 ## License
