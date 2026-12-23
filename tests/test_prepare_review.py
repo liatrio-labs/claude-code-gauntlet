@@ -259,7 +259,8 @@ def test_an_unattended_small_review_reports_the_scope_it_gets(
     policy, pull, prepare, headless, monkeypatch
 ):
     monkeypatch.setenv("CODE_GAUNTLET_TRIVIAL_SCOPE", policy)
-    collected = prepare("collect", "--target", "pr", "--pr", URL)
+    (pull.tree / "app.txt").write_text("changed\n", encoding="utf-8")
+    collected = prepare("collect", "--target", "local")
     assert finish(prepare, collected, risk="low")["scope"] == policy
 
 
