@@ -8,18 +8,26 @@ hostile build script. It is not a boundary for code written to attack this harne
 """
 
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
+from contextlib import suppress
+from itertools import chain
 from pathlib import Path
 
 __all__ = [
+    "AGENT_POINTERS",
     "ISOLATION_ENV",
+    "OAUTH_TOKEN_VAR",
     "OPT_OUT",
+    "OUTRANKING_CREDENTIAL_VARS",
     "IsolationError",
     "confine",
     "isolation_mode",
     "own_objects",
+    "settle",
 ]
 
 SANDBOX = "/usr/bin/sandbox-exec"
@@ -27,6 +35,18 @@ OPT_OUT = "BENCH_ALLOW_OPEN_DISK"
 # A subscription login brings its claude.ai connectors into headless sessions.
 ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
 _MCP_TOOLS = "mcp__*"
+# Each names a process of the operator's that would act for whoever connects.
+AGENT_POINTERS = ("SSH_AUTH_SOCK", "SSH_AGENT_PID", "TMUX", "TMUX_PANE")
+# Claude Code tries these in order, then an ``apiKeyHelper``, the OAuth token and the keychain login.
+# One left in a subscription run's environment would bill elsewhere without a word.
+OUTRANKING_CREDENTIAL_VARS = (
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_API_KEY",
+)
+OAUTH_TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
 # Language runtimes and their shims, which agents run and read for library behaviour.
 _RUNTIMES = (
     ".local/share/uv",
@@ -49,17 +69,17 @@ _PROFILE = """(version 1)
 (allow file-read-data {readable})
 (deny file-read-data {closed})
 (allow file-read-data (subpath (param "HARNESS")) {mirrors})
-(allow file-read-data file-write* {writable})
+(allow file-read-data file-write* {writable} {login_keychain})
 (deny file-read-data file-write* {hidden})
 (deny file-write-unlink {roots} {kept} (literal (param "CONFIG_LINK")))
-(deny file-write* (literal (param "KEYCHAIN_LINK")))
-(deny network-outbound (subpath (param "OPERATOR")) {sockets})
+(deny file-write* (literal (param "KEYCHAIN_LINK")) {steering})
+(deny network-outbound (remote unix-socket))
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(deny job-creation)
 (deny appleevent-send)
 (deny lsopen)
 (deny process-exec {launchers})
 """
-# A container daemon or an SSH agent would act for the review with the operator's rights.
-_SOCKETS = '(literal "/private/var/run/docker.sock") (regex #"^/private/tmp/com[.]apple[.]launchd")'
 _LAUNCHERS = (
     "/bin/launchctl",
     "/usr/bin/open",
@@ -67,6 +87,15 @@ _LAUNCHERS = (
     "/usr/bin/crontab",
     "/usr/bin/at",
 )
+
+
+# Claude Code reads these at startup, so one review's edit would steer the next.
+_STEERS_LOGIN = (
+    "([^/]*settings[^/]*[.]json|CLAUDE[^/]*[.]md"
+    "|(agents|commands|hooks|rules|output-styles|skills|plugins)(/|$))"
+)
+# All a review may write in the home that later reviews share: a tool may run anything else there.
+_HOME_SCRATCH = ("tmp", ".cache", ".local/state", "Library/Caches")
 
 
 class IsolationError(RuntimeError):
@@ -86,6 +115,9 @@ def isolation_mode(base_env):
 
 
 def _deny_mcp(cmd):
+    """No tool servers: neither a connector's tools nor a server an earlier review registered."""
+    if "--strict-mcp-config" not in cmd:
+        cmd = [cmd[0], "--strict-mcp-config", *cmd[1:]]
     if "--disallowedTools" in cmd:
         at = cmd.index("--disallowedTools") + 1
         return [*cmd[:at], f"{cmd[at]},{_MCP_TOOLS}", *cmd[at + 1 :]]
@@ -114,10 +146,33 @@ def own_objects(env, worktree, folder):
     env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = found.stdout.strip()
 
 
+def _any_case(pattern):
+    """``pattern`` for a disk that ignores case, which the sandbox's own matching does not."""
+    return re.sub(r"[A-Za-z]", lambda m: f"[{m[0].lower()}{m[0].upper()}]", pattern)
+
+
+def settle(proc, *folders, keep=()):
+    """End what a review left running, then clear the way for the harness's own writes.
+
+    The harness works unconfined in ``folders``, so a link would take its writes elsewhere and a
+    pipe would block its reads.
+    """
+    with suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    keep = {Path(path).resolve() for path in keep}
+    walks = (os.walk(Path(folder).resolve()) for folder in folders)
+    for parent, inner, files in chain.from_iterable(walks):
+        inner[:] = [name for name in inner if Path(parent, name) not in keep]
+        for name in (*inner, *files):
+            path = Path(parent, name)
+            if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                path.unlink(missing_ok=True)
+
+
 def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     """The command that runs ``cmd`` with no MCP tool and no file outside this review.
 
-    ``work`` lists the folders the review writes, beside its isolated home and login. The git
+    ``work`` lists the folders the review writes, beside its login and its home's scratch. The git
     ``mirrors`` behind the worktree are read-only, because the harness runs git in them later.
     ``plugin`` is readable except for its bench folder and history, which hold the answer keys;
     the harness code stays readable for the pinned `gh` stand-in. ``hidden`` closes files inside
@@ -137,17 +192,26 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     if env.get("GH_CONFIG_DIR"):
         readable.append(Path(env["GH_CONFIG_DIR"]))
     roots = [Path(path) for path in work]
-    for path in roots:
+    scratch = [home / name for name in _HOME_SCRATCH]
+    for path in (*roots, *scratch, *(path.parent for path in scratch)):
         if path.is_symlink():
             raise IsolationError(
                 f"{path} is a link, so a review could aim it anywhere."
             )
-    writable = [*roots, Path(env["HOME"]), Path(env["CLAUDE_CONFIG_DIR"])]
+    for path in scratch:
+        path.mkdir(parents=True, exist_ok=True)
+    writable = [*roots, *scratch, Path(env["CLAUDE_CONFIG_DIR"])]
     keychains = Path(env["HOME"]) / "Library" / "Keychains"
-    if keychains.is_symlink():
-        # A borrowed login lives there, and Claude Code saves its refreshed token back.
-        writable.append(operator / "Library" / "Keychains")
+    login_keychain = ""
+    signs_in = not any(map(env.get, (*OUTRANKING_CREDENTIAL_VARS, OAUTH_TOKEN_VAR)))
+    if keychains.is_symlink() and signs_in:
+        # A borrowed login lives there, and Claude Code saves its refreshed token back. The
+        # system writes that through lock and temporary files beside it.
+        login_keychain = '(regex (param "LOGIN_KEYCHAIN"))'
+    config = Path(env["CLAUDE_CONFIG_DIR"]).resolve()
     params = {
+        "STEERS_LOGIN": f"^{re.escape(str(config))}/{_any_case(_STEERS_LOGIN)}",
+        "LOGIN_KEYCHAIN": f"^{re.escape(str(operator))}/Library/Keychains/([.]fl|login[.]keychain-db)",
         "OPERATOR": operator,
         "HARNESS": Path(__file__).resolve().parent,
         # Other sessions keep scratch files here; the review gets its own through the env.
@@ -165,15 +229,16 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     profile = _PROFILE.format(
         readable=rules("R", readable),
         closed=rules("C", [plugin / n for n in ("bench", ".git", ".claude", ".env")]),
-        mirrors=rules("M", [mirrors]),
+        mirrors=rules("M", [mirrors, home]),
         writable=rules("W", writable),
         hidden=rules("H", [*hidden, plugin / ".env"]),
         # A renamed folder would leave these path rules behind.
         roots=rules("D", roots).replace("(subpath", "(literal"),
-        kept=rules("K", [home, home / "Library", env["CLAUDE_CONFIG_DIR"]]).replace(
+        kept=rules("K", [home, *scratch, env["CLAUDE_CONFIG_DIR"]]).replace(
             "(subpath", "(literal"
         ),
-        sockets=_SOCKETS,
+        login_keychain=login_keychain,
+        steering='(regex (param "STEERS_LOGIN"))',
         launchers=" ".join(f'(literal "{path}")' for path in _LAUNCHERS),
     )
     defines = [

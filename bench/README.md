@@ -360,8 +360,14 @@ runs and this repository's `bench/` folder, with the answer keys and `bench/.env
 it. Elsewhere a run refuses to start unless `BENCH_ALLOW_OPEN_DISK=1` is set, which suits a
 disposable machine that holds nothing private. `run.json` records the choice as `isolation`.
 
-Reviews that share a login also share its home: the session records and temp files of the others
-stay readable. Give runs separate `BENCH_CLAUDE_HOME` folders where that matters.
+A review cannot connect to a Unix-domain socket, such as an SSH agent, Docker or tmux, except for
+name lookup. Services listening on localhost and macOS system services stay reachable. The login's
+settings, skills and plugins are read-only while it runs, and it writes only scratch and cache
+folders in its home. A run that signs in through the macOS keychain opens the login keychain file,
+because Claude Code keeps its login there.
+
+Reviews that share a login also share its home: the session records, temp files and tool caches of
+the others stay readable, and a later review can load what an earlier one cached. Give runs separate `BENCH_CLAUDE_HOME` folders where that matters.
 
 ### Why subscription mode strips env vars
 
