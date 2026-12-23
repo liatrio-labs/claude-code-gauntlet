@@ -119,11 +119,9 @@ function isPriorReviewDetector(args) {
 export const DERIVE_WHEN = deepFreeze({
   lightEligible: {
     holds: (args) => computeLightEligible(args.riskTable, args.changedLines),
-    describe: `every changed file is low risk and fewer than ${LIGHT_SCOPE_MAX_CHANGED_LINES} lines changed`,
   },
   priorReviewDetector: {
     holds: isPriorReviewDetector,
-    describe: '`reviewScope.detector` is an object',
   },
 });
 

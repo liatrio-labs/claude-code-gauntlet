@@ -15,7 +15,6 @@ from tests.support.git_diff import git, init_git_repo
 from tests.support.shell import bash_executable
 
 REPO = Path(__file__).resolve().parents[1]
-NONCE = "0123456789abcdef"
 
 _PYTHON = r"(?:\b(?:python3?|py)|\{python\})"
 _QUOTED_PYTHON = re.compile(
@@ -261,12 +260,6 @@ def test_placeholder_scan_flags_program_text_and_spares_argv(
     assert _placeholder_program_lines(text) == expected
 
 
-POSIX_FAKES = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="the fake python3 and forge CLIs are shebang scripts",
-)
-
-
 def test_skill_and_reference_shell_blocks_have_no_jq():
     offenders = []
     root = REPO / "skills/code-gauntlet"
@@ -277,6 +270,37 @@ def test_skill_and_reference_shell_blocks_have_no_jq():
     assert offenders == []
 
 
+def test_shipped_preparation_keeps_a_pasted_url_out_of_the_shell(tmp_path):
+    if shutil.which(bash_executable()) is None:
+        pytest.skip("Bash is required to run the shipped commands")
+    text = (REPO / "skills/code-gauntlet/references/preparation.md").read_text(
+        encoding="utf-8"
+    )
+    collect, for_pull, *_ = (
+        body for _, body in _shell_fences(text) if "prepare_review.py" in body
+    )
+    block = collect[: collect.index('"${PYTHON[@]}" "{plugin_root}')] + for_pull
+    for name, value in {
+        "{plugin_root}": REPO.as_posix(),
+        "{target_args}": "--target pr --pr -",
+        "<number or URL exactly as given>": "$(touch ran)`touch ran`&touch ran;'",
+    }.items():
+        assert name in block
+        block = block.replace(name, value)
+    script = tmp_path / "block.sh"
+    script.write_text(block, encoding="utf-8", newline="\n")
+    result = subprocess.run(
+        [bash_executable(), script.as_posix()],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    receipt = json.loads(result.stdout.splitlines()[-1])
+    assert receipt["status"] == "failed", receipt
+    assert [path.name for path in tmp_path.iterdir()] == ["block.sh"]
+
+
 @pytest.mark.parametrize("target", ["local", "branch"])
 def test_shipped_preparation_takes_a_change_to_the_args(target, tmp_path, monkeypatch):
     if shutil.which(bash_executable()) is None:
@@ -285,7 +309,7 @@ def test_shipped_preparation_takes_a_change_to_the_args(target, tmp_path, monkey
     checkout.mkdir()
     init_git_repo(checkout, monkeypatch)
     monkeypatch.delenv("CODE_GAUNTLET_HEADLESS", raising=False)
-    # Windows forbids some of these characters in a file name, but not in a ref.
+    # Quotes, backticks and substitutions that Windows also accepts in a file name.
     branch = "topic/$(id)`id`'caf\u00e9)("
     changed = "it's $(id) `id`.txt"
     (checkout / changed).write_text("one\n", encoding="utf-8")
@@ -300,7 +324,7 @@ def test_shipped_preparation_takes_a_change_to_the_args(target, tmp_path, monkey
     text = (REPO / "skills/code-gauntlet/references/preparation.md").read_text(
         encoding="utf-8"
     )
-    collect, for_branch, finish = (
+    collect, _, for_branch, finish = (
         body for _, body in _shell_fences(text) if "prepare_review.py" in body
     )
     if target == "branch":
@@ -344,7 +368,7 @@ def test_shipped_preparation_takes_a_change_to_the_args(target, tmp_path, monkey
         {
             "{python}": values["python"],
             "{state_path}": collected["state_path"],
-            "{the answer as JSON}": json.dumps(answer),
+            "{the answer as one line of JSON}": json.dumps(answer),
         },
     )
     assert finished["status"] == "ready"

@@ -3,6 +3,9 @@
 import json
 
 import pytest
+from gauntlet.incremental import incremental_diff
+
+from tests.support.git_diff import git, init_git_repo
 
 
 @pytest.mark.parametrize(
@@ -34,3 +37,20 @@ def test_incremental_diff_reports_git_failure(tmp_path, invoke):
     assert result.stdout == b""
     assert result.stderr.startswith(b"incremental_diff: git diff failed (exit ")
     assert len(result.stderr.splitlines()) == 1
+
+
+def test_incremental_diff_takes_a_path_literally(tmp_path, monkeypatch):
+    init_git_repo(tmp_path, monkeypatch)
+    for name in ("app[1].txt", "app1.txt"):
+        (tmp_path / name).write_bytes(b"old\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "base")
+    since = git(tmp_path, "rev-parse", "HEAD")
+    for name in ("app[1].txt", "app1.txt"):
+        (tmp_path / name).write_bytes(b"new \xff\n")
+    git(tmp_path, "commit", "-qam", "change")
+    monkeypatch.chdir(tmp_path)
+    diff = incremental_diff(["app[1].txt"], since)
+    assert diff.count(b"diff --git") == 1
+    assert b"app[1].txt" in diff
+    assert b"+new \xff" in diff

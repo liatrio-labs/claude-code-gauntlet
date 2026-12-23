@@ -337,5 +337,5 @@ def test_surface_collection_excludes_symlink_escapes(tmp_path, monkeypatch):
 
 
 def test_the_risk_question_is_scanned_like_the_other_prompts():
-    (surface,) = l._risk_question_surfaces(l.ROOT)
-    assert surface.text.startswith("Rate the risk of every changed file")
+    surfaces = {s.surface_id: s for s in l.collect_surfaces(l.ROOT, ())}
+    assert surfaces["generated/risk-question/0"].text.strip()

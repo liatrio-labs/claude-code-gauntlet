@@ -247,7 +247,7 @@ _REGISTRY_FIELDS = (
 
 
 def load_registry(repo_root: str) -> Mapping[str, Any]:
-    """Import the live schemas and keep finding and waist required lists distinct."""
+    """Import the live schemas."""
     fields = ",".join(_REGISTRY_FIELDS)
     node_src = (
         "Promise.all(["

@@ -326,9 +326,7 @@ export function validateArgs(args, descriptors = KNOB_REGISTRY) {
   // Reject caller-stamped agentFlags so scope cannot have a second authority alongside riskTable and scopeAnswer.
   if (args.agentFlags !== undefined) {
     errors.push('agentFlags is no longer accepted — the pipeline derives dimension flags itself from ' +
-      'riskTable/scopeAnswer (issue #24). Stamp riskTable (the Phase 2e per-file risk ' +
-      'classification) and, only when the light/full gate asked, scopeAnswer; do not stamp ' +
-      'agentFlags.');
+      'riskTable/scopeAnswer (issue #24). Pass the args from prepare_review.py unchanged; do not stamp agentFlags.');
   }
   // Require the risk path set to match the diff: missing entries leave files unclassified,
   // while extra entries describe a different or stale diff.

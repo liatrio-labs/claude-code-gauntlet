@@ -1621,7 +1621,7 @@ function resolveReadPlan(lines, chars, maxLineChars, chunks, version) {
       + 'every agent got the count-free "read until a Read returns no further content" wording instead of the exact '
       + 'Read calls covering the file. A Read can return part of a file '
       + 'with no truncation notice, and an agent that stops there reviews only what it saw. Stamp contextLines, '
-      + 'contextChars, contextMaxLineChars, contextReadPlanVersion and contextReadChunks from the Phase 2 step that writes the context file.' };
+      + 'contextChars, contextMaxLineChars, contextReadPlanVersion and contextReadChunks from the args prepare_review.py printed.' };
   }
   const measured = version === 1 ? chunkReadPlan(lines, chunks) : { reason: version === undefined
     ? (chunks === undefined ? 'contextReadPlanVersion and contextReadChunks were not stamped' : 'contextReadPlanVersion was not stamped')
@@ -2139,11 +2139,9 @@ function isPriorReviewDetector(args) {
 const DERIVE_WHEN = deepFreeze({
   lightEligible: {
     holds: (args) => computeLightEligible(args.riskTable, args.changedLines),
-    describe: `every changed file is low risk and fewer than ${LIGHT_SCOPE_MAX_CHANGED_LINES} lines changed`,
   },
   priorReviewDetector: {
     holds: isPriorReviewDetector,
-    describe: '`reviewScope.detector` is an object',
   },
 });
 function deriveWhenHolds(descriptor, args, gates = DERIVE_WHEN) {
@@ -6509,9 +6507,7 @@ function validateArgs(args, descriptors = KNOB_REGISTRY) {
   }
   if (args.agentFlags !== undefined) {
     errors.push('agentFlags is no longer accepted — the pipeline derives dimension flags itself from ' +
-      'riskTable/scopeAnswer (issue #24). Stamp riskTable (the Phase 2e per-file risk ' +
-      'classification) and, only when the light/full gate asked, scopeAnswer; do not stamp ' +
-      'agentFlags.');
+      'riskTable/scopeAnswer (issue #24). Pass the args from prepare_review.py unchanged; do not stamp agentFlags.');
   }
   if (args.riskTable !== undefined) {
     if (!Array.isArray(args.riskTable)) {

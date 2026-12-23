@@ -247,6 +247,21 @@ def test_a_branch_review_compares_with_its_merge_base(pull, prepare):
     assert_accepted(args)
 
 
+def test_a_missing_branch_fails_without_moving_the_checkout(pull, prepare):
+    before = git(pull.tree, "rev-parse", "HEAD")
+    receipt = prepare("collect", "--target", "branch", stdin=b"gone\nmain\n", code=1)
+    assert receipt["status"] == "failed"
+    assert git(pull.tree, "rev-parse", "HEAD") == before
+
+
+def test_a_model_override_is_disclosed(pull, prepare, headless, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SUBAGENT_MODEL", "chosen")
+    collected = prepare("collect", "--target", "pr", "--pr", "-", stdin=URL.encode())
+    assert "every reviewer runs on chosen" in " ".join(
+        finish(prepare, collected)["disclosures"]
+    )
+
+
 def test_an_unattended_run_never_moves_the_checkout(pull, prepare, headless):
     git(pull.tree, "switch", "-q", "main")
     receipt = prepare("collect", "--target", "pr", "--pr", URL, code=1)
@@ -369,6 +384,7 @@ def test_a_missing_pull_request_is_asked_about_or_follows_the_policy(
     if outcome == "ask":
         option, cancel = receipt["ask"]["options"]
         assert cancel["argument"] is None
+        assert "HTTP 404" in receipt["ask"]["question"]
         receipt = prepare(
             "collect", "--target", "pr", "--pr", URL, *option["argument"].split()
         )

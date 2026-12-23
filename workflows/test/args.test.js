@@ -50,8 +50,7 @@ const REJECTION_ROWS = [
   ] },
   { name: 'agent flags', input: (a) => { a.agentFlags = {}; }, expected: [
     "agentFlags is no longer accepted \u2014 the pipeline derives dimension flags itself from riskTable/scopeAnswer " +
-      "(issue #24). Stamp riskTable (the Phase 2e per-file risk classification) and, only when the light/full gate " +
-      "asked, scopeAnswer; do not stamp agentFlags.",
+      "(issue #24). Pass the args from prepare_review.py unchanged; do not stamp agentFlags.",
   ] },
   { name: 'policy provider',
     input: (a) => { a.policy.provider = "aws"; },

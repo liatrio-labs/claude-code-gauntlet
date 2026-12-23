@@ -61,7 +61,7 @@ function resolveReadPlan(lines, chars, maxLineChars, chunks, version) {
       + 'every agent got the count-free "read until a Read returns no further content" wording instead of the exact '
       + 'Read calls covering the file. A Read can return part of a file '
       + 'with no truncation notice, and an agent that stops there reviews only what it saw. Stamp contextLines, '
-      + 'contextChars, contextMaxLineChars, contextReadPlanVersion and contextReadChunks from the Phase 2 step that writes the context file.' };
+      + 'contextChars, contextMaxLineChars, contextReadPlanVersion and contextReadChunks from the args prepare_review.py printed.' };
   }
   const measured = version === 1 ? chunkReadPlan(lines, chunks) : { reason: version === undefined
     ? (chunks === undefined ? 'contextReadPlanVersion and contextReadChunks were not stamped' : 'contextReadPlanVersion was not stamped')

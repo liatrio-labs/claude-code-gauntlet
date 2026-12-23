@@ -144,7 +144,8 @@ class AskOption(TypedDict):
 
 
 class Ask(TypedDict):
-    """A person's choice. The caller repeats the call with the option's argument."""
+    """A person's choice. The caller adds the option's argument and repeats the call,
+    or ends the review when the option has none."""
 
     id: Literal["pull_not_found", "draft", "prior_review", "scope"]
     header: str
@@ -414,12 +415,12 @@ def _find_pull(
             raise
         if config["mode"] == "interactive":
             notes.add(f"pull request lookup failed: {exc}")
-            number = args.pr.rstrip("/").rsplit("/", 1)[-1]
+            name = f"PR #{args.pr}" if args.pr.isdigit() else args.pr
+            reason = " ".join(str(exc).split())[:300]
             raise _ask(
                 "pull_not_found",
                 "PR Not Found",
-                f"Could not find PR #{number} on this repository. The PR may not "
-                "exist, or the number may be wrong. How should I proceed?",
+                f"Could not read {name}: {reason}. How should I proceed?",
                 (
                     "--target local",
                     "Proceed as local review",
@@ -635,6 +636,10 @@ def collect(args: argparse.Namespace, notes: _Notes) -> dict[str, object]:
         except OSError as exc:
             raise CliError(f"cannot enter --repo-root: {exc}", 2) from exc
     names = _branch_names() if args.target == "branch" else None
+    if args.pr == "-":
+        args.pr = read_stdin_bytes().decode("utf-8", "replace").strip()
+        if not args.pr:
+            raise CliError("stdin must hold the pull request number or URL", 2)
     if args.target in _PLATFORMS and args.pr is None:
         raise CliError("--pr is required for a pr or mr target", 2)
     if args.target not in _PLATFORMS and args.pr is not None:
@@ -926,7 +931,9 @@ _collect = commands.add_parser("collect", help="collect inputs and ask for risks
 _collect.add_argument(
     "--target", required=True, choices=("pr", "mr", "branch", "local")
 )
-_collect.add_argument("--pr", help="PR/MR number or full URL")
+_collect.add_argument(
+    "--pr", help="PR/MR number or full URL, or - to read it from stdin"
+)
 _collect.add_argument("--repo-root", help="a directory in the checkout to review")
 _collect.add_argument("--output-dir")
 _collect.add_argument(

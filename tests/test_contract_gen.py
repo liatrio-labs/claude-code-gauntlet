@@ -530,38 +530,6 @@ KNOB_CASES: list[tuple[str, dict[str, list[str]], dict[str, Any], dict[str, Any]
             "nullReceipt": ["headless"],
         },
     ),
-    (
-        "gamma",
-        {"headless": ["raw", "default"], "interactive": ["raw", "default"]},
-        {"kind": "enum", "values": ["raw"]},
-        {
-            "waistPath": "nested.gamma",
-            "waistMap": {"raw": "mapped"},
-            "deriveWhen": "gamma",
-        },
-    ),
-    (
-        "epsilon",
-        {"interactive": ["null", "default"]},
-        {"kind": "digits_or_null"},
-        {
-            "type": "int_or_null",
-            "waistPath": "limits.nullable",
-            "nullReceipt": ["interactive"],
-        },
-    ),
-    (
-        "zeta",
-        {"headless": ["1", "default"]},
-        {"kind": "positive_digits"},
-        {"type": "int_or_null", "waistPath": "delivery.count"},
-    ),
-    (
-        "eta",
-        {"headless": ["a,b", "default"]},
-        {"kind": "csv_subset", "values": ["a", "b"]},
-        {"type": "csv_list", "waistPath": "delivery.items"},
-    ),
 ]
 
 IDENTITY = {

@@ -18,8 +18,8 @@ project rule files.
 
 | The user gave | `{target_args}` |
 | --- | --- |
-| A PR or MR number, or its URL | `--target pr --pr {ref}` on GitHub, `--target mr --pr {ref}` on GitLab |
-| Nothing, or "review" | The current branch's PR or MR, from `gh pr view --json number` or `glab mr view --output json`. When there is none, `--target local`. |
+| A PR or MR number, or its URL | `--target pr --pr -` on GitHub, `--target mr --pr -` on GitLab |
+| Nothing, or "review" | The current branch's PR or MR, from `gh pr view --json number` or `glab mr view --output json`, as in the row above. When there is none, `--target local`. |
 | A branch | `--target branch` |
 | Local, staged or uncommitted changes | `--target local` |
 
@@ -51,9 +51,17 @@ Store `python` from the first line as one of `python3`, `python`, or `py -3`.
 Substitute `{python}` with those fixed argv words in every later command; quote each word separately.
 Pass `--python "{python}"` to the awaiter.
 
-For a branch, send the branch and its base on stdin, one a line. The base is the repository's
-default branch unless the user chose one. End the block with this in place of its last line, never
-inside `$( )`:
+Names and URLs go on stdin, where the shell cannot read them as code. For a PR or MR, end the block
+with this in place of its last line, never inside `$( )`:
+
+```bash
+"${PYTHON[@]}" "{plugin_root}/scripts/prepare_review.py" collect --python "${PYTHON[*]}" {target_args} <<'CODE_GAUNTLET~PR'
+<number or URL exactly as given>
+CODE_GAUNTLET~PR
+```
+
+For a branch, end it with this instead. The base is the repository's default branch unless the user
+chose one:
 
 ```bash
 "${PYTHON[@]}" "{plugin_root}/scripts/prepare_review.py" collect --python "${PYTHON[*]}" --target branch <<'CODE_GAUNTLET~BRANCH'
@@ -92,12 +100,12 @@ If the user answers with another PR number, start again with that number.
 ## Rate the files and build the args
 
 Answer the receipt's `risk_question`: follow its `prompt`, read the diff at `diff_path`, and return
-an object that fits `answer_schema`. Then send the answer on stdin, with `{state_path}` from the
-same receipt:
+an object that fits `answer_schema`. Then send the answer on stdin as one line of JSON, with
+`{state_path}` from the same receipt:
 
 ```bash
 {python} "{plugin_root}/scripts/prepare_review.py" finish --state "{state_path}" <<'CODE_GAUNTLET_RISKS'
-{the answer as JSON}
+{the answer as one line of JSON}
 CODE_GAUNTLET_RISKS
 ```
 
