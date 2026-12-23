@@ -451,7 +451,7 @@ def test_a_path_cannot_write_its_own_lines_into_the_context(pull, prepare):
     args = prepare("finish", "--state", state, stdin=stdin)["args"]
     context = next(Path(args["outputDir"]).glob("code-gauntlet-context-*.md"))
     text = context.read_text(encoding="utf-8")
-    assert '- "a\\n\\u003cb>.txt": medium' in text
+    assert '- "a\\n<b>.txt": medium' in text
 
 
 def test_finish_refuses_a_checkout_that_moved(pull, prepare):

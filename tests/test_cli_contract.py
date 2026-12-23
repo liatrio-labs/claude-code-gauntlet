@@ -874,7 +874,7 @@ def _assert_recorded(name, case, returncode, stdout, tmp_path):
         actual.pop("discoveryPlanRef")
         for key, value in measured.items():
             assert actual.pop(key) == value
-            wanted.pop(key)
+            assert wanted.pop(key) == value
         assert actual == wanted
         return
     actual = normalize(stdout, tmp_path)

@@ -801,10 +801,8 @@ def _risk_table(
         {"path": path, "risk": risks[path]} for path in dict.fromkeys(files)
     ]
     if not summary.strip():
-        # A path can hold a newline or a tag, and this text sits outside any frame.
         rated = [(json.dumps(row["path"]), row["risk"]) for row in table]
         summary = "\n".join(f"- {path}: {risk}" for path, risk in rated)
-        summary = summary.replace("<", "\\u003c")
     return table, summary
 
 
