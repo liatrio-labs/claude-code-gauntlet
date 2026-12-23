@@ -2,6 +2,37 @@
 
 <!-- version list -->
 
+## v4.5.2 (2026-12-23)
+
+### Bug Fixes
+
+- Deliver confirmed findings that quote a repository path
+  ([#656](https://github.com/liatrio-labs/claude-code-gauntlet/pull/656),
+  [`2cf31ba`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/2cf31ba901e4f4f31612c206c43d7c0f2b853f5d))
+
+### Chores
+
+- Frame the risk summary like the other context sections
+  ([#653](https://github.com/liatrio-labs/claude-code-gauntlet/pull/653),
+  [`bceee01`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/bceee010a17a7236fc95d442e0a5e1ca6a96f62e))
+
+### Documentation
+
+- Mark the project finished and publish what it found
+  ([#654](https://github.com/liatrio-labs/claude-code-gauntlet/pull/654),
+  [`f55923d`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f55923d38540150e75bde373ad6c6e6fb3f65089))
+
+- Publish what readers need to rerun the final test
+  ([#655](https://github.com/liatrio-labs/claude-code-gauntlet/pull/655),
+  [`75764c9`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/75764c9d2a05a74d868779255fe9ef078b7e83f4))
+
+### Refactoring
+
+- Prepare reviews with the shared command
+  ([#652](https://github.com/liatrio-labs/claude-code-gauntlet/pull/652),
+  [`09aedd3`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/09aedd3a50703ec8812f31042e668d5cdc5d75f3))
+
+
 ## v4.5.1 (2026-12-23)
 
 ### Bug Fixes
