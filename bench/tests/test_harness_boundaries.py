@@ -16,6 +16,7 @@ from bench.tests.test_run_cli import fake_ensure_mirror, fake_make_worktree
 
 @dataclass(frozen=True, slots=True)
 class FakeProcess:
+    pid = 2**22  # Past the highest process id, so ending its group reaches nothing.
     output: str
     returncode: int = 0
 

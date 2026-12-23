@@ -71,7 +71,7 @@ test('a changed request, a missing call, an extra call and a changed result each
 test('a record with an incomplete request is refused', async () => {
   const recorded = await record();
   delete recorded.calls[0].schema;
-  assert.match((await replay(recorded)).result.failures[0], /does not hold its whole request/);
+  assert.match((await replay(recorded)).result.error, /does not hold its whole request/);
 });
 
 test('bad usage exits 2', async () => {

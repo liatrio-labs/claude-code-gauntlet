@@ -73,9 +73,9 @@ function findProgram(name) {
 }
 
 // A host with a local shell can use this as its `runScript`.
-export function runScript({ argv: [command, ...args], cwd, outputPath }, { timeout = 600_000 } = {}) {
+export function runScript({ argv: [command, ...args], cwd, outputPath }, { timeout = 600_000, signal } = {}) {
   return new Promise((done, fail) => {
-    execFile(findProgram(command), args, { cwd, timeout, maxBuffer: SCRIPT_MAX_BUFFER }, (error, stdout, stderr) => {
+    execFile(findProgram(command), args, { cwd, timeout, signal, maxBuffer: SCRIPT_MAX_BUFFER }, (error, stdout, stderr) => {
       if (error && !Number.isInteger(error.code)) return fail(error);
       let output = null;
       if (outputPath) try { output = readFileSync(resolve(cwd, outputPath), 'utf8'); } catch { /* the script wrote no file */ }

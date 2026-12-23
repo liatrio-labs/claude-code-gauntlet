@@ -85,6 +85,7 @@ test('a rule the strict form cannot say is reported', () => {
   const branch = { type: 'object', properties: { a: { type: 'string' } } };
   assert.equal(toStrict({ oneOf: [branch] }).lossy, false);
   assert.equal(toStrict({ oneOf: [branch], not: { required: ['a'] } }).lossy, true);
+  assert.deepEqual(toStrict({ enum: ['low'] }).schema, { type: 'string', enum: ['low'] });
   assert.throws(() => toStrict({ type: 'object', properties: { open: { type: 'object' } } }), /no strict form/);
 });
 

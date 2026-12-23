@@ -2,6 +2,68 @@
 
 <!-- version list -->
 
+## v4.5.1 (2026-12-23)
+
+### Bug Fixes
+
+- **runner**: Let preparation see a linked output folder and refuse it
+  ([#649](https://github.com/liatrio-labs/claude-code-gauntlet/pull/649),
+  [`f577e56`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f577e5635f9c7602fcc8cddc8d56380b413988aa))
+
+### Chores
+
+- **bench**: Close local sockets and shared settings to a review
+  ([#651](https://github.com/liatrio-labs/claude-code-gauntlet/pull/651),
+  [`d493f15`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/d493f15d0045a10eddbae4357c8b4804cdaa401d))
+
+- **runner**: Give replay the same guard against a planted link
+  ([#649](https://github.com/liatrio-labs/claude-code-gauntlet/pull/649),
+  [`f577e56`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f577e5635f9c7602fcc8cddc8d56380b413988aa))
+
+- **runner**: Keep a relative PATH entry from running the repository's programs
+  ([#649](https://github.com/liatrio-labs/claude-code-gauntlet/pull/649),
+  [`f577e56`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f577e5635f9c7602fcc8cddc8d56380b413988aa))
+
+- **runner**: Never write a review through a planted link
+  ([#649](https://github.com/liatrio-labs/claude-code-gauntlet/pull/649),
+  [`f577e56`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f577e5635f9c7602fcc8cddc8d56380b413988aa))
+
+- **runner**: Refuse a used folder before preparing, and stop scripts too
+  ([#649](https://github.com/liatrio-labs/claude-code-gauntlet/pull/649),
+  [`f577e56`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f577e5635f9c7602fcc8cddc8d56380b413988aa))
+
+- **runner**: Review a change with one terminal command
+  ([#649](https://github.com/liatrio-labs/claude-code-gauntlet/pull/649),
+  [`f577e56`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/f577e5635f9c7602fcc8cddc8d56380b413988aa))
+
+
+## v4.5.0 (2026-12-23)
+
+### Bug Fixes
+
+- Check an output link that leads back into the checkout
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+- Recognise a planted output link on Windows
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+- Refuse any output link that sits inside the checkout
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+- Tighten what the preparation command shows and refuses
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+### Features
+
+- Add one preparation command for every host
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+
 ## v4.4.3 (2026-12-22)
 
 ### Bug Fixes

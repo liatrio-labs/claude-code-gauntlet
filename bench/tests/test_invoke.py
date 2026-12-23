@@ -26,6 +26,7 @@ import pytest
 from bench.runner import invoke
 from bench.runner.costs import parse_costs
 from bench.runner.invoke import InvokeResult, build_env, invoke_review
+from bench.runner.isolation import IsolationError
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -228,6 +229,31 @@ def test_a_half_written_login_file_is_read_again(tmp_path):
     assert set(saved) == {"oauthAccount", "projects"}
 
 
+def test_workflow_records_come_only_from_the_login(tmp_path):
+    projects = tmp_path / "config" / "projects"
+    outside = tmp_path / "outside"
+    for folder in (projects / "own", outside):
+        folder.mkdir(parents=True)
+        (folder / "wf_1.json").write_text("{}", encoding="utf-8")
+    (projects / "linked").symlink_to(outside)
+    (projects / "own" / "wf_2.json").symlink_to(outside / "wf_1.json")
+    os.mkfifo(projects / "own" / "wf_3.json")
+    invoke.collect_workflow_records(tmp_path, tmp_path / "pr")
+    assert [p.name for p in (tmp_path / "pr" / "workflows").iterdir()] == ["wf_1.json"]
+
+
+@pytest.mark.parametrize("name", [".claude.json", ".bench-config.lock"])
+def test_a_link_in_the_shared_login_is_refused(tmp_path, name):
+    private = tmp_path / "private.json"
+    private.write_text('{"mine": 1}', encoding="utf-8")
+    login = tmp_path / "login"
+    login.mkdir()
+    (login / name).symlink_to(private)
+    with pytest.raises(IsolationError):
+        invoke._seed_trust(login, tmp_path / "wt")
+    assert private.read_text(encoding="utf-8") == '{"mine": 1}'
+
+
 def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
     login = tmp_path / "login"
     login.mkdir()
@@ -250,6 +276,43 @@ def test_a_linked_login_folder_signs_the_child_in_without_any_token(tmp_path):
     )
     keychains = Path(env["HOME"]) / "Library" / "Keychains"
     assert keychains.exists() == (Path.home() / "Library" / "Keychains").is_dir()
+
+
+def test_build_env_drops_the_pointers_to_the_operators_agents(tmp_path):
+    pointers = ("SSH_AUTH_SOCK", "SSH_AGENT_PID", "TMUX", "TMUX_PANE")
+    ambient = dict.fromkeys(pointers, "/a/socket")
+    env = build_env(PR, tmp_path / "runs" / "r1", {**ambient, "ANTHROPIC_API_KEY": "k"})
+    assert not set(pointers) & set(env)
+
+
+def test_output_a_review_swapped_for_a_link_fails_the_review(tmp_path, monkeypatch):
+    run_dir = tmp_path / "workspace" / "runs" / "r1"
+    raw = run_dir / invoke.pr_dir_name(PR) / "raw.json"
+    outside = tmp_path / "outside.json"
+    outside.write_text('{"type": "result", "result": "mine"}', encoding="utf-8")
+    claude = tmp_path / "bin" / "claude"
+    claude.parent.mkdir()
+    claude.write_text(
+        '#!/bin/sh\n[ "$1" = --version ] && echo "9.9.9 (Claude Code)" && exit\n'
+        f'ln -sf "{outside}" "{raw}"\n',
+        encoding="utf-8",
+    )
+    claude.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{claude.parent}{os.pathsep}{os.environ['PATH']}")
+    (tmp_path / "wt").mkdir()
+    review = invoke_review(
+        tmp_path / "wt", PR, run_dir, timeout_s=30, tool="deep-review-v3"
+    )
+    assert review.status != "ok"
+    assert not raw.exists()
+
+
+def test_a_review_runs_the_operators_installed_runtimes(tmp_path):
+    runtimes = tmp_path / "operator" / ".local" / "share" / "mise"
+    runtimes.mkdir(parents=True)
+    ambient = {"HOME": str(tmp_path / "operator"), "ANTHROPIC_API_KEY": "k"}
+    env = build_env(PR, tmp_path / "runs" / "r1", ambient)
+    assert env["MISE_DATA_DIR"] == str(runtimes)
 
 
 def test_the_wait_script_looks_in_the_temp_folder_a_review_uses(tmp_path):
@@ -664,7 +727,7 @@ class BuildEnvChildAuthTest(InvokeTestBase):
         self.assertEqual(invoke.AUTH_MODES, ("api", "subscription"))
         self.assertEqual(invoke.OAUTH_TOKEN_VAR, "CLAUDE_CODE_OAUTH_TOKEN")
         self.assertEqual(
-            invoke._OUTRANKING_CREDENTIAL_VARS,
+            invoke.OUTRANKING_CREDENTIAL_VARS,
             (
                 "CLAUDE_CODE_USE_BEDROCK",
                 "CLAUDE_CODE_USE_VERTEX",
@@ -1730,7 +1793,7 @@ class ChildProcessCredentialEnvTest(InvokeTestBase):
         self.assertEqual(result.status, "ok", result.reason)
         return json.loads(self.env_file.read_text(encoding="utf-8"))
 
-    # Spelled out rather than read from invoke._OUTRANKING_CREDENTIAL_VARS: a test that
+    # Spelled out rather than read from invoke.OUTRANKING_CREDENTIAL_VARS: a test that
     # iterates the list it is checking passes vacuously the moment that list is emptied,
     # which is exactly the regression it exists to catch.
     MUST_NOT_REACH_CHILD = (
@@ -1751,7 +1814,7 @@ class ChildProcessCredentialEnvTest(InvokeTestBase):
         # Keeps the hardcoded list above honest in the other direction: if the chain grows
         # a source, the production constant and this test must both learn about it.
         self.assertEqual(
-            sorted(invoke._OUTRANKING_CREDENTIAL_VARS),
+            sorted(invoke.OUTRANKING_CREDENTIAL_VARS),
             sorted(self.MUST_NOT_REACH_CHILD),
         )
 
