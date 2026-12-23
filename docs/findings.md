@@ -14,7 +14,7 @@ No version of Code Gauntlet had been tuned on them. Each reviewer read each pull
 - **Built-in review** is Claude Code's `/code-review` at high effort on Opus 5.6.
 - **Gauntlet, rebuilt** is the full pipeline changed for the 5.6 models. It was never released.
 - **Gauntlet, one reviewer** is a slimmer variant with one general reviewer in place of the specialists. It was never released.
-- **Gauntlet v4.0** is the version released in November 2026, on the 5.5 models.
+- **Gauntlet v4.0** is the version released in November 2026, on the 5.5 models. The run used patch release 4.1.5.
 
 | Reviewer | Known bugs found | 95% range | Found, second judge | List price per review | Median minutes | Comments per PR | False claims |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -25,8 +25,7 @@ No version of Code Gauntlet had been tuned on them. Each reviewer read each pull
 
 The main judge, `gpt-6.2-sol`, decided which bugs were found. The second judge, `claude-opus-5-5`, scored the same comments as a check.
 Prices are what the models would cost at list price.
-A false claim is a comment that both judges, reading the full repository, found untrue.
-Only comments that matched no known bug were checked for that.
+A false claim is a comment that both judges, reading the full repository, found untrue in whole or in part.
 Times depend on how busy the service was, so read them as approximate.
 
 ![Known bugs found, list price and time per review, as in the table above.](assets/final-result.png)
@@ -46,8 +45,22 @@ A range that includes zero means the difference could be luck.
 The built-in review and the rebuilt pipeline are therefore tied.
 Both beat v4.0, and those gains are larger than chance explains.
 
-The rebuilt pipeline made fewer false claims, 2 against 9, with the same number of comments.
-That suggests it is more careful, but the counts are too small to be sure.
+### False claims
+
+| Reviewer | Comments | Matched no known bug | Flagged by the main judge | Also flagged by the second |
+| --- | --- | --- | --- | --- |
+| Built-in review | 803 | 540 | 121 | 9 |
+| Gauntlet, rebuilt | 803 | 534 | 46 | 2 |
+| Gauntlet, one reviewer | 594 | 361 | 21 | 2 |
+| Gauntlet v4.0 | 472 | 248 | 55 | 8 |
+
+The main judge read every comment that matched no known bug, with the full repository open.
+The second judge then read the ones it flagged. We count a comment as a false claim only when both agree.
+
+By that count the rebuilt pipeline made fewer false claims than the built-in review, 2 against 9, which is too few to be sure of.
+The main judge alone flagged many more, and there the gap is wider: 46 against 121, from the same number of comments.
+Most were comments it called partly wrong, and the second judge usually disagreed.
+So the rebuilt pipeline looks more careful about details, but the judges do not agree on how much.
 
 ### Which bugs were found
 
@@ -65,7 +78,7 @@ The built-in review alone found 24, the rebuilt pipeline alone found 16, and bot
 Some of the known bugs were first raised by AI reviewers, including an earlier Claude Code review.
 The last row counts only the 203 that were also found another way, and the order is the same.
 
-You can print these tables from the committed data with `python3 bench/final_test.py`.
+You can [check these tables or rerun the test](../bench/README.md#check-or-rerun-the-final-test) from the data and code in this repository.
 
 ## Changing the model names was not enough
 
@@ -194,8 +207,8 @@ Qodo found nearly as many bugs with far fewer comments. It posted under six per 
 - A current model may have seen these pull requests and their fixes in training.
 - Prices are list prices for the models. We did not compare other vendors' prices.
 - The final test says nothing about security bugs on their own. We built two [security sets](../bench/README.md#the-bug-sets) and did not use them for this result.
-- The script that checked for false claims was a one-off and is not in this repository. Its counts are in the [result data](../bench/final-test/results.json).
-- Some early reviews in the final test ran before the framework kept each review to its own folders: 40 of the built-in review's and 21 of v4.0's.
+- The script that checked for false claims was a one-off and is not in this repository. Its verdict on each comment is in the [data](../bench/final-test/comments.jsonl).
+- Some early reviews in the final test ran before the framework kept each review to its own folders: 40 of the built-in review's and 21 of v4.0's. We checked their records and found no web request, and no outside file that shaped a finding.
 
 ## Sources
 

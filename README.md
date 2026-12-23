@@ -58,7 +58,7 @@ You can use it on a reviewer of your own.
 | [Two judges](bench/README.md#how-a-test-works) | One from OpenAI and one from Anthropic, scored separately so neither maker grades its own work alone |
 | [A sealed run](bench/README.md#keeping-the-test-fair) | Each review sees the code as it was, without the fix, later comments or your own settings |
 | [Tuning and held-out parts](bench/README.md#keeping-the-test-fair) | Pull requests you may tune on, kept apart from the ones that decide |
-| [The final test's data](bench/final-test/results.json) | Every pull request, bug, judge decision, price and time behind the chart above |
+| [The final test's data](bench/README.md#check-or-rerun-the-final-test) | Every comment, judge decision, price and time behind the chart above, and the code of the two unreleased versions |
 
 This prints the final test's tables from the committed data, with no key and no install:
 
@@ -66,7 +66,7 @@ This prints the final test's tables from the committed data, with no key and no 
 python3 bench/final_test.py
 ```
 
-The [framework guide](bench/README.md) explains how it works and how to run a review through it.
+The [framework guide](bench/README.md) explains how it works, how to run a review through it, and how to rerun the final test.
 
 ## How the plugin worked
 

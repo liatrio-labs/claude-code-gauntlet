@@ -14,8 +14,11 @@ The final test's data is in this folder. This prints its tables with no key, no 
 python3 bench/final_test.py
 ```
 
-[`final-test/results.json`](final-test/results.json) lists 123 pull requests.
-For each one it gives the known bugs, then what each of four reviewers found, posted, cost and took.
+Add `--pr` and one of the test's pull requests to read its known bugs next to every comment each reviewer posted:
+
+```bash
+python3 bench/final_test.py --pr https://github.com/cline/cline/pull/5955
+```
 
 ## How a test works
 
@@ -68,8 +71,11 @@ You need the `claude` and `gh` commands signed in, [`uv`](https://docs.astral.sh
 Reviews and judging both cost money. Start with a few pull requests.
 
 ```bash
-cp bench/.env.example bench/.env   # then add your keys, as the comments in the file say
+cp bench/.env.example bench/.env   # then add your keys
 ```
+
+Put `ANTHROPIC_API_KEY` in that file for the reviews. Judging also needs `OPENAI_API_KEY` for the main judge.
+A Vercel `AI_GATEWAY_API_KEY` reaches both judges and can take its place.
 
 This runs Claude Code's built-in review on three pull requests from the tuning part:
 
@@ -87,6 +93,61 @@ python3 bench/results.py RUN_ID
 Give `results.py` two or more run IDs to compare them.
 Leave out the three `--anchor`, `--child-model` and `--child-effort` options to run Code Gauntlet itself.
 
+## Check or rerun the final test
+
+You can check our numbers without running anything. [`final-test/`](final-test) holds:
+
+- [`results.json`](final-test/results.json): for each of the 123 pull requests, its known bugs, and what each reviewer found, posted, cost and took.
+- [`comments.jsonl`](final-test/comments.jsonl): all 2,672 comments, with the bugs each judge matched them to and whether each claim held up.
+- Three `.patch` files: the exact code of the Code Gauntlet versions we tested, two of which were never released.
+
+To run the test again, use Claude Code 2.1.354 if you can, because that is the version we used.
+The built-in review needs no patch:
+
+```bash
+python3 bench/run.py --tier held-out --anchor code-review --child-model claude-opus-5-6 --child-effort high
+```
+
+Each Code Gauntlet version is a patch on the same commit. This sets up the rebuilt pipeline in a folder of its own:
+
+```bash
+git worktree add -b final-rebuilt ../gauntlet-rebuilt 749545c98caa07f2e1c282f50c9fd983b0dcb144
+cp bench/.env ../gauntlet-rebuilt/bench/.env
+git -C ../gauntlet-rebuilt apply --index "$PWD/bench/final-test/rebuilt.patch"
+git -C ../gauntlet-rebuilt commit -m "test: rebuilt pipeline"
+cd ../gauntlet-rebuilt
+python3 bench/run.py --tier held-out --child-model claude-sonnet-5-6 --child-effort low
+```
+
+The last two options set the session that starts the review. The reviewing agents' own models and effort are fixed in the code.
+
+| Reviewer | Patch | `--child-model` | List price, 123 reviews | Hours, one at a time |
+| --- | --- | --- | --- | --- |
+| Built-in review | none | `claude-opus-5-6` | about $70 | about 3 |
+| Gauntlet, rebuilt | [`rebuilt.patch`](final-test/rebuilt.patch) | `claude-sonnet-5-6` | about $590 | about 16 |
+| Gauntlet, one reviewer | [`one-reviewer.patch`](final-test/one-reviewer.patch) | `claude-sonnet-5-6` | about $300 | about 11 |
+| Gauntlet v4.0 | [`v4.0.patch`](final-test/v4.0.patch) | `claude-sonnet-5-5` | about $430 | about 14 |
+
+Then score each run with both judges, from the folder that ran it:
+
+```bash
+python3 bench/run.py --score-only RUN_ID
+python3 bench/run.py --score-only RUN_ID --judge claude-opus-5-5
+```
+
+Then print each run's table with `python3 bench/results.py RUN_ID`, in the folder that ran it, and compare the counts with ours.
+In our own scoring, judging came to roughly $0.10 a review for the main judge and $0.30 for the second.
+`--limit 10` keeps any of these runs to the first 10 pull requests, and `--shard 1/4` runs a quarter of them so that four runs can go side by side.
+Each shard gets its own table, so add up the bugs found and divide by 289.
+
+A rerun will not match ours exactly. Models answer differently each time, and the names we use for the models and judges do not pin a fixed version.
+Expect the shape to hold: a few points either way in bugs found, and a large gap in price.
+
+**Use a spare machine or a virtual machine for the patched versions.** The rebuilt pipeline and v4.0 have no sandbox of their own.
+Their agents run without permission prompts on other projects' code, and could read your files, your keys and the answer keys.
+We ran them inside a separate sandbox on our own machine, which later became the one built into this folder.
+The [limits](../docs/findings.md#limits) list the few reviews that ran before it was ready.
+
 ## Test a reviewer of your own
 
 The built-in review is one of two comparison reviewers, which the code calls anchors.
@@ -100,7 +161,7 @@ A reviewer that does not run through `claude -p` needs its own call in `runner/a
 
 | Path | What it is |
 | --- | --- |
-| [`final_test.py`](final_test.py), [`final-test/`](final-test/results.json) | The final test's tables and data |
+| [`final_test.py`](final_test.py), [`final-test/`](final-test) | The final test's tables, comments, judge decisions and tested code |
 | [`run.py`](run.py) | Runs reviews and scores them |
 | [`results.py`](results.py) | Compares scored runs |
 | [`grade.py`](grade.py) | Grades every comment against the code, whether or not it matches a known bug |
