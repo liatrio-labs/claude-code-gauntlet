@@ -222,7 +222,7 @@ def _ratio(count):
 # carry published metrics because aggregate ledger rows cannot select PRs within
 # a run; their source lanes bind the literals to an epoch's recorded runs.
 # Adding a future release is one more entry in this list, and the first entry is
-# what bench/publish_results.py writes into README.md and bench/README.md.
+# what bench/publish_results.py writes into docs/plugin.md and bench/REFERENCE.md.
 RELEASES = (
     {
         "label": "v4.0",
@@ -296,13 +296,13 @@ RELEASES = (
                 "Each lane pools the four PRs from its custom run at 3911db9e "
                 "with the other eleven PRs from its subset run at 3bab948e."
             ),
-            # Release-specific limits the README states under the results table.
+            # Release-specific limits the plugin guide states under the results table.
             readme_note=(
                 "Eleven of the PRs ran on a pre-release build.",
                 "The fixes made after it matter only for reviews with more than 40 "
                 "findings, and the four PRs that large were rerun after the fixes.",
                 "Only the reruns count, and the "
-                "[run history](bench/README.md#measurement-history) lists what "
+                "[run history](../bench/REFERENCE.md#measurement-history) lists what "
                 "changed between the builds.",
             ),
             # Release-specific notes the run history states under the lane table.

@@ -1,6 +1,7 @@
 # How Code Gauntlet works
 
-The [README](../README.md#how-it-reviews) gives the overview.
+The project is [finished](../README.md), and this page describes the last released design.
+The [plugin guide](plugin.md#how-it-reviews) gives the overview.
 This diagram follows one finding through every stage.
 It shows what each stage does to the finding, and whether code or an agent runs it.
 

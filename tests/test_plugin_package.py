@@ -75,6 +75,7 @@ def _source_files() -> dict[str, str]:
         "PRIVACY.md": "privacy\n",
         "SECURITY.md": "security\n",
         "docs/assets/code-gauntlet-banner.jpg": "jpg\n",
+        "docs/assets/final-result.png": "png\n",
         "docs/assets/pipeline-overview-light.svg": "<svg/>\n",
         "docs/guide.md": "guide\n",
         "tests/t.py": "",
@@ -389,6 +390,7 @@ def test_build_ships_the_allowlist_from_a_source_tree(tmp_path, source):
         *(".claude-plugin/icon.png", ".claude-plugin/plugin.json", "LICENSE"),
         *("PRIVACY.md", "README.md"),
         *("SECURITY.md", "agents/a.md", "docs/assets/code-gauntlet-banner.jpg"),
+        "docs/assets/final-result.png",
         "docs/assets/pipeline-overview-light.svg",
         *(
             "scripts/entry.py",

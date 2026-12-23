@@ -1,5 +1,8 @@
 # Measurement policy (canonical)
 
+> The project is finished, and this policy is kept as a record of how results were accepted.
+> The [framework guide](README.md) is the place to start.
+
 This is the in-repo home for the ratcheted measurement policy (Issue #28).
 Maintainer work-queue items link here rather than restating the tiers — see
 [`docs/maintainer-issues.md`](../docs/maintainer-issues.md).
@@ -33,7 +36,7 @@ gates on the owner running a measurement.
 `python3 bench/run.py --child-auth subscription` runs the review children on the
 owner's own Claude subscription capacity instead of the metered key, at no
 marginal cost. Mechanics, prerequisites, and cost-honesty rules:
-[`README.md` → Child auth modes](README.md#child-auth-modes).
+[`REFERENCE.md` → Child auth modes](REFERENCE.md#child-auth-modes).
 
 | Tier | Subscription? | Why |
 |------|---------------|-----|
@@ -48,7 +51,7 @@ Caveat on the "yes" rows: the first live subscription smoke has now run
 smoke`, 3 PRs sequential, `--child-auth subscription`). All 3 review children
 ran to completion under the subscription token — no watchdog timeout, no
 mid-run auth failure. N=1: what a usage-limit hit looks like in bench terms
-remains unobserved. See [`README.md` → Usage limits](README.md#usage-limits)
+remains unobserved. See [`REFERENCE.md` → Usage limits](REFERENCE.md#usage-limits)
 for the full record.
 
 Every ledger cost figure in this runbook is `auth_mode=api` spend. A
@@ -265,7 +268,7 @@ The code-simplifier watch-item drop relies on this fact surviving issue deletion
 The subscription entry is here for the same reason: it is the one idea the
 `--child-auth` work deferred rather than built, and it would otherwise live only
 in a closed issue. The observed failure mode, once a run shows one, belongs in
-[`README.md` → Usage limits](README.md#usage-limits).
+[`REFERENCE.md` → Usage limits](REFERENCE.md#usage-limits).
 
 ## Contributor rule
 
@@ -284,7 +287,7 @@ full, 66 gate); all (173, 73) and strict (139, 58) are descriptive reported line
 Scoring identity is independent of original review provenance. A golden correction
 requires rescoring every run of both arms on the same corrected epoch. Historical
 epoch scores remain recorded but do not enter active comparisons. Operating commands
-and file shapes live in [README.md](README.md).
+and file shapes live in [REFERENCE.md](REFERENCE.md).
 
 ## Populations and contamination
 
@@ -502,7 +505,7 @@ model treatment, time bounds and the requested PR set before mirror work. PRs ru
 sequentially. Resume and retry require the same window path, bytes and provenance.
 The plugin identity is the digest of tracked index entries under `.claude-plugin`,
 `agents`, `skills`, `workflows` and `scripts`; it is independent of HEAD and bench
-ledger changes. See [README.md](README.md#measurement-windows-and-immutable-attempts)
+ledger changes. See [REFERENCE.md](REFERENCE.md#measurement-windows-and-immutable-attempts)
 for the flags and artifact layout.
 
 A first non-ok attempt is invalid and retryable. A second non-ok attempt for the

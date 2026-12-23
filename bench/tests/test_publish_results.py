@@ -1,4 +1,4 @@
-"""The READMEs show the current release's numbers exactly as RELEASES records them."""
+"""The docs show the current release's numbers exactly as RELEASES records them."""
 
 import dataclasses
 import shutil
@@ -19,18 +19,18 @@ def _release(**changes):
     return {**current, "pooled": dataclasses.replace(current["pooled"], **changes)}
 
 
-def _copy_readmes(root):
+def _copy_docs(root):
     for name in publish_results.FILES:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(publish_results.REPO_ROOT / name, root / name)
 
 
-def test_committed_readmes_match_a_fresh_render():
+def test_committed_docs_match_a_fresh_render():
     assert publish_results.main(["--check"]) == 0
 
 
 def test_a_new_release_entry_republishes_every_span(tmp_path):
-    _copy_readmes(tmp_path)
+    _copy_docs(tmp_path)
     release = _release(
         claude_code="9.9.9",
         minutes={"median": 30.5, "low": 1.2, "high": 40.0},
@@ -46,11 +46,11 @@ def test_a_new_release_entry_republishes_every_span(tmp_path):
     assert publish_results.main(["--check"], root=tmp_path, releases=releases) == 1
     assert publish_results.main([], root=tmp_path, releases=releases) == 0
     assert publish_results.main(["--check"], root=tmp_path, releases=releases) == 0
-    readme = (tmp_path / "README.md").read_text(encoding="utf-8")
-    assert "it caught 91% of them" in readme
-    assert "| Measure | v9.9 |" in readme
-    assert "a median of 31 minutes, from 1 to 40" in readme
-    history = (tmp_path / "bench/README.md").read_text(encoding="utf-8")
+    guide = (tmp_path / "docs/plugin.md").read_text(encoding="utf-8")
+    assert "it caught 91% of them" in guide
+    assert "| Measure | v9.9 |" in guide
+    assert "a median of 31 minutes, from 1 to 40" in guide
+    history = (tmp_path / "bench/REFERENCE.md").read_text(encoding="utf-8")
     assert "Claude Code 9.9.9" in history
 
 
@@ -141,10 +141,10 @@ def test_a_single_lane_release_reads_as_one_run():
     ],
 )
 def test_a_bad_marker_exits_2_before_anything_is_written(tmp_path, capsys, text):
-    _copy_readmes(tmp_path)
-    (tmp_path / "bench/README.md").write_text(text, encoding="utf-8")
-    before = (tmp_path / "README.md").read_text(encoding="utf-8")
+    _copy_docs(tmp_path)
+    (tmp_path / "bench/REFERENCE.md").write_text(text, encoding="utf-8")
+    before = (tmp_path / "docs/plugin.md").read_text(encoding="utf-8")
     release = _release(claude_code="9.9.9")
     assert publish_results.main([], root=tmp_path, releases=(release,)) == 2
     assert "expected one bench:release span" in capsys.readouterr().err
-    assert (tmp_path / "README.md").read_text(encoding="utf-8") == before
+    assert (tmp_path / "docs/plugin.md").read_text(encoding="utf-8") == before

@@ -1,6 +1,10 @@
 # Contributing to claude-code-gauntlet
 
-Thanks for your interest in contributing! This guide explains how to set up your environment, follow our style and commit conventions, run tests and linters, and submit pull requests.
+> [!IMPORTANT]
+> Code Gauntlet is [finished](README.md), and nobody is working on new issues or pull requests.
+> You are welcome to fork it. This guide stays as the way to build, test and change the code.
+
+It explains how to set up your environment, follow the style and commit conventions, and run the tests and linters.
 
 ## Overview
 
