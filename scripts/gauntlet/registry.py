@@ -2008,6 +2008,7 @@ READ_PLAN_MAX_BYTES = 24000
 READ_PLAN_LINE_PREFIX_BYTES = 12
 READ_PLAN_MAX_LINES = 750
 READ_PLAN_MAX_CHUNKS = 2000
+LIGHT_SCOPE_MAX_CHANGED_LINES = 50
 DISCOVERY_REQUEST_CHARS = 1000
 DISCOVERY_RECEIPT_CHARS = 2048
 DISCOVERY_MAX_PARTS = 4
@@ -2031,24 +2032,26 @@ CONTEXT_RECEIPT_FIELDS = (
     "discoveryPlanRef",
 )
 SECRET_PATTERNS = (
-    "(?:(?<![a-z])|(?<=\\\\[nrt]))(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}",
+    "gh[pousr]_(?:[A-Za-z0-9.]{1,40}_)?eyJ[A-Za-z0-9_-]{10,}(?:\\.[A-Za-z0-9_-]+){0,2}",
+    "gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}",
     "(?:glpat|glrt|gldt|glptt|glcbt|glsoat|glimt|glft|glagent|gloas)-[A-Za-z0-9_-]{20,}(?:\\.[0-9a-z]{2}\\.[0-9a-z]{9}|\\.[0-9a-z]{9})?",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:AKIA|ASIA)(?![A-Z2-7]{9}EXAMPLE)[A-Z2-7]{16}(?![A-Za-z0-9])",
+    "(?:AKIA|ASIA)(?![A-Z2-7]{9}EXAMPLE)[A-Z2-7]{16}(?![A-Za-z0-9])",
     "(?:aws_secret_access_key|AWS_SECRET_ACCESS_KEY|[Ss]ecretAccessKey)[\"']?[ \\t]*[=:]>?[ \\t]*[\"']?(?![A-Za-z0-9/+]{30}EXAMPLEKEY)[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:xox[abeoprs]|xapp)-(?=[A-Za-z-]{0,20}[0-9])[A-Za-z0-9-]{20,}",
+    "(?:xox[abeoprs]|xapp)-(?=[A-Za-z-]{0,20}[0-9])[A-Za-z0-9-]{20,}",
     "https://hooks\\.slack\\.com/(?:services|workflows|triggers)/[A-Za-z0-9/]{30,}",
     "https://(?:[a-z]+\\.)?discord(?:app)?\\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,}",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{28})(?![A-Za-z0-9_-])",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))ya29\\.[A-Za-z0-9_-]{40,}",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,})",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))sk-(?:(?:ant|proj|svcacct|admin|or)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{32,})",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:xai-|gsk_|vck_|lin_api_)[A-Za-z0-9]{40,}",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:hf_[A-Za-z0-9]{34}|npm_[A-Za-z0-9]{36})(?![A-Za-z0-9])",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:pypi-AgEI[A-Za-z0-9_-]{50,}|dckr_[po]at_[A-Za-z0-9_-]{27,}|rubygems_[0-9a-f]{48})",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:do[opr]_v1_[0-9a-f]{64}|shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}|dapi[0-9a-f]{32}|glsa_[A-Za-z0-9]{32}_[0-9a-f]{8})(?![A-Za-z0-9])",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))(?:hvs\\.[A-Za-z0-9_-]{24,}|AGE-SECRET-KEY-1[A-Z0-9]{58})",
-    "(?:(?<![A-Za-z0-9])|(?<=\\\\[nrt]))eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{20,}",
+    "(?:AIza[A-Za-z0-9_-]{35}|GOCSPX-[A-Za-z0-9_-]{28})(?![A-Za-z0-9_-])",
+    "ya29\\.[A-Za-z0-9_-]{40,}",
+    "(?:(?:(?<![A-Za-z0-9])|(?<=\\\\[abefnrtv0])|(?<=\\\\[0-7]{3})|(?<=\\\\x[0-9A-Fa-f]{2})|(?<=\\\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})|(?<=[\\[;0-9]m))[sr]k_(?:live|test)_|[sr]k_(?:live|test)_(?=[A-Za-z_-]{0,60}[0-9])(?=[a-z0-9_-]{0,60}[A-Z]))[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9+/=]{24,}",
+    "sk-or-v1-[0-9a-f]{64}",
+    "(?:(?:(?<![A-Za-z0-9])|(?<=\\\\[abefnrtv0])|(?<=\\\\[0-7]{3})|(?<=\\\\x[0-9A-Fa-f]{2})|(?<=\\\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})|(?<=[\\[;0-9]m))sk-|sk-(?=(?:[a-z]+-)?(?=[A-Za-z_-]{0,60}[0-9])(?=[a-z0-9_-]{0,60}[A-Z])))(?:(?:ant|proj|svcacct|admin|or)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{32,})",
+    "(?:xai-|gsk_|vck_|lin_api_)[A-Za-z0-9]{40,}",
+    "(?:hf_[A-Za-z0-9]{34}|npm_[A-Za-z0-9]{36})(?![A-Za-z0-9])",
+    "(?:pypi-AgEI[A-Za-z0-9_-]{50,}|dckr_[po]at_[A-Za-z0-9_-]{27,}|rubygems_[0-9a-f]{48})",
+    "SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}",
+    "(?:do[opr]_v1_[0-9a-f]{64}|shp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}|dapi[0-9a-f]{32}|glsa_[A-Za-z0-9]{32}_[0-9a-f]{8})(?![A-Za-z0-9])",
+    "(?:hvs\\.[A-Za-z0-9_-]{24,}|AGE-SECRET-KEY-1[A-Z0-9]{58})",
+    "(?:eyJ[A-Za-z0-9_-]{10,1000}|(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{0,12}eyJ[A-Za-z0-9_-]{1001,})\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{20,}",
     "-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----(?:(?:[ \\t\\r\\n\"',>#*|-]|\\\\[nr]|//[ \\t]|[0-9]{1,6}[ \\t]*[|:]|\\+(?=[ \\t\\r\\n-]))|\\+?[A-Za-z][A-Za-z-]*: (?:(?!\\\\[nr])[^\\n])*(?:\\n|\\\\[nr]))*[A-Za-z0-9+/=]{16,}(?:(?:[ \\t\\r\\n\"',>#*|-]|\\\\[nr]|//[ \\t]|[0-9]{1,6}[ \\t]*[|:]|\\+(?=[ \\t\\r\\n-]))+[A-Za-z0-9+/=]{16,})*(?:(?:[ \\t\\r\\n\"',>#*|-]|\\\\[nr]|//[ \\t]|[0-9]{1,6}[ \\t]*[|:]|\\+(?=[ \\t\\r\\n-])){0,40}(?:[A-Za-z0-9+/=]{1,15}(?:[ \\t\\r\\n\"',>#*|-]|\\\\[nr]|//[ \\t]|[0-9]{1,6}[ \\t]*[|:]|\\+(?=[ \\t\\r\\n-])){0,40})?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)?",
 )
 JS_TRIM_CHARS = (

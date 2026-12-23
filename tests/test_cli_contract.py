@@ -418,6 +418,7 @@ MAIN_FAILURE = {
     "post_review": "{missing}",
     "render_fix_tasks": "{missing} --repo-root {missing}",
     "report_patches": "--output-dir {missing} --head-sha abcd",
+    "prepare_review": "finish --state {missing}",
     "resolve_branch": "",
     "resolve_config": "--target local --cwd {missing}",
     "resolve_pr_identity": f"--platform github --sha {FULL}",
@@ -498,6 +499,7 @@ SUCCESS = {
         f"--output-dir {{dir}} --head-sha {SHA}",
     ),
     "resolve_branch": ({}, ""),
+    "prepare_review": ({}, "collect --target local"),
     "resolve_config": ({}, "--target local --cwd {root} --plugin-root {root}"),
     "resolve_pr_identity": (
         {},
@@ -667,7 +669,7 @@ def scenario(name, case, tmp_path, *, shell_fixture=False):
 
         with pytest.MonkeyPatch.context() as patcher:
             patch_repo(directory, patcher)
-    if name == "resolve_branch":
+    if name in ("prepare_review", "resolve_branch"):
         stdin = b"one\ntwo\n" if case == "bad_input" else b"unknown-ref\n"
         if case == "success":
             subprocess.run(
@@ -689,6 +691,12 @@ def scenario(name, case, tmp_path, *, shell_fixture=False):
             ).stdout.strip()
             subprocess.run(
                 ["git", "update-ref", "refs/heads/tip", commit],
+                cwd=directory,
+                capture_output=True,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "symbolic-ref", "HEAD", "refs/heads/tip"],
                 cwd=directory,
                 capture_output=True,
                 check=True,
@@ -829,6 +837,7 @@ def rows():
             "stale_truncate",
             "write_shared_context",
             "report_patches",
+            "prepare_review",
             "resolve_branch",
             "resolve_pr_identity",
             "check_eligibility",

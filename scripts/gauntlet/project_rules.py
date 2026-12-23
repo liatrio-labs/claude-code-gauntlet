@@ -456,11 +456,6 @@ def _receipt(
     }
 
 
-def _emit(receipt: ProjectRulesReceipt) -> None:
-    sys.stdout.write(json.dumps(receipt) + "\n")
-    sys.stdout.flush()
-
-
 def build_parser() -> Parser:
     parser = Parser(
         prog="collect_project_rules",
@@ -475,26 +470,27 @@ def build_parser() -> Parser:
     return parser
 
 
-def _handle(args: argparse.Namespace) -> int:
+def collect_project_rules(
+    repo_root: str,
+    out: str,
+    changed_files: str | None = None,
+    *,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_total_bytes: int = DEFAULT_MAX_TOTAL_BYTES,
+    max_files: int = DEFAULT_MAX_FILES,
+) -> ProjectRulesReceipt:
+    """Write the rules file and return a receipt, on failure too."""
     collector = None
+    if not os.path.isdir(repo_root):
+        return _receipt(
+            ok=False,
+            out=out,
+            gaps=["project_rules_failed: --repo-root is not a directory"],
+        )
     try:
-        if not os.path.isdir(args.repo_root):
-            _emit(
-                _receipt(
-                    ok=False,
-                    out=args.out,
-                    gaps=["project_rules_failed: --repo-root is not a directory"],
-                )
-            )
-            return 1
-
-        changed = _load_changed_files(args.changed_files)
+        changed = _load_changed_files(changed_files)
         collector = RuleCollector(
-            args.repo_root,
-            args.max_file_bytes,
-            args.max_total_bytes,
-            args.max_files,
-            changed,
+            repo_root, max_file_bytes, max_total_bytes, max_files, changed
         )
 
         collect_sources(collector, changed)
@@ -506,29 +502,39 @@ def _handle(args: argparse.Namespace) -> int:
                 "project rules: none collected "
                 "(REVIEW.md, CLAUDE.md, AGENTS.md, QODO.md)\n"
             )
-        write_atomic(args.out, output, create_parents=True)
+        write_atomic(out, output, create_parents=True)
 
         ok, gaps = True, _gaps(collector)
     except Exception as exc:  # noqa: BLE001 - callers require a receipt on every path
         sys.stderr.write(f"collect_project_rules: {exc}\n")
         with suppress(Exception):
             write_atomic(
-                args.out,
+                out,
                 render(collector.sources) if collector else "",
                 create_parents=True,
             )
         ok, gaps = False, [f"project_rules_failed: {exc}"]
-    _emit(
-        _receipt(
-            ok=ok,
-            out=args.out,
-            collector=collector,
-            total_bytes=collector.total_bytes if ok and collector else 0,
-            truncated=collector.truncated if ok and collector else False,
-            gaps=gaps,
-        )
+    return _receipt(
+        ok=ok,
+        out=out,
+        collector=collector,
+        total_bytes=collector.total_bytes if ok and collector else 0,
+        truncated=collector.truncated if ok and collector else False,
+        gaps=gaps,
     )
-    return 0 if ok else 1
+
+
+def _handle(args: argparse.Namespace) -> int:
+    receipt = collect_project_rules(
+        args.repo_root,
+        args.out,
+        args.changed_files,
+        max_file_bytes=args.max_file_bytes,
+        max_total_bytes=args.max_total_bytes,
+        max_files=args.max_files,
+    )
+    sys.stdout.write(json.dumps(receipt) + "\n")
+    return 0 if receipt["ok"] else 1
 
 
 CLI = Command(parser=build_parser(), main=_handle)

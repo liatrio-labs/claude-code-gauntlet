@@ -630,5 +630,13 @@ def main() -> int:
     return CLI.invoke(sys.argv[1:])
 
 
+def detect(platform: Platform, pr_url: str, head_sha: str) -> PriorReviewWire:
+    return _handle(
+        CLI.parser.parse_args(
+            ["--platform", platform, f"--pr-url={pr_url}", f"--head-sha={head_sha}"]
+        )
+    )[0]
+
+
 # ASCII escaping keeps public marker names printable under any terminal encoding.
 CLI = Command(parser=_parser(), main=_handle, indent=2)

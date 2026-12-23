@@ -28,7 +28,7 @@ DEFERRED = (
 )
 
 
-def _truncate(output_dir: str, head_sha: str) -> int:
+def truncate(output_dir: str, head_sha: str) -> int:
     pattern = f"code-gauntlet-*-{head_sha}.*"
     paths = glob_under(output_dir, pattern)
     for done, path in enumerate(paths):
@@ -41,7 +41,11 @@ def _truncate(output_dir: str, head_sha: str) -> int:
                 f"{done} of {len(paths)} matching file(s) truncated before it",
                 2,
             ) from exc
-    print(f"truncated {len(paths)} file(s)")
+    return len(paths)
+
+
+def _report(args: argparse.Namespace) -> int:
+    print(f"truncated {truncate(args.output_dir, args.head_sha)} file(s)")
     return 0
 
 
@@ -51,7 +55,7 @@ def _execute(args: argparse.Namespace) -> int:
         raise CliError("--output-dir must be an existing directory", 2)
 
     if args.unconditional:
-        return _truncate(args.output_dir, args.head_sha)
+        return _report(args)
 
     detector = read_stdin_json_object()
 
@@ -63,7 +67,7 @@ def _execute(args: argparse.Namespace) -> int:
     if reviewed_at_current_head:
         print(DEFERRED)
         return 0
-    return _truncate(args.output_dir, args.head_sha)
+    return _report(args)
 
 
 parser = Parser(prog="stale_truncate", description=DESCRIPTION)

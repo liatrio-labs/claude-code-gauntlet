@@ -80,6 +80,7 @@ def test_shared_context_unexpected_failure_emits_receipt(monkeypatch, capsys, tm
         raise RuntimeError("probe")
 
     monkeypatch.setattr(shared_context, "_read_input", fail_read)
+    monkeypatch.setattr(shared_context, "read_stdin_bytes", lambda: b"risk")
     assert (
         shared_context.CLI.invoke(["--output-dir", str(tmp_path), "--head-sha", "abcd"])
         == 1

@@ -45,6 +45,15 @@ class RuntimeIdentity(TypedDict):
     repo_root: str
 
 
+class ConfigPayload(TypedDict):
+    mode: str
+    target: str | None
+    block: str
+    waist: ConfigWaist
+    resolved: dict[str, object]
+    identity: RuntimeIdentity
+
+
 class ResolverError(Exception):
     """An invalid configuration value that belongs to exit code 1."""
 
@@ -351,44 +360,46 @@ def build_parser() -> Parser:
     return parser
 
 
+def resolve_payload(
+    target: str | None, cwd: str | None = None, plugin_root: str | None = None
+) -> ConfigPayload:
+    named_root, plugin_root = plugin_root, os.path.realpath(plugin_root or PLUGIN_ROOT)
+    if not is_shell_safe_path(plugin_root):
+        raise ResolverSetupError(
+            "resolved plugin root contains shell-active or control characters; "
+            "install the plugin at a shell-safe path"
+        )
+    if named_root is not None and plugin_root != PLUGIN_ROOT:
+        raise ResolverSetupError("plugin root mismatch")
+    repo_root = _git_repo_root(os.path.realpath(cwd or os.getcwd()))
+    version = read_pipeline_version(plugin_root)
+    mode = (
+        "headless" if os.environ.get("CODE_GAUNTLET_HEADLESS") == "1" else "interactive"
+    )
+    result = resolve(mode, os.environ, target)
+    try:
+        identity: RuntimeIdentity = {
+            "pipeline_version": version,
+            "plugin_root": wire_path(plugin_root),
+            "repo_root": wire_path(repo_root),
+        }
+    except ValueError as exc:
+        raise ResolverSetupError(str(exc)) from exc
+    return {
+        "mode": mode,
+        "target": target,
+        "block": render_block(mode, result["configEcho"], identity),
+        "waist": result["waist"],
+        "resolved": result["resolved"],
+        "identity": identity,
+    }
+
+
 def _handle(args: argparse.Namespace) -> int:
     try:
-        cwd = os.path.realpath(args.cwd or os.getcwd())
-        plugin_root = os.path.realpath(args.plugin_root or PLUGIN_ROOT)
-        if not is_shell_safe_path(plugin_root):
-            raise ResolverSetupError(
-                "resolved plugin root contains shell-active or control characters; "
-                "install the plugin at a shell-safe path"
-            )
-        if args.plugin_root is not None and plugin_root != PLUGIN_ROOT:
-            raise ResolverSetupError("plugin root mismatch")
-        repo_root = _git_repo_root(cwd)
-        version = read_pipeline_version(plugin_root)
-        mode = (
-            "headless"
-            if os.environ.get("CODE_GAUNTLET_HEADLESS") == "1"
-            else "interactive"
-        )
-        result = resolve(mode, os.environ, args.target)
-        try:
-            identity: RuntimeIdentity = {
-                "pipeline_version": version,
-                "plugin_root": wire_path(plugin_root),
-                "repo_root": wire_path(repo_root),
-            }
-        except ValueError as exc:
-            raise ResolverSetupError(str(exc)) from exc
-        block = render_block(mode, result["configEcho"], identity)
-        payload = {
-            "mode": mode,
-            "target": args.target,
-            "block": block,
-            "waist": result["waist"],
-            "resolved": result["resolved"],
-            "identity": identity,
-        }
+        payload = resolve_payload(args.target, args.cwd, args.plugin_root)
         sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-        sys.stderr.write(block + "\n")
+        sys.stderr.write(payload["block"] + "\n")
         return 0
     except ResolverError as exc:
         sys.stderr.write(f"{exc}\n")

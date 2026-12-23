@@ -1205,7 +1205,8 @@ def test_a_url_names_its_own_repository_on_a_host_the_checkout_knows(
     forge.make_forge(platform).pull(ref)
     # glab already asks the checkout's own host.
     named = command if platform == "github" else re.sub(r" --hostname \S+", "", command)
-    assert calls.pop() == named.split()
+    assert calls == [named.split()]
+    calls.clear()
     known = "elsewhere.example.com"
     monkeypatch.setenv(
         "GH_HOST" if platform == "github" else "GITLAB_HOST", ref.web_origin

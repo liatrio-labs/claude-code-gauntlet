@@ -4,7 +4,9 @@ import re
 import secrets
 import sys
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import AnyStr, Literal, get_args
 
@@ -55,10 +57,42 @@ def _escape_attribute(value: str) -> str:
     )
 
 
+_RECORDED_IDS: ContextVar[Iterator[str] | None] = ContextVar(
+    "recorded_frame_ids", default=None
+)
+
+
+@contextmanager
+def replay_frame_ids(ids: Sequence[str]) -> Iterator[None]:
+    """Reuse a recorded run's frame ids, in the order it drew them.
+
+    A frame id stops reviewed text from closing its own block, so a live review must
+    never take its ids from here.
+    """
+    recorded = iter(ids)
+    token = _RECORDED_IDS.set(recorded)
+    try:
+        yield
+        if next(recorded, None) is not None:
+            raise ValueError("the recorded run drew more frame ids than this one")
+    finally:
+        _RECORDED_IDS.reset(token)
+
+
+def _frame_id() -> str:
+    recorded = _RECORDED_IDS.get()
+    if recorded is None:
+        return secrets.token_hex(16)
+    value = next(recorded, None)
+    if value is None or re.fullmatch(r"[0-9a-f]{32}", value) is None:
+        raise ValueError("the recorded frame ids ran out or are malformed")
+    return value
+
+
 def frame(
     tag: BlockTag, body: AnyStr, attrs: Mapping[str, str] | None = None
 ) -> AnyStr:
-    nonce = secrets.token_hex(16)
+    nonce = _frame_id()
     pairs = {**(attrs or {}), "id": nonce}
     rendered = "".join(f' {k}="{_escape_attribute(v)}"' for k, v in pairs.items())
     opening = f"<{tag}{rendered}>\n"
