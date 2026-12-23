@@ -476,8 +476,8 @@ def test_a_replay_repeats_a_run_only_with_exactly_its_frame_ids(
     clock = {"generated_at": "2026-01-02T03:04:05Z"}
     first, second = tmp_path / "collect.json", tmp_path / "finish.json"
     first.write_text(json.dumps({"nonce": "again", "frame_ids": []}), encoding="utf-8")
-    # A local review frames the layout, the regions, the facts and the diff.
-    ids = [f"{number:032x}" for number in range(4 + extra)]
+    # A local review frames the risks, the layout, the regions, the facts and the diff.
+    ids = [f"{number:032x}" for number in range(5 + extra)]
     second.write_text(json.dumps({**clock, "frame_ids": ids}), encoding="utf-8")
     collected = prepare("collect", "--target", "local", "--replay", str(first))
     receipt = prepare(
