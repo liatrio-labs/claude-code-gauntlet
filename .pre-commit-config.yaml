@@ -15,15 +15,17 @@ repos:
       - id: check-toml
       - id: check-json
       - id: check-added-large-files
+        # Every comment of the final test, kept as text so it can be read on GitHub.
+        exclude: "^bench/final-test/comments\\.jsonl$"
       # tests/fixtures/glab_diff/*.diff record another tool's output byte for byte.
       # trailing-whitespace strips the lone space a unified diff spells a blank context
       # line with; end-of-file-fixer is excluded so final newlines stay byte-exact.
       # test_fixture_blank_context_space and test_fixture_final_newline in
-      # tests/test_diff.py report a loss.
+      # tests/test_diff.py report a loss. The final test's patches must also apply as written.
       - id: end-of-file-fixer
-        exclude: "^tests/fixtures/glab_diff/.*\\.diff$"
+        exclude: "^tests/fixtures/glab_diff/.*\\.diff$|^bench/final-test/.*\\.patch$"
       - id: trailing-whitespace
-        exclude: "^tests/fixtures/glab_diff/.*\\.diff$"
+        exclude: "^tests/fixtures/glab_diff/.*\\.diff$|^bench/final-test/.*\\.patch$"
 
   - repo: https://github.com/igorshubovych/markdownlint-cli
     rev: v0.45.0

@@ -1,14 +1,41 @@
-"""The findings show the final test's tables exactly as its data gives them."""
+"""The findings and the committed final-test data agree with each other."""
 
 import pytest
 
 from bench import final_test
 
-RESULTS = final_test.load()
+RESULTS, COMMENTS = final_test.load(), final_test.load_comments()
+TABLES = final_test.tables(RESULTS, COMMENTS)
 
 
-@pytest.mark.parametrize("title", final_test.tables(RESULTS))
+@pytest.mark.parametrize("title", TABLES)
 def test_the_findings_match_the_committed_data(title):
-    findings = final_test.RESULTS.parents[2] / "docs" / "findings.md"
-    table = final_test.tables(RESULTS)[title]
-    assert f"\n\n{table}\n\n" in findings.read_text(encoding="utf-8")
+    findings = final_test.REPO_ROOT / "docs" / "findings.md"
+    assert f"\n\n{TABLES[title]}\n\n" in findings.read_text(encoding="utf-8")
+
+
+def test_every_result_follows_from_the_comments():
+    for pr in RESULTS["pull_requests"]:
+        for name, review in pr["reviews"].items():
+            mine = [
+                c
+                for c in COMMENTS
+                if (c["pull_request"], c["reviewer"]) == (pr["url"], name)
+            ]
+            both = [
+                c
+                for c in mine
+                if {c.get("claim_sol"), c.get("claim_opus")} <= set(final_test.FALSE)
+            ]
+            assert (len(mine), len(both)) == (
+                review["comments"],
+                review["false_claims"],
+            )
+            for judge in ("found_sol", "found_opus"):
+                assert sorted({i for c in mine for i in c[judge]}) == review[judge]
+
+
+def test_one_pull_request_can_be_read_with_its_comments(capsys):
+    comment = COMMENTS[0]
+    assert final_test.main(["--pr", comment["pull_request"]]) == 0
+    assert comment["text"] in capsys.readouterr().out

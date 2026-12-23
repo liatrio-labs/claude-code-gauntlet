@@ -1,23 +1,35 @@
 #!/usr/bin/env python3
-"""Print the final test's tables from its committed results. Reads one file, calls no model.
+"""Print the final test's tables from its committed data. Calls no model.
 
     python3 bench/final_test.py
+    python3 bench/final_test.py --pr https://github.com/cline/cline/pull/5955
 
-Each pull request lists its known bugs and, for each reviewer, which of them the two judges
-said it found, its comment count, false claims, list price and time.
+results.json lists each pull request's known bugs and, for each reviewer, which of them the
+two judges said it found, its comment count, false claims, list price and time.
+comments.jsonl holds every comment, the bugs each judge matched it to, and whether its claim
+held. With --pr, one pull request's bugs and comments are printed to read side by side.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import statistics
+import sys
 from collections.abc import Callable, Sequence
 from itertools import combinations
 from pathlib import Path
 from typing import TypedDict
 
-RESULTS = Path(__file__).resolve().parent / "final-test" / "results.json"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from bench.runner.epochs import load_epoch  # noqa: E402
+
+DATA = Path(__file__).resolve().parent / "final-test"
+FALSE = ("false", "partly_false")
 DRAWS, SEED = 5000, 625
 
 
@@ -42,14 +54,34 @@ class PullRequest(TypedDict):
     reviews: dict[str, Review]
 
 
+class Claims(TypedDict, total=False):
+    claim_sol: str
+    claim_opus: str
+
+
+class Comment(Claims):
+    pull_request: str
+    reviewer: str
+    path: str | None
+    line: int | None
+    text: str
+    found_sol: list[int]
+    found_opus: list[int]
+
+
 class Results(TypedDict):
     reviewers: dict[str, str]
     pull_requests: list[PullRequest]
 
 
-def load(path: Path = RESULTS) -> Results:
-    results: Results = json.loads(path.read_text(encoding="utf-8"))
+def load() -> Results:
+    results: Results = json.loads((DATA / "results.json").read_text(encoding="utf-8"))
     return results
+
+
+def load_comments() -> list[Comment]:
+    lines = (DATA / "comments.jsonl").read_text(encoding="utf-8").split("\n")
+    return [json.loads(line) for line in lines if line]
 
 
 def _table(header: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:
@@ -77,7 +109,7 @@ def found(prs: list[PullRequest], name: str, keep: Callable[[Bug], bool]) -> int
     )
 
 
-def tables(results: Results) -> dict[str, str]:
+def tables(results: Results, comments: list[Comment]) -> dict[str, str]:
     names, prs = results["reviewers"], results["pull_requests"]
     bugs = [bug for pr in prs for bug in pr["bugs"]]
     main = []
@@ -90,7 +122,7 @@ def tables(results: Results) -> dict[str, str]:
             return len(pr["reviews"][name]["found_sol"])
 
         low, high = _interval(prs, hits)
-        comments = sum(r["comments"] for r in reviews)
+        posted = sum(r["comments"] for r in reviews)
         main.append(
             (
                 label,
@@ -99,8 +131,8 @@ def tables(results: Results) -> dict[str, str]:
                 str(opus),
                 f"${statistics.fmean(r['price_usd'] for r in reviews):.2f}",
                 f"{statistics.median(r['seconds'] for r in reviews) / 60:.1f}",
-                f"{comments / len(prs):.1f}",
-                f"{sum(r['false_claims'] for r in reviews)} of {comments}",
+                f"{posted / len(prs):.1f}",
+                f"{sum(r['false_claims'] for r in reviews)} of {posted}",
             )
         )
     gaps = []
@@ -126,6 +158,19 @@ def tables(results: Results) -> dict[str, str]:
         "Low severity": lambda bug: bug["severity"] == "low",
         "Also found without a reviewer": lambda bug: bug["independent"],
     }
+    claims = []
+    for name, label in names.items():
+        mine = [c for c in comments if c["reviewer"] == name]
+        flagged = [c for c in mine if c.get("claim_sol") in FALSE]
+        claims.append(
+            (
+                label,
+                str(len(mine)),
+                str(sum("claim_sol" in c for c in mine)),
+                str(len(flagged)),
+                str(sum(c.get("claim_opus") in FALSE for c in flagged)),
+            )
+        )
     return {
         "Results": _table(
             (
@@ -143,6 +188,16 @@ def tables(results: Results) -> dict[str, str]:
         "Differences in known bugs found, in points": _table(
             ("Comparison", "Difference", "95% range"), gaps
         ),
+        "Comments with a false claim": _table(
+            (
+                "Reviewer",
+                "Comments",
+                "Matched no known bug",
+                "Flagged by the main judge",
+                "Also flagged by the second",
+            ),
+            claims,
+        ),
         "Known bugs found by group": _table(
             ("Group", "Known bugs", *names.values()),
             [
@@ -157,8 +212,47 @@ def tables(results: Results) -> dict[str, str]:
     }
 
 
-def main() -> int:
-    for title, table in tables(load()).items():
+def show(results: Results, comments: list[Comment], url: str) -> str:
+    """One pull request's known bugs, then every comment each reviewer posted on it."""
+    pr = next((p for p in results["pull_requests"] if p["url"] == url), None)
+    if pr is None:
+        raise SystemExit(
+            f"final_test: {url} is not one of the final test's pull requests"
+        )
+    text = {bug.bug_id: bug.comment for bug in load_epoch("aacr-v1").bugs}
+    parts = [f"# {url}", "## Known bugs"]
+    parts += [
+        f"{i}. [{bug['severity']}] {text[bug['id']]}"
+        for i, bug in enumerate(pr["bugs"])
+    ]
+    for name, label in results["reviewers"].items():
+        parts.append(f"## {label}")
+        for c in comments:
+            if (c["pull_request"], c["reviewer"]) != (url, name):
+                continue
+            verdicts = [
+                f"main judge: bugs {c['found_sol'] or 'none'}",
+                f"second judge: bugs {c['found_opus'] or 'none'}",
+            ]
+            if "claim_sol" in c:
+                verdicts.append(f"claim, main judge: {c['claim_sol']}")
+            if "claim_opus" in c:
+                verdicts.append(f"claim, second judge: {c['claim_opus']}")
+            parts.append(
+                f"### {c['path']}:{c['line']}\n({'; '.join(verdicts)})\n\n{c['text']}"
+            )
+    return "\n\n".join(parts)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Print the final test's results.")
+    parser.add_argument("--pr", metavar="URL", help="show one pull request's comments")
+    args = parser.parse_args(argv)
+    results, comments = load(), load_comments()
+    if args.pr:
+        print(show(results, comments, args.pr))
+        return 0
+    for title, table in tables(results, comments).items():
         print(f"{title}\n\n{table}\n")
     return 0
 
