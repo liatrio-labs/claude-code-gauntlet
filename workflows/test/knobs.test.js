@@ -204,10 +204,10 @@ const KNOB_DATA_ROWS = [
   ] },
   { name: 'interactive order', input: KNOB_REGISTRY.filter((d) => d.modes.includes('interactive')).map((d) => d.key),
     expected: ['model_tier', 'pr_comment_cap', 'delivery_tier'] },
-  { name: 'gate descriptions', input: Object.entries(DERIVE_WHEN).map(([name, row]) => [name, typeof row.holds, row.describe]),
+  { name: 'gates', input: Object.entries(DERIVE_WHEN).map(([name, row]) => [name, typeof row.holds]),
     expected: [
-      ['lightEligible', 'function', 'every changed file is low risk and fewer than 50 lines changed'],
-      ['priorReviewDetector', 'function', '`reviewScope.detector` is an object'],
+      ['lightEligible', 'function'],
+      ['priorReviewDetector', 'function'],
     ] },
 ];
 for (const { name, input, expected } of KNOB_DATA_ROWS) {

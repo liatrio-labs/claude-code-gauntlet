@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -212,6 +213,7 @@ def collect_surfaces(root: Path, generated_prompts) -> tuple[PromptSurface, ...]
             )
         )
     surfaces.extend(_shared_context_surfaces(root))
+    surfaces.extend(_risk_question_surfaces(root))
     surfaces.extend(_workflow_literal_surfaces(root))
     for surface in generated_prompts:
         if (
@@ -311,6 +313,27 @@ def _shared_context_surfaces(root: Path) -> tuple[PromptSurface, ...]:
     return (
         PromptSurface(
             "generated/shared-context/0", producer, producer, "shared-context", text
+        ),
+    )
+
+
+def _risk_question_surfaces(root: Path) -> tuple[PromptSurface, ...]:
+    producer = "scripts/gauntlet/prepare.py"
+    if not (root / producer).exists():
+        return ()
+    if not _safe(root, root / producer):
+        raise ValueError("unconfined risk question producer")
+    tree = ast.parse((root / producer).read_text(encoding="utf-8"))
+    (text,) = (
+        ast.literal_eval(node.value)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id == "RISK_PROMPT"
+    )
+    return (
+        PromptSurface(
+            "generated/risk-question/0", producer, producer, "risk-question", text
         ),
     )
 

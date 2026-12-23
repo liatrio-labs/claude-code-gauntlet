@@ -1302,7 +1302,7 @@ const UNMEASURED_GAP = 'context_unmeasured: no usable args.contextLines was stam
   + '\u2014 every agent got the count-free "read until a Read returns no further content" wording instead of the exact '
   + 'Read calls covering the file. A Read can return part of a file '
   + 'with no truncation notice, and an agent that stops there reviews only what it saw. Stamp contextLines, '
-  + 'contextChars, contextMaxLineChars, contextReadPlanVersion and contextReadChunks from the Phase 2 step that writes the context file.';
+  + 'contextChars, contextMaxLineChars, contextReadPlanVersion and contextReadChunks from the args prepare_review.py printed.';
 const AGGREGATE_GAP = 'context_plan_fallback: contextReadPlanVersion and contextReadChunks were not stamped; using the aggregate-based shared-context read plan.';
 const UNPLANNABLE_GAP = 'context_unplannable: contextReadPlanVersion and contextReadChunks were not stamped; the aggregate-based shared-context read plan exceeds the 2000-chunk allocation ceiling; using count-free read-to-end.';
 const VARIABLE_CHUNKS = Array.from({ length: 12 }, (_, i) => 100 + i);

@@ -58,11 +58,6 @@ IDENTITY_FENCES = {
     ],
     # Generate the prose mark too so a registry edit updates every identity surface.
     "skills/code-gauntlet/SKILL.md": ["chat_identity"],
-    "skills/code-gauntlet/references/phase2-triage.md": [
-        "pr_identity_fields",
-        "derived_waist_fields",
-    ],
-    "skills/code-gauntlet/references/phase1-preflight.md": ["derived_waist_fields"],
     "skills/code-gauntlet/references/headless-mode.md": ["headless_env_table"],
     "skills/code-gauntlet/references/phase8-delivery.md": ["permalink_formats"],
 }
@@ -186,7 +181,6 @@ _REGISTRY_FIELDS = (
     "discoveryTransportLimits: m.DISCOVERY_TRANSPORT_LIMITS",
     "discoveryAgentTypes: m.DISCOVERY_AGENT_TYPES",
     "required: m.FINDING_REQUIRED",
-    "waistRequired: m.REQUIRED",
     "canonicalFields: Object.keys(m.FINDING_PROP_TYPES)",
     "findingTypes: m.FINDING_PROP_TYPES",
     "verifyReferenceDescriptors: m.VERIFY_REFERENCE_DESCRIPTORS",
@@ -244,20 +238,16 @@ _REGISTRY_FIELDS = (
     " reporting: row.reporting, model: m.modelFor(type, {provider: 'bedrock'})}]; }))",
     "modelAliases: m.MODEL_ALIASES",
     "policyProviders: m.POLICY_PROVIDERS",
-    "prIdentityFields: m.PR_IDENTITY_FIELDS.map(f => ({name: f.name,"
-    " required: f.required, describe: f.describe}))",
     "permalinkTemplates: m.PERMALINK_TEMPLATES",
     "shaFullRe: m.SHA_FULL_RE.source",
     "webOriginRe: m.WEB_ORIGIN_RE.source",
     "knobs: a.KNOB_REGISTRY.map(d => ({...d}))",
     "knobKeys: a.KNOB_REGISTRY.map(d => Object.keys(d))",
-    "deriveWhen: Object.fromEntries(Object.entries(a.DERIVE_WHEN)"
-    ".map(([name, d]) => [name, d.describe]))",
 )
 
 
 def load_registry(repo_root: str) -> Mapping[str, Any]:
-    """Import the live schemas and keep finding and waist required lists distinct."""
+    """Import the live schemas."""
     fields = ",".join(_REGISTRY_FIELDS)
     node_src = (
         "Promise.all(["
@@ -1259,36 +1249,6 @@ def permalink_formats_body(identity: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def pr_identity_fields_body(identity: Mapping[str, Any]) -> list[str]:
-    lines = ["`delivery.prIdentity` fields:", ""]
-    for field in identity["prIdentityFields"]:
-        requirement = "required" if field["required"] else "optional"
-        lines.append(f"- `{field['name']}` ({requirement}): {field['describe']}.")
-    consumer = (
-        '{python} "{plugin_root}/scripts/resolve_pr_identity.py" --platform {platform} '
-        '--sha "$(git rev-parse HEAD)"'
-    )
-    github = "gh pr view {pr_number} --json url,title | " + consumer.replace(
-        "{platform}", "github"
-    )
-    gitlab = "glab mr view {pr_number} --output json | " + consumer.replace(
-        "{platform}", "gitlab"
-    )
-    lines.extend(
-        [
-            "",
-            "Producer commands:",
-            "",
-            f"`{github}`",
-            "",
-            f"`{gitlab}`",
-            "",
-            "The title and URL reach the script only through the pipe.",
-        ]
-    )
-    return lines
-
-
 _INLINE_SAMPLE_FINDING = {
     "location_status": "confirmed",
     "disposition": "deliver",
@@ -1335,71 +1295,6 @@ def render_inline_comment_sample(identity: Mapping[str, Any]) -> str:
     return "````markdown\n" + rendered + "\n````"
 
 
-def _modes_phrase(modes: Sequence[str]) -> str:
-    names = list(modes)
-    if len(names) == 1:
-        return f"{names[0]} runs"
-    if len(names) == 2:
-        return f"{names[0]} and {names[1]} runs"
-    return f"{', '.join(names[:-1])}, and {names[-1]} runs"
-
-
-def _derived_waist_instruction(
-    row: Mapping[str, Any], waist_required: Sequence[str]
-) -> str:
-    path = row["waistPath"]
-    parts = path.split(".")
-    if len(parts) == 1:
-        return "Leave it out."
-    root, leaf = parts[0], parts[-1]
-    if root in waist_required:
-        return f"Stamp `{root}` and leave `{leaf}` out of it."
-    return f"Leave `{leaf}` out of any stamped `{root}`."
-
-
-def _derived_waist_body(identity: Mapping[str, Any]) -> list[str]:
-    rows = identity["knobs"]
-    waist_rows = [row for row in rows if row["waistPath"] is not None]
-    lines: list[str] = []
-    if waist_rows:
-        lines.extend(
-            [
-                (
-                    "The workflow derives these waist fields from the copied "
-                    "`configEcho` receipt. Do not stamp a derived field; when "
-                    "a listed derivation applies, a stamped value that "
-                    "disagrees with its receipt is refused before dispatch."
-                ),
-                "",
-            ]
-        )
-        for row in waist_rows:
-            type_note = ""
-            if row["type"] == "int_or_null":
-                type_note = "; digits derive as a JSON number"
-                if row["nullReceipt"]:
-                    type_note += (
-                        f"; on {_modes_phrase(row['nullReceipt'])} the "
-                        f"receipt spelling "
-                        "`null` derives as JSON `null`"
-                    )
-            elif row["type"] == "csv_list":
-                type_note = "; the comma-separated value derives as a list"
-            condition = ""
-            if row["deriveWhen"] is not None:
-                condition = ", when " + identity["deriveWhen"][row["deriveWhen"]]
-            line = (
-                f"- `{row['waistPath']}` ({_modes_phrase(row['modes'])}{condition}): "
-                f"from `configEcho.{row['key']}`{type_note}"
-            )
-            if row["waistMap"] is not None:
-                for source, target in row["waistMap"].items():
-                    line += f"; `{source}` derives as `{target}`"
-            line += ". " + _derived_waist_instruction(row, identity["waistRequired"])
-            lines.append(line)
-    return lines
-
-
 def identity_body(
     rel_path: str, symbol: str, identity: Mapping[str, Any], repo_root: str
 ) -> list[str]:
@@ -1420,8 +1315,6 @@ def identity_body(
         return render_permalink_sample(repo_root)
     if symbol == "permalink_formats":
         return permalink_formats_body(identity)
-    if symbol == "pr_identity_fields":
-        return pr_identity_fields_body(identity)
     if symbol == "summary_header":
         return [f"### {mark} {name}"]
     if symbol == "inline_sample":
@@ -1464,8 +1357,6 @@ def identity_body(
             ),
             "emoji, except severity emoji when listing findings.",
         ]
-    if symbol == "derived_waist_fields":
-        return _derived_waist_body(identity)
     if symbol == "inline_legend":
         return [
             f"`{{emoji}}` is {slashes}, `{{SEVERITY}}` is the normalized "

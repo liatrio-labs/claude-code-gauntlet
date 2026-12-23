@@ -136,6 +136,10 @@ def prepare(pull, invoke):
         result = invoke("prepare_review", list(argv), pull.tree, stdin)
         receipt = json.loads(result.stdout)
         assert result.returncode == code, receipt
+        if receipt["status"] == "ask":
+            # The limits of the tool that shows the question.
+            assert len(receipt["ask"]["header"]) <= 12
+            assert 2 <= len(receipt["ask"]["options"]) <= 4
         return receipt
 
     return call
@@ -241,6 +245,31 @@ def test_a_branch_review_compares_with_its_merge_base(pull, prepare):
     assert args["changedFiles"] == ["app.txt", "gone.txt", "new.txt"]
     assert args["baseBranch"] == "main"
     assert_accepted(args)
+
+
+def test_a_missing_branch_fails_without_moving_the_checkout(pull, prepare):
+    before = git(pull.tree, "rev-parse", "HEAD")
+    receipt = prepare("collect", "--target", "branch", stdin=b"gone\nmain\n", code=1)
+    assert receipt["status"] == "failed"
+    assert git(pull.tree, "rev-parse", "HEAD") == before
+
+
+@pytest.mark.parametrize("policy", ["light", "full"])
+def test_an_unattended_small_review_reports_the_scope_it_gets(
+    policy, pull, prepare, headless, monkeypatch
+):
+    monkeypatch.setenv("CODE_GAUNTLET_TRIVIAL_SCOPE", policy)
+    (pull.tree / "app.txt").write_text("changed\n", encoding="utf-8")
+    collected = prepare("collect", "--target", "local")
+    assert finish(prepare, collected, risk="low")["scope"] == policy
+
+
+def test_a_model_override_is_disclosed(pull, prepare, headless, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SUBAGENT_MODEL", "chosen")
+    collected = prepare("collect", "--target", "pr", "--pr", "-", stdin=URL.encode())
+    assert "every reviewer runs on chosen" in " ".join(
+        finish(prepare, collected)["disclosures"]
+    )
 
 
 def test_an_unattended_run_never_moves_the_checkout(pull, prepare, headless):
@@ -363,7 +392,9 @@ def test_a_missing_pull_request_is_asked_about_or_follows_the_policy(
     receipt = prepare("collect", "--target", "pr", "--pr", URL, code=code)
     assert receipt["status"] == outcome
     if outcome == "ask":
-        (option,) = receipt["ask"]["options"]
+        option, cancel = receipt["ask"]["options"]
+        assert cancel["argument"] is None
+        assert "HTTP 404" in receipt["ask"]["question"]
         receipt = prepare(
             "collect", "--target", "pr", "--pr", URL, *option["argument"].split()
         )

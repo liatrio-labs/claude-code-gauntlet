@@ -121,7 +121,7 @@ def _render(
     emit(
         f"{len(kept)} of {candidates} suggested patch(es) passed the read-only "
         f"apply-check against the pinned review diff "
-        f"(`code-gauntlet-diff-{sha}.patch`, captured at Phase 2, not the current "
+        f"(`code-gauntlet-diff-{sha}.patch`, captured during preparation, not the current "
         "working tree or branch). Platform render-site constraints are not applied "
         "here, nor is delivery's set-level overlap withholding (a fence overlapping "
         "an already-kept fence in the same file, reason `overlaps_kept_fence`), so a "
@@ -218,7 +218,7 @@ def _execute(args: argparse.Namespace) -> tuple[PatchReceipt, int]:
         except OSError:
             diff_text = None
         if diff_text is not None and not diff_text.strip():
-            # Phase 2 treats empty capture as producer failure: disclose missing
+            # Preparation treats empty capture as producer failure: disclose missing
             # oracle/no_diff_oracle, rather than an empty diff/range_not_in_diff.
             diff_text = None
         oracle_state: OracleState = "missing" if diff_text is None else "ok"

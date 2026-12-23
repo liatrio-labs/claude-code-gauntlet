@@ -18,8 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT = "skills/code-gauntlet/references/report-format.md"
 DELIVERY = "skills/code-gauntlet/references/delivery-guide.md"
 SKILL = "skills/code-gauntlet/SKILL.md"
-TRIAGE = "skills/code-gauntlet/references/phase2-triage.md"
-PREFLIGHT = "skills/code-gauntlet/references/phase1-preflight.md"
 HEADLESS = "skills/code-gauntlet/references/headless-mode.md"
 DELIVER_PHASE = "skills/code-gauntlet/references/phase8-delivery.md"
 TARGETS = (
@@ -34,8 +32,6 @@ TARGETS = (
     REPORT,
     DELIVERY,
     SKILL,
-    TRIAGE,
-    PREFLIGHT,
     HEADLESS,
     DELIVER_PHASE,
     "scripts/gauntlet/registry.py",
@@ -534,38 +530,6 @@ KNOB_CASES: list[tuple[str, dict[str, list[str]], dict[str, Any], dict[str, Any]
             "nullReceipt": ["headless"],
         },
     ),
-    (
-        "gamma",
-        {"headless": ["raw", "default"], "interactive": ["raw", "default"]},
-        {"kind": "enum", "values": ["raw"]},
-        {
-            "waistPath": "nested.gamma",
-            "waistMap": {"raw": "mapped"},
-            "deriveWhen": "gamma",
-        },
-    ),
-    (
-        "epsilon",
-        {"interactive": ["null", "default"]},
-        {"kind": "digits_or_null"},
-        {
-            "type": "int_or_null",
-            "waistPath": "limits.nullable",
-            "nullReceipt": ["interactive"],
-        },
-    ),
-    (
-        "zeta",
-        {"headless": ["1", "default"]},
-        {"kind": "positive_digits"},
-        {"type": "int_or_null", "waistPath": "delivery.count"},
-    ),
-    (
-        "eta",
-        {"headless": ["a,b", "default"]},
-        {"kind": "csv_subset", "values": ["a", "b"]},
-        {"type": "csv_list", "waistPath": "delivery.items"},
-    ),
 ]
 
 IDENTITY = {
@@ -578,24 +542,6 @@ IDENTITY = {
         "self_inconsistency": "SI",
     },
     "ruleSourceLabelFallback": "RF",
-    "deriveWhen": {"gamma": "the gamma condition holds"},
-    "waistRequired": ["nested", "limits"],
-    "prIdentityFields": [
-        {"name": name, "required": required, "describe": describe}
-        for name, required, describe in [
-            ("owner", True, "a non-empty string"),
-            ("repo", True, "a non-empty string"),
-            ("pr_number", True, "a positive safe integer"),
-            ("sha_full", True, "a 40-character lowercase hex commit id"),
-            ("platform", True, "one of github, gitlab"),
-            (
-                "web_origin",
-                True,
-                "an http(s) origin: scheme, host and optional port only",
-            ),
-            ("title", False, "a non-empty string when present"),
-        ]
-    ],
     "permalinkTemplates": {
         "github": {
             "blob": "{origin}/{owner}/{repo}/blob/{sha}/{path}",
@@ -640,46 +586,6 @@ _EXPECTED_INLINE_SAMPLE = (
     "````"
 )
 
-_EXPECTED_DERIVED_WAIST_FIELDS = (
-    "The workflow derives these waist fields from the copied `configEcho` "
-    "receipt. Do not stamp a derived field; when a listed derivation "
-    "applies, a stamped value that disagrees with its receipt is refused "
-    "before dispatch.\n\n"
-    "- `optional.beta` (headless runs): from `configEcho.beta`. Leave "
-    "`beta` out of any stamped `optional`.\n"
-    "- `nested.gamma` (headless and interactive runs, when the gamma "
-    "condition holds): from `configEcho.gamma`; `raw` derives as `mapped`. "
-    "Stamp `nested` and leave `gamma` out of it.\n"
-    "- `limits.nullable` (interactive runs): from `configEcho.epsilon`; "
-    "digits derive as a JSON number; on interactive runs the receipt "
-    "spelling `null` derives as JSON `null`. Stamp `limits` and leave "
-    "`nullable` out of it.\n"
-    "- `delivery.count` (headless runs): from `configEcho.zeta`; digits "
-    "derive as a JSON number. Leave `count` out of any stamped `delivery`.\n"
-    "- `delivery.items` (headless runs): from `configEcho.eta`; the "
-    "comma-separated value derives as a list. Leave `items` out of any "
-    "stamped `delivery`.\n\n"
-    "The workflow fills these receipt entries itself; never stamp them.\n\n"
-    "- `configEcho.delta` (interactive runs): the delta source is present."
-)
-
-_EXPECTED_PR_IDENTITY_FIELDS = (
-    "`delivery.prIdentity` fields:\n\n- `owner` (required): a non-empty string.\n"
-    "- `repo` (required): a non-empty string.\n"
-    "- `pr_number` (required): a positive safe integer.\n"
-    "- `sha_full` (required): a 40-character lowercase hex commit id.\n"
-    "- `platform` (required): one of github, gitlab.\n"
-    "- `web_origin` (required): an http(s) origin: scheme, host and "
-    "optional port only.\n- `title` (optional): a non-empty string when present.\n\n"
-    "Producer commands:\n\n"
-    "`gh pr view {pr_number} --json url,title | {python} "
-    '"{plugin_root}/scripts/resolve_pr_identity.py" --platform github '
-    '--sha "$(git rev-parse HEAD)"`\n\n'
-    "`glab mr view {pr_number} --output json | {python} "
-    '"{plugin_root}/scripts/resolve_pr_identity.py" --platform gitlab '
-    '--sha "$(git rev-parse HEAD)"`\n\n'
-    "The title and URL reach the script only through the pipe."
-)
 
 _EXPECTED_PERMALINK_FORMATS = (
     "- `github`: blob `{origin}/{owner}/{repo}/blob/{sha}/{path}`; line "
@@ -724,9 +630,6 @@ EXPECTED_BODIES = {
         "The final delivery summary opens with `MARK NAME` on its first line and "
         "carries no other\nemoji, except severity emoji when listing findings."
     ),
-    (TRIAGE, "derived_waist_fields"): _EXPECTED_DERIVED_WAIST_FIELDS,
-    (TRIAGE, "pr_identity_fields"): _EXPECTED_PR_IDENTITY_FIELDS,
-    (PREFLIGHT, "derived_waist_fields"): _EXPECTED_DERIVED_WAIST_FIELDS,
     (HEADLESS, "headless_env_table"): (
         "| Variable | Values | Default |\n| --- | --- | --- |\n"
         "| `CODE_GAUNTLET_ALPHA` | `h-alpha` | `h-alpha` |\n"
@@ -858,9 +761,6 @@ def test_report_fields_preserve_row_descriptions():
         if (rel, symbol)
         not in {
             (DELIVERY, "inline_sample"),
-            (TRIAGE, "derived_waist_fields"),
-            (TRIAGE, "pr_identity_fields"),
-            (PREFLIGHT, "derived_waist_fields"),
             (DELIVER_PHASE, "permalink_formats"),
         }
     ],
@@ -998,8 +898,6 @@ def test_added_knob(registry_tree, invoke):
     assert stale.returncode == 1
     assert stale.stderr == (
         b"generate_contract_requirements: stale generated registry blocks: "
-        b"skills/code-gauntlet/references/phase2-triage.md, "
-        b"skills/code-gauntlet/references/phase1-preflight.md, "
         b"scripts/gauntlet/registry.py; run: python3 "
         b"scripts/generate_contract_requirements.py\n"
     )

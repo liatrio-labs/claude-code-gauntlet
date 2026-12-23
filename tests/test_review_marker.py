@@ -204,26 +204,12 @@ def test_output_directory_paths_do_not_embed_globs():
     assert offenders == [], "unsafe output_dir glob use:\n" + "\n".join(offenders)
 
 
-PHASE1_REL = "skills/code-gauntlet/references/phase1-preflight.md"
 SKILL_REL = "skills/code-gauntlet/SKILL.md"
-PREPARATION_REL = "skills/code-gauntlet/references/phase2-preparation.md"
-PHASE2_REL = "skills/code-gauntlet/references/phase2-triage.md"
 HEADLESS_MODE_REL = "skills/code-gauntlet/references/headless-mode.md"
 REPORT_FORMAT_REL = "skills/code-gauntlet/references/report-format.md"
 DELIVERY_GUIDE_REL = "skills/code-gauntlet/references/delivery-guide.md"
 POST_REVIEW_REL = "scripts/gauntlet/delivery/post.py"
-QUOTE_SCAN_RELS = (PHASE1_REL, SKILL_REL, REPORT_FORMAT_REL, DELIVERY_GUIDE_REL)
-
-
-@pytest.mark.parametrize(
-    "rel",
-    [
-        pytest.param(PHASE1_REL, id="phase1-preflight"),
-        pytest.param(PREPARATION_REL, id="phase2-preparation"),
-    ],
-)
-def test_doc_contract__preparation_references_detect_prior_review_script(rel):
-    assert "detect_prior_review.py" in _read(rel)
+QUOTE_SCAN_RELS = (SKILL_REL, REPORT_FORMAT_REL, DELIVERY_GUIDE_REL)
 
 
 def test_doc_contract__quoted_signals():
@@ -250,132 +236,6 @@ def test_doc_contract__quoted_signals():
             assert signal["sha"] == SHA_40
 
 
-def test_doc_contract__phase1_preflight_covers_the_required_output_fields():
-    required_fields = {
-        "previously_reviewed",
-        "incremental_safe",
-        "head_advanced",
-        "new_commit_count",
-        "last_reviewed_sha_short",
-        "last_reviewed_sha",
-        "marker",
-        "errors",
-        "sha_resolvable",
-    }
-    text = _read(PHASE1_REL)
-    missing = {
-        field
-        for field in required_fields
-        if f"`{field}`" not in text and f'"{field}"' not in text
-    }
-    assert missing == set(), (
-        f"phase1-preflight.md missing receipt fields: {sorted(missing)}"
-    )
-
-
-def test_doc_contract__phase2_triage_prescribes_the_bounded_incremental_diff():
-    text = _read(PHASE2_REL)
-    command = next(
-        line
-        for line in _read(PREPARATION_REL).splitlines()
-        if "incremental_diff.py" in line
-    )
-    assert command not in text
-    assert (
-        "[Composite B's incremental path](phase2-preparation.md#"
-        "phase-2-composite-b--gather-diff-changed-files-line-count-misc)"
-    ) in text
-    assert '--files "{output_dir}/code-gauntlet-files-{head_sha_short}.json"' in command
-    assert "--since {last_reviewed_sha}" in command
-    assert "git diff {last_reviewed_sha}" not in text
-    assert "git diff --name-only {last_reviewed_sha}" not in text
-    assert "## 2i." not in text
-    assert "**2i**" not in text
-
-
-@pytest.mark.parametrize(
-    "rel, gate_marker, truncate_marker",
-    [
-        pytest.param(
-            PREPARATION_REL,
-            'echo "=== prior_review ==="',
-            'echo "=== stale_truncate ==="',
-            id="phase2-preparation",
-        ),
-        pytest.param(
-            PHASE2_REL,
-            "**3. Previously-reviewed gate**",
-            "**4. Truncate stale files**",
-            id="phase2-triage",
-        ),
-    ],
-)
-def test_doc_contract__review_gate_precedes_stale_truncation(
-    rel, gate_marker, truncate_marker
-):
-    text = _read(rel)
-    gate_idx = text.find(gate_marker)
-    truncate_idx = text.find(truncate_marker)
-    assert gate_idx != -1, f"gate section marker not found in {rel}"
-    assert truncate_idx != -1, f"truncation section marker not found in {rel}"
-    assert gate_idx < truncate_idx, "review gate must precede artifact truncation"
-    skill = _read(PREPARATION_REL)
-    truncate_block = skill[skill.find('echo "=== stale_truncate ==="') :]
-    truncate_block = truncate_block[: truncate_block.find("```", 1)]
-    assert "printf '%s\\n' \"$PRIOR_JSON\" | {python} " in truncate_block
-    assert '"{plugin_root}/scripts/stale_truncate.py"' in truncate_block
-    assert '--head-sha "$HEAD_SHA_SHORT"' in truncate_block
-    assert "--unconditional" not in truncate_block
-
-
-@pytest.mark.parametrize(
-    "section", ["## Prior-review policy", "## Per-gate resolution"]
-)
-def test_doc_contract__headless_skip_requires_prior_review_and_ancestry(section):
-    assert "[headless-mode.md](references/headless-mode.md)" in _read(SKILL_REL)
-    assert "headless-mode.md#prior-review-policy" in _read(PREPARATION_REL)
-    text = _read(HEADLESS_MODE_REL).split(section, 1)[1].split("\n## ", 1)[0]
-    matching_lines = [
-        line
-        for line in text.splitlines()
-        if line.startswith(("- `skip`", "| Previously reviewed"))
-    ]
-    assert matching_lines, "headless skip must gate on prior review"
-    for line in matching_lines:
-        assert "previously_reviewed" in line, "skip requires a prior review"
-        assert "sha_is_ancestor" in line, "rewritten history must not skip review"
-
-
-def test_doc_contract__phase2_triage_never_appends_to_tracked_gitignore():
-    text = _read(PHASE2_REL)
-    assert ">> .gitignore" not in text, "triage must not write tracked gitignore"
-
-
-def test_doc_contract__preflight_invokes_ensure_output_dir_and_has_no_gitignore_composite():
-    assert "[phase1-preflight.md](references/phase1-preflight.md)" in _read(SKILL_REL)
-    skill = _read(PHASE1_REL)
-    assert "ensure_output_dir.py" in skill, (
-        f"{PHASE1_REL} must invoke scripts/ensure_output_dir.py in Phase 1"
-    )
-    assert 'echo "=== gitignore ==="' not in skill, "skill must ensure output directory"
-    assert ">> .gitignore" not in skill, (
-        f"{PHASE1_REL} must never append to the tracked .gitignore"
-    )
-
-
-def test_doc_contract__phase2_points_at_ensure_output_dir_not_independent_gitignore():
-    text = _read(PHASE2_REL)
-    assert "ensure_output_dir.py" in text, (
-        f"{PHASE2_REL} must point at ensure_output_dir.py for ignore establishment"
-    )
-    assert "skip if using env var override" not in text, (
-        "triage must use output directory command"
-    )
-    assert "artifacts will show as untracked files" not in text, (
-        "output override still needs ignore handling"
-    )
-
-
 @pytest.mark.parametrize(
     "rel",
     [
@@ -383,7 +243,6 @@ def test_doc_contract__phase2_points_at_ensure_output_dir_not_independent_gitign
             "skills/code-gauntlet/references/phase8-delivery.md", id="phase8-delivery"
         ),
         pytest.param(DELIVERY_GUIDE_REL, id="delivery-guide"),
-        pytest.param(PHASE1_REL, id="phase1-preflight"),
         pytest.param(
             "skills/code-gauntlet/references/review-md-spec.md", id="review-md-spec"
         ),

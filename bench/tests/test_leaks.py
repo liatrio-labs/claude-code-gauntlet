@@ -334,3 +334,8 @@ def test_surface_collection_excludes_symlink_escapes(tmp_path, monkeypatch):
     monkeypatch.setattr(l, "_workflow_literal_surfaces", lambda *args: ())
     surfaces = l.collect_surfaces(tmp_path, ())
     assert [s.surface_id for s in surfaces] == ["skills/a.md"]
+
+
+def test_the_risk_question_is_scanned_like_the_other_prompts():
+    surfaces = {s.surface_id: s for s in l.collect_surfaces(l.ROOT, ())}
+    assert surfaces["generated/risk-question/0"].text.strip()
