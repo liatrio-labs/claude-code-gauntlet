@@ -133,11 +133,11 @@ wrapper arguments above, but unstamped findings post no comments.
 **Fields:**
 
 The poster prepares text and applies host-specific containment in code. Pass the original fields
-unchanged. See [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/docs/delivery-rendering.md#outbound-text-preparation)
+unchanged. See [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.2/docs/delivery-rendering.md#outbound-text-preparation)
 when maintaining escaping or host rendering.
 
 - `review_summary` carries prepared counts, ordered `{lead_id, bullet}` records, and remainder data. The poster checks containment, then filters by id. Unsafe or invalid summaries omit the index with a recorded gap; inline comments still post.
-- `review_body`: the public PR summary text: counts, selected findings index, and any remainder. The change summary stays in Change Context. Code applies UTF-8 body budgets and preserves the footer; see [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.1/docs/delivery-rendering.md#posted-body-budgets).
+- `review_body`: the public PR summary text: counts, selected findings index, and any remainder. The change summary stays in Change Context. Code applies UTF-8 body budgets and preserves the footer; see [delivery rendering](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.2/docs/delivery-rendering.md#posted-body-budgets).
 - `findings` — selected findings
   - `file` — relative path in repository
   - `line` — line number in diff (new version)
@@ -218,6 +218,6 @@ Canonical behavior is the "Markdown only" branch of Phase 8 Stage 1 in `phase8-d
 
 **Headless only** (`configResult.resolved.delivery` includes `"chat"`): the full report body is included in the
 final response message. The report carries the `Headless config:` block. If no report materializes, repeat
-the block from the Phase 1 Bash result as the fallback receipt. Interactive runs have no
+the block from the preparation Bash result as the fallback receipt. Interactive runs have no
 chat delivery method — the Phase 8 delivery question offers Post to PR/MR or markdown-only, and chat gets
 only the short completion summary.

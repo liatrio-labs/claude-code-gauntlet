@@ -16,7 +16,7 @@ Nothing.
 - Review output files (`.code-gauntlet/`) are stored in your project directory on your machine
 - Review agents analyze code through the model access configured in your Claude Code session
 - PR and MR reviews read the existing review comments to find the plugin's own earlier review
-- Interactive runs ask before posting findings to an open PR or MR; headless posting defaults to dry-run. See [delivery options](README.md#what-it-posts).
+- Interactive runs ask before posting findings to an open PR or MR; headless posting defaults to dry-run. See [delivery options](https://github.com/liatrio-labs/claude-code-gauntlet/blob/v4.5.2/docs/plugin.md#what-it-posts).
 - If you accept the offer, the plugin creates one Claude Code task per delivered finding in your session
 - No telemetry, no tracking, no cookies
 

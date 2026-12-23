@@ -35,7 +35,7 @@ coverage without a separate plugin batch limit.
 
 ## Discovery Agent Roster
 
-The Discover stage groups the nine dimensions by agent and fans out one task per **active** agent (a dimension is active when its `conditionalFlag` is null — the ungateable core dims `bug`, `security` — or its entry in the pipeline's own DERIVED scope-gating map (`deriveAgentFlags`, from `riskTable`/`changedLines`/`scopeAnswer` — see `references/phase2-triage.md`) is not the literal `false`; the seven extended dims share the `deep` flag, so a light-scope derivation of `{ deep: false }` leaves only bug-detector + security-reviewer):
+The Discover stage groups the nine dimensions by agent and fans out one task per **active** agent (a dimension is active when its `conditionalFlag` is null — the ungateable core dims `bug`, `security` — or its entry in the pipeline's own DERIVED scope-gating map (`deriveAgentFlags`, from `riskTable`/`changedLines`/`scopeAnswer`) is not the literal `false`; the seven extended dims share the `deep` flag, so a light-scope derivation of `{ deep: false }` leaves only bug-detector + security-reviewer):
 
 1. **bug-detector** — correctness, error handling, and defects in changed tests. Dimension: `bug`.
 2. **security-reviewer** — security across trust boundaries and attacker-controlled operations. Defaults to Opus, subject to the resolved override. Dimension: `security`.
@@ -53,7 +53,7 @@ The pinned `plan_discovery.py` reads the SHA-256-bound plan from disk. Its full 
 
 ## Shared-context read plan
 
-Phase 2 stamps the existing context measurements `contextLines`, `contextChars`, `contextMaxLineChars` (including LF),
+`prepare_review.py` stamps the context measurements `contextLines`, `contextChars`, `contextMaxLineChars` (including LF),
 `contextReadPlanVersion: 1`, and `contextReadChunks`: per-chunk line counts packed from actual lengths.
 The writer packs at most 750 lines and 24,000 UTF-8 bytes including LF and a 12-byte reserve per line
 for numbering. This assumes a host Read cap of 25,000 tokens and at least one input byte per text token,
@@ -98,7 +98,7 @@ Two mechanical agents exist because the workflow script has no disk or shell:
 
   Findings retain compatibility aliases and resolved/reader verdict fields. Removing them changes delivery, report rendering, incremental review, measurement replay, and benchmark readers; the transport projects existing data without changing that public file format.
 
-  The public contract is identical on all three: the same `artifactPaths` shape (`findings`, `report`, `postReview`, `checkpoints`), the same partial-artifacts degradation. The output directory already exists (Phase 1 created it).
+  The public contract is identical on all three: the same `artifactPaths` shape (`findings`, `report`, `postReview`, `checkpoints`), the same partial-artifacts degradation. The output directory already exists (preparation created it).
 
 ---
 
