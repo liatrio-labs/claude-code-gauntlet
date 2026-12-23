@@ -81,6 +81,21 @@ test('admitted equivalent survives host path rewriting through delivery', async 
   assert.equal(hasAdmission(delivered), false);
 });
 
+test('a repository path in a verdict justification does not hold back a confirmed finding', async () => {
+  const repoRoot = '/home/reviewer/project';
+  for (const field of ['verdict', 'validator_verdict', 'challenge_verdict']) {
+    const f = makeFinding('bug');
+    f[field] = { ...(f[field] || f.verdict), justification: `The caller in ${repoRoot}/src/a.js:3 passes null.` };
+    evaluateAdmission(f);
+    assert.equal(f.admission.status, 'admitted', field);
+    const out = await runAndCapture(validArgs({ repoRoot, checkpoints: { challenge: { findings: [f], unverified: [], eliminated: [], gaps: [], stats: {} } } }));
+    const delivered = out.payload.findings[0];
+    assert.equal(delivered?.[field].justification, 'The caller in src/a.js:3 passes null.', field);
+    assert.ok(hasAdmission(delivered), field);
+    assert.equal(delivered.disposition, 'deliver', field);
+  }
+});
+
 test('live and replay admission agree after filtering strips an oversized equivalent fix', async () => {
   const f = makeFinding('equivalent', { agent: 'code-simplifier', dimension: 'simplification', quality_basis: 'simpler_equivalent',
     behavior_preserved: 'Same return values and side effects for all inputs', suggestion: 'Return the shared helper result directly.',

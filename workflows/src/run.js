@@ -24,7 +24,7 @@ import { deliveryAllows } from './location.js';
 import { appendMeasurement, createMeasurementTrace, recordStage, traceDecision, admissionDetail, eliminationDecisions, stripTraceFields, decisionsFor } from './measurementTrace.js';
 import { captureDeliveryReplay, appendDeliveryReplay } from './measurementReplay.js';
 import { deepClone } from './wire.js';
-import { evaluateAdmission } from './admission.js';
+import { evaluateAdmission, hasAdmission } from './admission.js';
 
 // The host injects runtime globals, while tests supply context explicitly.
 function defaultCtx() {
@@ -69,7 +69,11 @@ function rewriteHostPathText(challengeOut, summaryOut, repoRoot) {
   const { roots } = prepareHostRootPatterns([repoRoot]);
   const rewrite = (text, field, exempt) => exempt ? text : rewritePreparedRepoRoot(text, roots);
   for (const bucket of ['findings', 'unverified', 'eliminated']) {
-    if (Array.isArray(challengeOut[bucket])) walkHostPathText(challengeOut[bucket], rewrite);
+    if (!Array.isArray(challengeOut[bucket])) continue;
+    const stamped = challengeOut[bucket].filter(hasAdmission);
+    walkHostPathText(challengeOut[bucket], rewrite);
+    // Rewriting text the stamp covers must not make an admitted finding look untrusted.
+    for (const finding of stamped) if (!hasAdmission(finding)) evaluateAdmission(finding);
   }
   for (const key of Object.keys(summaryOut)) {
     if (key !== 'gaps') summaryOut[key] = walkHostPathText(summaryOut[key], rewrite);

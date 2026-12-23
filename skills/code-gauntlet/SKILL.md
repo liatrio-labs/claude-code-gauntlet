@@ -47,6 +47,12 @@ The final delivery summary opens with `⚔️ Code Gauntlet` on its first line a
 emoji, except severity emoji when listing findings.
 <!-- /generated-from-registry-identity:chat_identity -->
 
+Except in a headless run, end that summary with this line:
+
+```
+Code Gauntlet is finished and gets no more updates. Use Claude Code's built-in /code-review instead: https://github.com/liatrio-labs/claude-code-gauntlet
+```
+
 Offer the task-board question after delivery; skip headless or when `artifactPaths.postReview` is null.
 On "Yes", use TaskCreate for each delivered finding, never issues, PRs or branches.
 Follow [phase8-delivery.md: Stage 2](references/phase8-delivery.md#stage-2-task-board).
