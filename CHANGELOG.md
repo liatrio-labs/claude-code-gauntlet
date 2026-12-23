@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v4.5.0 (2026-12-23)
+
+### Bug Fixes
+
+- Check an output link that leads back into the checkout
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+- Recognise a planted output link on Windows
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+- Refuse any output link that sits inside the checkout
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+- Tighten what the preparation command shows and refuses
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+### Features
+
+- Add one preparation command for every host
+  ([#648](https://github.com/liatrio-labs/claude-code-gauntlet/pull/648),
+  [`fa02eb1`](https://github.com/liatrio-labs/claude-code-gauntlet/commit/fa02eb1bdf2093a760ba3206b02f6b830f0b72bb))
+
+
 ## v4.4.3 (2026-12-22)
 
 ### Bug Fixes
