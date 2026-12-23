@@ -142,6 +142,8 @@ def test_a_review_writes_only_scratch_folders_in_the_shared_home(machine):
     assert not attempt("mkdir", str(home / "Library" / "Python"))
     assert not attempt("mv", str(home / "tmp"), str(home / ".cache" / "moved"))
     assert attempt("touch", str(home / "tmp" / "note"))
+    (home / ".gitconfig").write_text("[user]", encoding="utf-8")
+    assert attempt("cat", str(home / ".gitconfig"))
 
 
 @macos
@@ -187,7 +189,9 @@ def test_a_review_reaches_no_process_outside_through_a_local_socket(machine):
 
 
 @macos
-@pytest.mark.parametrize("key", [None, "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"])
+@pytest.mark.parametrize(
+    "key", [None, "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]
+)
 def test_a_review_opens_the_keychain_file_only_to_sign_in(machine, key):
     files, attempt = machine
     real = files["icloud"].parents[1] / "Keychains"

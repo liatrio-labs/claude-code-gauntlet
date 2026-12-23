@@ -54,6 +54,8 @@ from bench.runner.costs import parse_costs
 from bench.runner.isolation import (
     AGENT_POINTERS,
     ISOLATION_ENV,
+    OAUTH_TOKEN_VAR,
+    OUTRANKING_CREDENTIAL_VARS,
     IsolationError,
     confine,
     own_objects,
@@ -225,19 +227,6 @@ SKILL_COMMAND = "code-gauntlet:code-gauntlet"
 # always API-keyed and is unaffected. See ``_claude_auth_env``. The vocabulary is the
 # ledger's (it ends up in a row's auth_mode) and is imported, never restated.
 
-# Env credential sources the documented Claude Code precedence chain places ABOVE
-# CLAUDE_CODE_OAUTH_TOKEN (cloud providers -> ANTHROPIC_AUTH_TOKEN -> ANTHROPIC_API_KEY
-# -> apiKeyHelper -> CLAUDE_CODE_OAUTH_TOKEN -> /login). Any one of them surviving into
-# the child env silently defeats subscription mode, so subscription strips them all.
-_OUTRANKING_CREDENTIAL_VARS = (
-    "CLAUDE_CODE_USE_BEDROCK",
-    "CLAUDE_CODE_USE_VERTEX",
-    "CLAUDE_CODE_USE_FOUNDRY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_API_KEY",
-)
-OAUTH_TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
-
 
 InvokeStatus = Literal["ok", "timeout", "invalid", "failed"]
 
@@ -392,15 +381,18 @@ def _iter_new_wf_paths(root, baseline, worktree=None):
     Reviews running side by side share *root*, so *worktree* keeps one review's own.
     """
     baseline = baseline or {}
+    login = root.resolve()
     if worktree is not None:
         root = root / "projects" / _project_slug(worktree)
     if not root.is_dir():
         return
     for path in sorted(root.rglob("wf_*.json")):
-        if path.is_symlink():
+        # A review writes this folder: a link leads outside its limits, a pipe never ends.
+        real = path.resolve()
+        if not real.is_relative_to(login) or not real.is_file():
             continue
         try:
-            resolved = str(path.resolve())
+            resolved = str(real)
             st = path.stat()
         except OSError:
             continue
@@ -666,7 +658,7 @@ def preflight_gh(pr, workspace_dir, base_env, child_auth=API_AUTH_MODE):
             encoding="utf-8",
             timeout=30,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, IsolationError, subprocess.SubprocessError):
         return None
     return token if result.returncode == 0 else None
 
@@ -715,7 +707,7 @@ def _claude_auth_env(base_env, child_auth, login=None):
       any ambient key so all bench spend lands on the single metered key. A
       missing/empty ``.env`` or key leaves the ambient env untouched (the prereq check
       reports that separately).
-    - ``"subscription"``: strip ``_OUTRANKING_CREDENTIAL_VARS`` and set
+    - ``"subscription"``: strip ``OUTRANKING_CREDENTIAL_VARS`` and set
       ``CLAUDE_CODE_OAUTH_TOKEN`` from ``bench/.env``, else from *base_env* -- one
       precedence rule for that file, mirroring ``ANTHROPIC_API_KEY``. The remaining
       over-ranking source, an ``apiKeyHelper`` in the isolated settings, lives in a file
@@ -732,7 +724,7 @@ def _claude_auth_env(base_env, child_auth, login=None):
         return ({"ANTHROPIC_API_KEY": api_key} if api_key else {}, ())
     if child_auth == SUBSCRIPTION_AUTH_MODE:
         if login:
-            return ({}, (*_OUTRANKING_CREDENTIAL_VARS, OAUTH_TOKEN_VAR))
+            return ({}, (*OUTRANKING_CREDENTIAL_VARS, OAUTH_TOKEN_VAR))
         token = _load_dotenv_key(ENV_PATH, OAUTH_TOKEN_VAR) or base_env.get(
             OAUTH_TOKEN_VAR
         )
@@ -747,7 +739,7 @@ def _claude_auth_env(base_env, child_auth, login=None):
                 "CLAUDE_CODE_OAUTH_TOKEN=..., or export it. Found none in either "
                 "source."
             )
-        return ({OAUTH_TOKEN_VAR: token}, _OUTRANKING_CREDENTIAL_VARS)
+        return ({OAUTH_TOKEN_VAR: token}, OUTRANKING_CREDENTIAL_VARS)
     raise ValueError(
         "unknown child_auth {!r}; expected one of {}".format(
             child_auth, ", ".join(AUTH_MODES)

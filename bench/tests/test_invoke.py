@@ -229,6 +229,19 @@ def test_a_half_written_login_file_is_read_again(tmp_path):
     assert set(saved) == {"oauthAccount", "projects"}
 
 
+def test_workflow_records_come_only_from_the_login(tmp_path):
+    projects = tmp_path / "config" / "projects"
+    outside = tmp_path / "outside"
+    for folder in (projects / "own", outside):
+        folder.mkdir(parents=True)
+        (folder / "wf_1.json").write_text("{}", encoding="utf-8")
+    (projects / "linked").symlink_to(outside)
+    (projects / "own" / "wf_2.json").symlink_to(outside / "wf_1.json")
+    os.mkfifo(projects / "own" / "wf_3.json")
+    invoke.collect_workflow_records(tmp_path, tmp_path / "pr")
+    assert [p.name for p in (tmp_path / "pr" / "workflows").iterdir()] == ["wf_1.json"]
+
+
 @pytest.mark.parametrize("name", [".claude.json", ".bench-config.lock"])
 def test_a_link_in_the_shared_login_is_refused(tmp_path, name):
     private = tmp_path / "private.json"
@@ -714,7 +727,7 @@ class BuildEnvChildAuthTest(InvokeTestBase):
         self.assertEqual(invoke.AUTH_MODES, ("api", "subscription"))
         self.assertEqual(invoke.OAUTH_TOKEN_VAR, "CLAUDE_CODE_OAUTH_TOKEN")
         self.assertEqual(
-            invoke._OUTRANKING_CREDENTIAL_VARS,
+            invoke.OUTRANKING_CREDENTIAL_VARS,
             (
                 "CLAUDE_CODE_USE_BEDROCK",
                 "CLAUDE_CODE_USE_VERTEX",
@@ -1780,7 +1793,7 @@ class ChildProcessCredentialEnvTest(InvokeTestBase):
         self.assertEqual(result.status, "ok", result.reason)
         return json.loads(self.env_file.read_text(encoding="utf-8"))
 
-    # Spelled out rather than read from invoke._OUTRANKING_CREDENTIAL_VARS: a test that
+    # Spelled out rather than read from invoke.OUTRANKING_CREDENTIAL_VARS: a test that
     # iterates the list it is checking passes vacuously the moment that list is emptied,
     # which is exactly the regression it exists to catch.
     MUST_NOT_REACH_CHILD = (
@@ -1801,7 +1814,7 @@ class ChildProcessCredentialEnvTest(InvokeTestBase):
         # Keeps the hardcoded list above honest in the other direction: if the chain grows
         # a source, the production constant and this test must both learn about it.
         self.assertEqual(
-            sorted(invoke._OUTRANKING_CREDENTIAL_VARS),
+            sorted(invoke.OUTRANKING_CREDENTIAL_VARS),
             sorted(self.MUST_NOT_REACH_CHILD),
         )
 

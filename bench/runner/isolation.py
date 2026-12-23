@@ -20,7 +20,9 @@ from pathlib import Path
 __all__ = [
     "AGENT_POINTERS",
     "ISOLATION_ENV",
+    "OAUTH_TOKEN_VAR",
     "OPT_OUT",
+    "OUTRANKING_CREDENTIAL_VARS",
     "IsolationError",
     "confine",
     "isolation_mode",
@@ -35,6 +37,16 @@ ISOLATION_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
 _MCP_TOOLS = "mcp__*"
 # Each names a process of the operator's that would act for whoever connects.
 AGENT_POINTERS = ("SSH_AUTH_SOCK", "SSH_AGENT_PID", "TMUX", "TMUX_PANE")
+# Claude Code tries these in order, then an ``apiKeyHelper``, the OAuth token and the keychain login.
+# One left in a subscription run's environment would bill elsewhere without a word.
+OUTRANKING_CREDENTIAL_VARS = (
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_API_KEY",
+)
+OAUTH_TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
 # Language runtimes and their shims, which agents run and read for library behaviour.
 _RUNTIMES = (
     ".local/share/uv",
@@ -191,7 +203,7 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     writable = [*roots, *scratch, Path(env["CLAUDE_CONFIG_DIR"])]
     keychains = Path(env["HOME"]) / "Library" / "Keychains"
     login_keychain = ""
-    signs_in = not (env.get("ANTHROPIC_API_KEY") or env.get("CLAUDE_CODE_OAUTH_TOKEN"))
+    signs_in = not any(map(env.get, (*OUTRANKING_CREDENTIAL_VARS, OAUTH_TOKEN_VAR)))
     if keychains.is_symlink() and signs_in:
         # A borrowed login lives there, and Claude Code saves its refreshed token back. The
         # system writes that through lock and temporary files beside it.
@@ -217,7 +229,7 @@ def confine(cmd, env, *, plugin, work, mirrors, hidden=()):
     profile = _PROFILE.format(
         readable=rules("R", readable),
         closed=rules("C", [plugin / n for n in ("bench", ".git", ".claude", ".env")]),
-        mirrors=rules("M", [mirrors]),
+        mirrors=rules("M", [mirrors, home]),
         writable=rules("W", writable),
         hidden=rules("H", [*hidden, plugin / ".env"]),
         # A renamed folder would leave these path rules behind.
