@@ -218,6 +218,6 @@ Canonical behavior is the "Markdown only" branch of Phase 8 Stage 1 in `phase8-d
 
 **Headless only** (`configResult.resolved.delivery` includes `"chat"`): the full report body is included in the
 final response message. The report carries the `Headless config:` block. If no report materializes, repeat
-the block from the Phase 1 Bash result as the fallback receipt. Interactive runs have no
+the block from the preparation Bash result as the fallback receipt. Interactive runs have no
 chat delivery method — the Phase 8 delivery question offers Post to PR/MR or markdown-only, and chat gets
 only the short completion summary.

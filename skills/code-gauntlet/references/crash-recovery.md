@@ -17,7 +17,7 @@ Workflow({ name: "code-gauntlet:code-gauntlet-pipeline", args: <the identical ar
 - Only the failed call and everything after it runs live.
 - The args waist must be **byte-identical** (same `generatedAt`, same `nonce`, same
   everything) or the changed-prefix rule re-runs stages you already paid for. Reuse the
-  exact args object from the failed invocation — never re-stamp the clock.
+  exact args object from the failed invocation, which preparation saved at `args_path` — never re-stamp the clock.
 - Stop the prior run first (`TaskStop`) if it is still listed as running.
 
 ## 2. Diagnose from the journal + envelope, not the narrative

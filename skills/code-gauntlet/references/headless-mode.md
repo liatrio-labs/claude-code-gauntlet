@@ -9,6 +9,7 @@
 - [Hard rules (always true when headless — no env var toggles these)](#hard-rules-always-true-when-headless--no-env-var-toggles-these)
 - [Prior-review policy](#prior-review-policy)
 - [Per-gate resolution](#per-gate-resolution)
+- [Posting account](#posting-account)
 - [`Headless config:` echo block](#headless-config-echo-block)
 - [Prerequisite](#prerequisite)
 
@@ -18,7 +19,7 @@ Code-gauntlet runs unattended when `CODE_GAUNTLET_HEADLESS=1`. In headless mode,
 
 ## Env contract
 
-The resolver is the one reader of configuration pins and the one producer of the block. It emits the block into the Phase 1 Bash result, and the report records the same values.
+The resolver is the one reader of configuration pins and the one producer of the block. It emits the block into the preparation Bash result, and the report records the same values.
 
 <!-- generated-from-registry-identity:headless_env_table — do not edit; run scripts/generate_contract_requirements.py -->
 | Variable | Values | Default |
@@ -48,7 +49,7 @@ Every knob resolves from its environment pin or mode default. REVIEW.md supplies
 
 ## Validation
 
-`scripts/resolve_config.py` validates pins in both modes. On the first invalid value, it prints exactly:
+The resolver validates pins in both modes. On the first invalid value, it prints exactly:
 
 ```
 HEADLESS CONFIG ERROR: <VAR>=<value> not in {<allowed>,<values>}
@@ -68,7 +69,7 @@ See [model-policy.md](model-policy.md) for stage defaults, overrides, and provid
 
 - **PR-comment selection is deterministic.** Post the pipeline's pre-selected `artifactPaths.postReview` payload verbatim, never re-filtered or re-ranked; the workflow already applied the receipt-backed tier (`all` or `main_only`) and cap. Neither mode asks per-finding or dismissed-findings questions.
 - **Closed/merged PR state does not stop a review.** Posting follows the resolver's `post_mode` and delivery list regardless of PR state. **Markdown delivery in headless** means the report is already persisted at `artifactPaths.report`; no additional file is written.
-- **`gh pr checkout` is never run.** Never check out, fetch, or stash to move the working tree: the harness pre-places a worktree pinned at the review head. Composite A compares `git rev-parse HEAD` with the PR head from its status receipt; on a mismatch it prints `HEADLESS INPUT ERROR: working tree HEAD <sha> != PR head <sha>` and stops with a non-zero outcome — never review a different commit than the one pinned.
+- **`gh pr checkout` is never run.** Never check out, fetch, or stash to move the working tree: the harness pre-places a worktree pinned at the review head. `prepare_review.py` compares HEAD with the review head; on a mismatch it fails with `HEADLESS INPUT ERROR: working tree HEAD <sha> != PR head <sha>`, and you stop with a non-zero outcome. Never review a different commit than the one pinned.
 - **Hold the turn during the Phase 3 wait.** Follow [phase3-dispatch.md](phase3-dispatch.md#wait-protocol) in both modes, including terminal failure salvage.
 - **Task board = none.** The Phase 8 task-board offer is skipped; no tasks are created.
 - **The apply-checked patches render step is unconditional.** It runs on every Phase 8 pass whenever `artifactPaths.findings` is non-null — the same rule as interactive mode, no headless carve-out. It is read-only and posts nothing; its artifact path is named alongside the report path wherever the report path is disclosed.
@@ -77,32 +78,27 @@ See [model-policy.md](model-policy.md) for stage defaults, overrides, and provid
 
 ## Prior-review policy
 
-Run read-only prior-review detection even headless, after the head check. Use
-`configResult.resolved.reviewed_policy` instead of asking:
+`prepare_review.py` applies `reviewed_policy` instead of asking:
 
 - `skip` stops only when `previously_reviewed` and `sha_is_ancestor` are both true.
-- `incremental` uses the detector's `incremental_safe`; otherwise use full review and disclose why.
+- `incremental` uses the detector's `incremental_safe`; otherwise it runs a full review and discloses why.
 - Rewritten history (`sha_is_ancestor: false`) proceeds as full review, including for `skip`.
-- Resolve `DEFERRED` truncation with the same decision. Run
-  `{python} "{plugin_root}/scripts/stale_truncate.py" --output-dir "{output_dir}" --head-sha {head_sha_short} --unconditional`
-  for every outcome except a `skip` that stops. An exit 2 truncated nothing; resolve it the same way.
 
-Retain detector facts in `reviewScope`; omit receipt-derived `requested` headless.
-Detection failures and degradations are disclosed even when detection also found a prior review.
+Detection never stops a run by failing. Its failures are disclosed even when it also found a
+prior review.
 
 ## Per-gate resolution
 
-Every interactive gate maps to a deterministic headless outcome. Phase 1 eligibility is owned by `check_eligibility.py`; this table indexes gate policies.
+Every interactive gate maps to a deterministic headless outcome. `prepare_review.py` applies every gate before dispatch; this table indexes their policies.
 
 | Gate (site) | Headless resolution |
 |---|---|
-| Phase 1 configuration resolution | Resolve every knob per precedence; print the `Headless config:` block. Neither mode asks a question — interactive prints `Resolved config:` instead. |
-| Phase 2 entry gate | Passes if the `Headless config:` block was printed in Phase 1 (interactive: `Resolved config:`). The gate reads resolved state, never whether a prompt occurred. |
+| Configuration resolution | Resolve every knob per precedence; print the `Headless config:` block. Neither mode asks a question — interactive prints `Resolved config:` instead. |
 | PR-not-found (resolution failure) | `resolved.pr_not_found_policy`: `error` stops the run; `local` proceeds as a local review. |
-| Closed/merged PR | `check_eligibility.py` bypasses the interactive closed stop, then evaluates the remaining eligibility rules. |
-| Empty / lockfile-only PR | `check_eligibility.py` returns `stop` before draft handling. |
-| Draft PR | `check_eligibility.py` applies `resolved.draft_policy`: `review` proceeds; `skip` stops the run. |
-| Previously reviewed (Phase 2 2b-post step 3, after checkout) | `resolved.reviewed_policy`, per [Prior-review policy](#prior-review-policy): `skip` stops only when `previously_reviewed` and `sha_is_ancestor` are both true; `incremental` falls back to a disclosed full review unless `incremental_safe`. |
+| Closed/merged PR | The interactive closed stop does not apply; the remaining eligibility rules do. |
+| Empty / lockfile-only PR | Stops the run before draft handling. |
+| Draft PR | `resolved.draft_policy`: `review` proceeds; `skip` stops the run. |
+| Previously reviewed | `resolved.reviewed_policy`, per [Prior-review policy](#prior-review-policy): `skip` stops only when `previously_reviewed` and `sha_is_ancestor` are both true; `incremental` falls back to a disclosed full review unless `incremental_safe`. |
 | Trivial / light-scope (all low-risk, <50 lines) | `CODE_GAUNTLET_TRIVIAL_SCOPE` selects the scope: `light` dispatches only the two core agents (`bug-detector`, `security-reviewer`); `full` runs seven primary reviewers covering nine dimensions, then a budgeted gap hunter when regions remain uncited. The resolver emits no resolved key for `trivial_scope`. |
 | REVIEW.md detection | Prose is collected as project rules, using the same mechanism as CLAUDE.md, AGENTS.md and QODO.md. |
 | Phase 8 Stage 1 (delivery question) | Not asked. Deliver per `resolved.delivery` and post `artifactPaths.postReview` verbatim, including its renderer-owned outcome-first Summary body. Posting follows `resolved.post_mode`; `dry-run` captures the payload without posting. |
@@ -111,15 +107,22 @@ Every interactive gate maps to a deterministic headless outcome. Phase 1 eligibi
 
 ---
 
-Prior-review detection and GitLab deduplication read only entries the posting account
-wrote. In CI, set `CODE_GAUNTLET_POSTER` to that account (for example
-`github-actions[bot]` under Actions' `GITHUB_TOKEN`); without it, a token that cannot
-read `/user` gets a full review every run. The trust rules are in
-`references/phase1-preflight.md` under the detector's receipt.
+## Posting account
+
+Prior-review detection and GitLab delivery deduplication trust only entries written by this
+run's posting account. GitHub logins compare without case; GitLab usernames compare exactly.
+
+Set `CODE_GAUNTLET_POSTER` to that account when `/user` cannot resolve it, including Actions'
+`GITHUB_TOKEN` (`github-actions[bot]`), GitHub App tokens and GitLab fine-grained tokens without
+User:Read. Without a pin or a successful lookup, detection trusts no entries, so every run is a
+full review, and GitLab posting warns and continues without deduplication. Rotating a GitLab
+project access token creates a new bot user: expect one full review and possible duplicate notes.
+
+---
 
 ## `Headless config:` echo block
 
-Immediately after resolving all knobs in Phase 1, the resolver renders the block into the Phase 1 Bash result. It has one line per knob, `key=value (source)` where `source ∈ env|default`.
+The resolver renders the block into the preparation Bash result. It has one line per knob, `key=value (source)` where `source ∈ env|default`.
 
 ```
 Headless config:

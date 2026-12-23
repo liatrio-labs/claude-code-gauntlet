@@ -137,7 +137,8 @@ class RiskQuestion(TypedDict):
 
 
 class AskOption(TypedDict):
-    argument: str
+    # None ends the review; otherwise the argument to add to the next call.
+    argument: str | None
     label: str
     description: str
 
@@ -146,6 +147,7 @@ class Ask(TypedDict):
     """A person's choice. The caller repeats the call with the option's argument."""
 
     id: Literal["pull_not_found", "draft", "prior_review", "scope"]
+    header: str
     question: str
     options: list[AskOption]
 
@@ -227,11 +229,13 @@ def _stop(reason: str) -> _End:
 
 def _ask(
     question_id: Literal["pull_not_found", "draft", "prior_review", "scope"],
+    header: str,
     question: str,
-    *options: tuple[str, str, str],
+    *options: tuple[str | None, str, str],
 ) -> _End:
     ask: Ask = {
         "id": question_id,
+        "header": header,
         "question": question,
         "options": [
             {"argument": argument, "label": label, "description": description}
@@ -363,25 +367,38 @@ def _review_scope(
 
 
 def _prior_question(detector: PriorReviewWire) -> _End:
-    skip = ("--prior skip", "Skip", "Stop; leave this PR checked out")
     if not detector["incremental_safe"]:
         return _ask(
             "prior_review",
+            "Reviewed",
             "This PR was already reviewed and no new commits have been pushed. "
             "Review again with fresh eyes?",
-            ("--prior full", "Yes, review again", "Run a fresh review"),
-            skip,
+            ("--prior full", "Yes — review again", "Run a fresh review"),
+            (
+                "--prior skip",
+                "No — skip",
+                "Keep the review; leave this PR checked out",
+            ),
         )
     count = detector["new_commit_count"]
     pushed = f"{count} new commits have" if count else "New commits have"
     return _ask(
         "prior_review",
+        "Reviewed",
         "This PR was previously reviewed at commit "
         f"{detector['last_reviewed_sha_short']}. {pushed} been pushed since. "
         "How would you like to proceed?",
         ("--prior incremental", "Incremental", "Review new commits only"),
-        ("--prior full", "Full", "Review the entire PR from scratch"),
-        skip,
+        (
+            "--prior full",
+            "Full — review entire PR from scratch",
+            "Start fresh",
+        ),
+        (
+            "--prior skip",
+            "Skip — don't review again",
+            "Stop; leave this PR checked out",
+        ),
     )
 
 
@@ -396,11 +413,19 @@ def _find_pull(
         if exc.code == 2:
             raise
         if config["mode"] == "interactive":
+            notes.add(f"pull request lookup failed: {exc}")
+            number = args.pr.rstrip("/").rsplit("/", 1)[-1]
             raise _ask(
                 "pull_not_found",
-                f"Could not find PR {args.pr} on this repository ({exc}). "
-                "How should I proceed?",
-                ("--target local", "Local review", "Review locally, no PR comments"),
+                "PR Not Found",
+                f"Could not find PR #{number} on this repository. The PR may not "
+                "exist, or the number may be wrong. How should I proceed?",
+                (
+                    "--target local",
+                    "Proceed as local review",
+                    "Review locally without PR comments",
+                ),
+                (None, "Cancel", "Stop the review"),
             ) from exc
         if config["resolved"].get("pr_not_found_policy") != "local":
             raise
@@ -430,9 +455,10 @@ def _eligible(
     if receipt["verdict"] == "ask_draft":
         raise _ask(
             "draft",
+            "Draft PR",
             "This PR is marked as draft. Do you still want a full review?",
-            ("--draft review", "Yes, review it", "Run the full review on this draft"),
-            ("--draft skip", "No, skip", "Don't review until it's ready"),
+            ("--draft review", "Yes - review it", "Run the full review on this draft"),
+            ("--draft skip", "No - skip", "Don't review until it's ready"),
         )
     if files.failed:
         raise CliError(files.reason or "file listing failed")
@@ -792,6 +818,9 @@ def finish(args: argparse.Namespace, notes: _Notes) -> dict[str, object]:
     files = state["changed_files"]
     table, summary = _risk_table(read_stdin_json_object(), files)
 
+    policy = capture_policy_env(os.environ)
+    if policy["subagentModel"]:
+        notes.add(f"every reviewer runs on {policy['subagentModel']}, set by the user")
     interactive = config["mode"] == "interactive"
     light = state["changed_lines"] < LIGHT_SCOPE_MAX_CHANGED_LINES and all(
         row["risk"] == "low" for row in table
@@ -799,11 +828,20 @@ def finish(args: argparse.Namespace, notes: _Notes) -> dict[str, object]:
     if light and interactive and args.scope is None:
         raise _ask(
             "scope",
+            "Review Scope",
             f"This is a small, low-risk change ({len(table)} files, "
             f"{state['changed_lines']} lines, all low-risk). "
             "How thorough should the review be?",
-            ("--scope light", "Light (Recommended)", "Bugs and security only"),
-            ("--scope full", "Full", "Every dimension plus a budgeted gap hunter"),
+            (
+                "--scope light",
+                "Light review (Recommended)",
+                "Bugs + security only (faster, 2 agents)",
+            ),
+            (
+                "--scope full",
+                "Full review",
+                "Nine dimensions plus a budgeted gap hunter (up to 8 reviewers)",
+            ),
         )
 
     with replay.frames():
@@ -834,7 +872,7 @@ def finish(args: argparse.Namespace, notes: _Notes) -> dict[str, object]:
         "riskTable": table,
         "policy": {
             "tier": config["resolved"]["model_tier"],
-            **capture_policy_env(os.environ),
+            **policy,
         },
         **config["waist"],
         "pluginRoot": config["identity"]["plugin_root"],

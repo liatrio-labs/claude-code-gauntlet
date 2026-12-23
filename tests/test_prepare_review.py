@@ -136,6 +136,10 @@ def prepare(pull, invoke):
         result = invoke("prepare_review", list(argv), pull.tree, stdin)
         receipt = json.loads(result.stdout)
         assert result.returncode == code, receipt
+        if receipt["status"] == "ask":
+            # The limits of the tool that shows the question.
+            assert len(receipt["ask"]["header"]) <= 12
+            assert 2 <= len(receipt["ask"]["options"]) <= 4
         return receipt
 
     return call
@@ -363,7 +367,8 @@ def test_a_missing_pull_request_is_asked_about_or_follows_the_policy(
     receipt = prepare("collect", "--target", "pr", "--pr", URL, code=code)
     assert receipt["status"] == outcome
     if outcome == "ask":
-        (option,) = receipt["ask"]["options"]
+        option, cancel = receipt["ask"]["options"]
+        assert cancel["argument"] is None
         receipt = prepare(
             "collect", "--target", "pr", "--pr", URL, *option["argument"].split()
         )

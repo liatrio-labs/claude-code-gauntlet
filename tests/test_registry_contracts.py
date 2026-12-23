@@ -394,21 +394,6 @@ def test_delivery_vocabulary():
         assert "description" not in finding
 
 
-def test_identity_owner() -> None:
-    text = read("skills/code-gauntlet/references/phase2-triage.md")
-    marker = re.search(
-        r"^<!-- generated-from-registry-identity:pr_identity_fields\b",
-        text,
-        re.MULTILINE,
-    )
-    assert marker is not None
-    assert (
-        text.index("## Args Preparation")
-        < marker.start()
-        < text.index("**`policy` (model policy the workflow runs under):**")
-    )
-
-
 def test_marker_discovery():
     discovered = {}
     marker = re.compile(
@@ -580,16 +565,6 @@ def test_complete_read_contract():
         text = read(f"agents/{name}.md")
         assert text.count(READ_MARKER) == 1
         assert block in text
-
-
-def test_triage_dispatch():
-    section = re.split(
-        r"(?m)^(?:---|## )",
-        read("skills/code-gauntlet/references/phase2-triage.md").split("## 2g.", 1)[1],
-        maxsplit=1,
-    )[0]
-    assert "deriveAgentFlags" in section
-    assert "REVIEW.md" not in section
 
 
 @pytest.mark.parametrize("platform", ["github", "gitlab"])

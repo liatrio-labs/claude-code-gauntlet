@@ -472,7 +472,7 @@ def test_contract_fence_hook_rejects_stale_fence_without_writing() -> None:
                 str(REPO), contract_gen.load_registry(str(REPO)), ""
             ),
         )
-        target = root / "skills/code-gauntlet/references/phase1-preflight.md"
+        target = root / "skills/code-gauntlet/references/headless-mode.md"
         clean_result = subprocess.run(
             entry, cwd=root, capture_output=True, text=True, encoding="utf-8"
         )
@@ -480,8 +480,8 @@ def test_contract_fence_hook_rejects_stale_fence_without_writing() -> None:
         lines = target.read_text(encoding="utf-8").splitlines(keepends=True)
         open_index, close_index = contract_gen.find_identity_pairs(
             [line.rstrip("\n") for line in lines],
-            "skills/code-gauntlet/references/phase1-preflight.md",
-        )["derived_waist_fields"]
+            "skills/code-gauntlet/references/headless-mode.md",
+        )["headless_env_table"]
         body_index = next(
             index
             for index in range(open_index + 1, close_index)
@@ -494,9 +494,7 @@ def test_contract_fence_hook_rejects_stale_fence_without_writing() -> None:
             entry, cwd=root, capture_output=True, text=True, encoding="utf-8"
         )
         assert stale_result.returncode == 1
-        assert (
-            "skills/code-gauntlet/references/phase1-preflight.md" in stale_result.stderr
-        )
+        assert "skills/code-gauntlet/references/headless-mode.md" in stale_result.stderr
         assert target.read_bytes() == corrupted
 
 

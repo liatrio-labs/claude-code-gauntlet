@@ -5,11 +5,11 @@
 ```
 Workflow(
   name: "code-gauntlet:code-gauntlet-pipeline",
-  args: { ...the args object assembled in Phase 2... }
+  args: { ...the args object from preparation... }
 )
 ```
 
-Invoke by registered name, with the assembled args object. Never pass a cache `scriptPath`,
+Invoke by registered name, with the args object from preparation. Never pass a cache `scriptPath`,
 copy the bundle, split the stages, or reproduce them inline. Stage defaults and resolved overrides are in [model-policy.md](model-policy.md).
 
 The compact return is
