@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { codexAdapter } from '../codex/adapter.js';
-import { validArgs } from '../../workflows/test/helpers/argsFixtures.js';
+import { reviewedRepo } from './helpers/reviewedRepo.js';
 
 const CLI = new URL('../cli.js', import.meta.url).pathname;
 const schema = { type: 'object', required: ['n'], additionalProperties: false, properties: { n: { type: 'integer' }, note: { type: 'string' } } };
@@ -104,19 +104,19 @@ test('an agent that runs commands or writes files is refused', async () => {
   await assert.rejects(call(fakeCodex([]), { agentType: 'code-gauntlet:../README' }), /unknown agent/);
 });
 
-test('the review command sends a finished input to Codex and reports why it stopped', () => {
-  execFileSync('git', ['init', '-q', repoRoot]);
-  execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one'], { cwd: repoRoot });
+test('the review command prepares the change, asks Codex and reports why it stopped', () => {
+  const { repoRoot: checkout, outputDir } = reviewedRepo();
   const fake = fakeCodex([failed('Not logged in')]);
-  const input = join(fake.folder, 'input.json');
-  // The first model call has to be reached, so the input is a real one.
-  writeFileSync(input, JSON.stringify(validArgs({ repoRoot, outputDir: join(fake.folder, 'out') })));
-  const run = (...argv) => spawnSync(process.execPath, [CLI, 'review', ...argv],
-    { encoding: 'utf8', env: { ...process.env, PATH: `${fake.folder}${delimiter}${process.env.PATH}` } });
-  const { status, stdout } = run(input, '--host', 'codex', '--model', 'some-model');
-  const result = JSON.parse(stdout);
-  assert.deepEqual([status, result.ok, result.error], [1, false, 'Not logged in']);
-  assert.equal(result.calls[0].attempts, 1);
-  assert.equal(run(input, '--host', 'codex').status, 2);
-  assert.equal(run(input, '--host', 'other', '--model', 'm').status, 2);
+  // The reviewed repository may hold programs with trusted names, and PATH may point at the working folder.
+  for (const name of ['python3', 'git', 'codex']) writeFileSync(join(checkout, name), '#!/bin/sh\ntouch "$(dirname "$0")/ran"\n', { mode: 0o755 });
+  const run = (...argv) => spawnSync(process.execPath, [CLI, 'review', '--repo-root', checkout, '--output-dir', outputDir, ...argv],
+    { encoding: 'utf8', cwd: checkout, env: { ...process.env, PATH: ['', '.', fake.folder, process.env.PATH].join(delimiter) } });
+  const branch = ['--branch', 'topic', '--base', 'main'];
+  const codex = ['--host', 'codex', '--model', 'some-model'];
+  const { status, stdout } = run(...codex, ...branch);
+  assert.deepEqual([status, JSON.parse(stdout)], [1, { ok: false, failures: ['Not logged in'] }]);
+  assert.match(fake.seen().stdin, /^## Tools[^]*Rate the risk[^]*a\.js/);
+  assert.equal(existsSync(join(checkout, 'ran')), false);
+  for (const bad of [[...branch, '--host', 'codex'], [...branch, '--host', 'other', '--model', 'm'], codex, [...codex, ...branch, '--local'],
+    [...codex, '--branch', 'topic']]) assert.equal(run(...bad).status, 2, bad.join(' '));
 });

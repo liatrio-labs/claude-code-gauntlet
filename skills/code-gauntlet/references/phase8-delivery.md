@@ -24,6 +24,8 @@ The Phase 3 `Workflow` call returned a compact object that always includes a `ch
 
 **All-degraded mode:** an `error` prefixed `all-degraded:` means every active discovery dimension failed and **no review was performed** — deliver it as a hard failure via resume-from-checkpoint below, never as a clean/empty report. The per-agent `gaps` and `resolvedPolicy` (model/provider actually resolved) carry the diagnosis — a model/provider mismatch is the usual cause. The resume re-dispatches discovery because the `discover` checkpoint is deliberately absent from `return.checkpoints`.
 
+**Permanent failure:** an `error` prefixed `permanent-failure:` names an agent whose model or credential was refused. Report that error and post nothing.
+
 **When `persistReturn` is present, run `materialize_artifacts.py` before anything below** — the artifacts do not exist yet. The pipeline returned its primaries instead of dictating them to an artifact-writer, the harness put that return on disk at `tasks/<task-id>.output`, and this one command writes the primaries out of it and derives `post-review.json` + `checkpoint-all.json` from them. Also try this on RETURN awaiter exit 4:
 
 ```

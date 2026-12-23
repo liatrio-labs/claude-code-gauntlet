@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadPipeline, parallel, pipelineFromSource, plainCopy, recordReview, replayHost } from '../host/pipelineHost.js';
+import { loadPipeline, parallel, pipelineFromSource, plainCopy, recordReview, replayHost, runScript } from '../host/pipelineHost.js';
 import { validArgs } from './helpers/argsFixtures.js';
-import { hostContract } from './helpers/hostContract.js';
+import { hostContract, scriptContract } from './helpers/hostContract.js';
 import { makeCtx, makeFinding } from './helpers/pipelineMock.js';
 import { replayStoredReview } from './tools/stored_review.mjs';
 
 hostContract('in-process host', (answer) => ({ parallel, agent: async (prompt, options) => plainCopy(await answer(prompt, options)) }));
+
+scriptContract('in-process host', runScript);
 
 const source = (body) => `export const meta = {};\nconst PIPELINE_VERSION = '9.9.9';\n${body}`;
 const run = (body, args = {}, host = {}) => pipelineFromSource(source(body)).run(args, host);
@@ -30,6 +32,8 @@ test('args and answers belong to the pipeline, and a failure keeps its message',
     return [own(args), own(await agent('p', {})), own(b)];`, {}, { parallel, agent: async () => ({}) }), [true, true, true]);
   assert.deepEqual(await run(`try { await agent('p', {}); } catch (e) { return [e instanceof Error, e.message]; }`,
     {}, { agent: async () => { throw new Error('denied'); } }), [true, 'denied']);
+  assert.equal(await run(`try { await agent('p', {}); } catch (e) { return e.permanent; }`,
+    {}, { agent: async () => { throw Object.assign(new Error('denied'), { permanent: true }); } }), true);
   await assert.rejects(run(`throw new Error('refused');`), (error) => error instanceof Error && error.message === 'refused');
   assert.throws(() => pipelineFromSource('return 1;'), /not a built Code Gauntlet pipeline/);
 });
@@ -47,6 +51,20 @@ test('a recorded review replays to the same result, failures included', async ()
   const again = await recordReview(loadPipeline(), record.args, host);
   assert.deepEqual(host.differences(), []);
   assert.deepEqual(again, record);
+});
+
+test('a replay runs scripts only where the recorded host did, and keeps a permanent failure', async () => {
+  const both = pipelineFromSource(source(`const got = [await runScript({ label: 's', argv: ['x'], cwd: '/r', outputPath: null })];
+    try { await agent('p', { label: 'a' }); } catch (e) { got.push(e.permanent); } return got;`));
+  const host = { runScript: async () => ({ exitCode: 0 }), agent: async () => { throw Object.assign(new Error('no'), { permanent: true }); } };
+  const record = await recordReview(both, {}, host);
+  assert.deepEqual(record.envelope, [{ exitCode: 0 }, true]);
+  assert.deepEqual(await recordReview(both, {}, replayHost(record)), record);
+  record.calls[0].argv = ['y'];
+  const changed = replayHost(record);
+  await both.run({}, changed);
+  assert.deepEqual(changed.differences(), [{ label: 's', attempt: 0, kind: 'argv', recorded: ['y'], sent: ['x'] }]);
+  assert.equal(replayHost(await recorded()).runScript, undefined);
 });
 
 test('a replay reports calls that changed, were never recorded, or were never made', async () => {

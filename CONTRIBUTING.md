@@ -192,11 +192,12 @@ node workflows/test/tools/stored_review.mjs <session>/workflows/wf_<id>.json --o
 node runner/cli.js replay /tmp/record.json
 ```
 
-`runner/codex/` is the first host adapter. It starts one `codex exec` for each agent call and uses the login
-Codex already has. The command takes a finished pipeline input and a model, and it has no default model:
+`review` prepares a change, reviews it and saves the report. It posts nothing. `runner/codex/` is the first host
+adapter: it starts one `codex exec` for each agent call and uses the login Codex already has. The model has no
+default. Name the change with `--pr`, `--mr`, `--branch` and `--base`, or `--local`:
 
 ```bash
-node runner/cli.js review input.json --host codex --model NAME
+node runner/cli.js review --host codex --model NAME --branch my-branch --base main
 ```
 
 The adapter sends the agent's own file as prompt text and rewrites each schema to the strict form Codex accepts.
@@ -205,8 +206,8 @@ Commands Codex runs can read the reviewed folder, the output folder and installe
 network, so Codex's login file is out of their reach. They get the git history through a temporary git folder
 without the repository's git configuration, which can hold a token. A secret in the reviewed folder itself, such
 as an untracked `.env`, stays readable. Codex still loads the user's own `~/.codex/AGENTS.md`; no setting turned
-that off in Codex 0.179.0. The pipeline's helper agents, which only run scripts or save files, are refused, so an input that
-needs one stops with an error.
+that off in Codex 0.179.0. The report's methodology table still names Claude's models, because the pipeline does
+not know which model the host used.
 
 ### JS lint
 

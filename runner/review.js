@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { loadPipeline, parallel } from '../workflows/host/pipelineHost.js';
+import { loadPipeline, parallel, runScript } from '../workflows/host/pipelineHost.js';
 import { createDispatcher, DEFAULT_LIMITS } from './dispatch.js';
 import { saveArtifacts } from './save.js';
 
@@ -44,8 +44,12 @@ export async function runReview({ args, adapter, limits = {}, signal }) {
     bounds.reviewTimeoutMs);
   const running = signal ? AbortSignal.any([signal, stopper.signal]) : stopper.signal;
   const { agent, calls } = createDispatcher({ adapter, limits: bounds, signal: running, stop: (reason) => stopper.abort(reason) });
+  const script = (request) => {
+    running.throwIfAborted();
+    return runScript(request);
+  };
   try {
-    const envelope = await pipeline.run(input, { agent, parallel });
+    const envelope = await pipeline.run(input, { agent, parallel, runScript: script });
     // The pipeline tolerates failed agents, so a stopped review can still return ok. Nothing of it
     // is written, or a reader of the folder would take it for a finished one.
     if (running.aborted) return { ok: false, error: String(running.reason?.message ?? running.reason), envelope, calls };

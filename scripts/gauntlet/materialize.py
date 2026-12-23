@@ -29,6 +29,7 @@ class SourceSelection:
     path: str | None
     payload: Mapping[str, object] | None
     scanned: int
+    refusal: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,15 @@ class MaterializeReceipt(TypedDict):
     assemble: AssembleReceipt | None
     gaps: list[str]
     errors: list[str]
+
+
+# A refused review names its reason, and another file must not stand in for it.
+def refusal_of(path: str) -> str | None:
+    terminal, _saw_bare_ok, _stop_reason = tasks.find_terminal(tasks.read_task(path))
+    error = terminal.get("error") if terminal else None
+    if isinstance(error, str) and error.startswith(tasks.PERMANENT_FAILURE_PREFIX):
+        return error
+    return None
 
 
 def persist_return_of(path: str) -> Mapping[str, object] | None:
@@ -67,6 +77,9 @@ def select_source(
     if task:
         resolved, _searched = tasks.resolve_target(task, roots)
         if resolved:
+            refusal = refusal_of(resolved)
+            if refusal:
+                return SourceSelection(resolved, None, 1, refusal)
             candidates.append(resolved)
     if nonce:
         for path in tasks.sweep_paths(roots):
@@ -202,7 +215,8 @@ def _materialize(
     source, payload, scanned = selection.path, selection.payload, selection.scanned
     if payload is None:
         errors.append(
-            "no task output file carrying this run's returned artifacts was found "
+            selection.refusal
+            or "no task output file carrying this run's returned artifacts was found "
             f"(looked at {scanned} candidate file(s) for target {task!r} / nonce "
             f"{nonce!r})"
         )

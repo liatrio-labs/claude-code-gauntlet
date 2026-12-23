@@ -542,6 +542,28 @@ def test_explicit_path_bypasses_discovery_failure(monkeypatch, capsys):
     ]
 
 
+def test_refused_review_is_not_replaced_by_another_file(tmp_path):
+    root, output = tmp_path / "root", tmp_path / "out"
+    output.mkdir()
+    entries = [{"path": str(output / "a.md"), "text": "a"}]
+    payload = {"channel": "return", "nonce": "run", "assemble": False}
+    returned_task(task_file(root, "good"), {**payload, "entries": entries})
+    refused = task_file(root, "refused")
+    returned_task(refused, {**payload, "entries": entries})
+    task = json.loads(refused.read_text(encoding="utf-8"))
+    task["workflowProgress"] = [
+        {"label": "x", "state": "error", "error": "Not logged in"}
+    ]
+    refused.write_text(json.dumps(task), encoding="utf-8")
+    roots = tasks.TaskRoots((str(root),), None)
+    receipt = materialize.materialize("refused", "run", str(output), roots)
+    assert (receipt["ok"], receipt["errors"]) == (
+        False,
+        ["permanent-failure: x: Not logged in"],
+    )
+    assert list(output.iterdir()) == []
+
+
 def test_native_return_fixture_derives_with_literal_proofs(tmp_path, capsys):
     output = tmp_path / "native-caf\u00e9"
     output.mkdir()
