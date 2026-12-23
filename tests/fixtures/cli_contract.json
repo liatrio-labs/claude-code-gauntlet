@@ -449,7 +449,7 @@
   ],
   "write_shared_context/success": [
     0,
-    "{\"contextLines\": 44, \"contextChars\": 1631, \"contextMaxLineChars\": 319, \"contextReadPlanVersion\": 1, \"contextReadChunks\": [44], \"discoveryPlan\": {\"version\": 2, \"status\": \"available\", \"regions\": [], \"fact_packets\": []}, \"removedTests\": {\"status\": \"available\", \"items\": [], \"omitted\": 0, \"checksum\": \"<CHECKSUM>\"}}\n"
+    "{\"contextLines\": 44, \"contextChars\": 1631, \"contextMaxLineChars\": 346, \"contextReadPlanVersion\": 1, \"contextReadChunks\": [44], \"discoveryPlan\": {\"version\": 2, \"status\": \"available\", \"regions\": [], \"fact_packets\": []}, \"removedTests\": {\"status\": \"available\", \"items\": [], \"omitted\": 0, \"checksum\": \"<CHECKSUM>\"}}\n"
   ],
   "write_shared_context/usage": [
     2,
