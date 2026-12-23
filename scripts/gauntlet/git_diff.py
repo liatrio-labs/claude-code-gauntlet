@@ -15,11 +15,11 @@ def require_git_range(revision_range: str) -> None:
         raise CliError("--git-range must be HEAD or <base_sha>...<target_sha>", 2)
 
 
-def _handle(args: argparse.Namespace) -> int:
-    require_git_range(args.git_range)
+def save_git_diff(revision_range: str, output: str) -> None:
+    require_git_range(revision_range)
     try:
         result = proc.run_bytes(
-            ["git", "diff", *DIFF_FLAGS, args.git_range], timeout=180
+            ["git", "diff", *DIFF_FLAGS, revision_range], timeout=180
         )
     except (OSError, proc.TimeoutExpired) as exc:
         raise CliError(f"cannot run git diff: {exc}") from exc
@@ -29,9 +29,13 @@ def _handle(args: argparse.Namespace) -> int:
     if not result.stdout.startswith(b"diff --git"):
         raise CliError("patch is empty or does not start with diff --git")
     try:
-        Path(args.output).write_bytes(result.stdout)
+        Path(output).write_bytes(result.stdout)
     except OSError as exc:
         raise CliError(f"cannot write patch: {exc}") from exc
+
+
+def _handle(args: argparse.Namespace) -> int:
+    save_git_diff(args.git_range, args.output)
     return 0
 
 

@@ -147,21 +147,23 @@ def _establish_ignore(cwd: str, repo_root: str, abs_dir: str) -> str:
     return f"exclude: added {pattern} via {exclude_path}"
 
 
-def _handle(args: argparse.Namespace) -> int:
-    cwd = os.path.realpath(args.cwd or os.getcwd())
-    if "CODE_GAUNTLET_OUTPUT_DIR" in os.environ:
-        raw = os.environ["CODE_GAUNTLET_OUTPUT_DIR"]
-        if raw.strip() == "":
-            raise CliError(
-                "CODE_GAUNTLET_OUTPUT_DIR is empty or whitespace — "
-                "set a non-empty path or unset the variable to use the default "
-                f"({DEFAULT_OUTPUT_DIR}).",
-                2,
-            )
-        raw = raw.strip()
-    else:
-        raw = DEFAULT_OUTPUT_DIR
+def configured_output_dir(raw: str | None = None) -> str:
+    """The directory as chosen: by ``raw``, then the environment, then the default."""
+    if raw is None:
+        raw = os.environ.get("CODE_GAUNTLET_OUTPUT_DIR", DEFAULT_OUTPUT_DIR)
+    if not raw.strip():
+        raise CliError(
+            "CODE_GAUNTLET_OUTPUT_DIR is empty or whitespace — "
+            "set a non-empty path or unset the variable to use the default "
+            f"({DEFAULT_OUTPUT_DIR}).",
+            2,
+        )
+    return raw.strip()
 
+
+def ensure_output_dir(cwd: str, raw: str | None = None) -> tuple[str, str]:
+    """Create the directory and return its wire path and the ignore disclosure."""
+    raw = configured_output_dir(raw)
     try:
         repo_root = git_repo_root(cwd)
     except OSError as exc:
@@ -214,6 +216,13 @@ def _handle(args: argparse.Namespace) -> int:
         os.makedirs(abs_dir, exist_ok=True)
     except OSError as exc:
         raise CliError(f"mkdir failed for {abs_dir}: {exc}") from exc
+    return output_wire, disclosure
+
+
+def _handle(args: argparse.Namespace) -> int:
+    output_wire, disclosure = ensure_output_dir(
+        os.path.realpath(args.cwd or os.getcwd())
+    )
     sys.stderr.write(disclosure + "\n")
     sys.stdout.write(output_wire + "\n")
     return 0
