@@ -901,7 +901,8 @@ def finish(args: argparse.Namespace, notes: _Notes) -> dict[str, object]:
         waist["scopeAnswer"] = args.scope
     args_path = _artifact(output_dir, "args", short, "json")
     write_atomic(args_path, json.dumps(waist) + "\n")
-    chosen = args.scope if interactive else config["resolved"].get("trivial_scope")
+    echo = config["waist"]["configEcho"]
+    chosen = args.scope if interactive else echo["trivial_scope"]["value"]
     return {
         "status": "ready",
         "args_path": args_path,
