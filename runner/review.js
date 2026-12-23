@@ -14,14 +14,18 @@ const used = (outputDir) => new Error(`${outputDir} already holds a review; prep
 // Claude Code leaves no manifest, so its reviews are known by their report. An envelope without a
 // manifest is not this runner's work either, and may be a link planted in the reviewed repository.
 export async function refuseUsedFolder(outputDir) {
-  await mkdir(outputDir, { recursive: true });
   const taken = (name) => name === MANIFEST || name === ENVELOPE || name.startsWith('code-gauntlet-report-');
-  if ((await readdir(outputDir)).some(taken)) throw used(outputDir);
+  const names = await readdir(outputDir).catch((error) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  if (names.some(taken)) throw used(outputDir);
 }
 
 // Artifact names carry only the commit, so a folder can hold one review. An exclusive create
 // is what keeps a second review, started at the same moment, out of it.
 export async function claimOutputDir(outputDir, manifest) {
+  await mkdir(outputDir, { recursive: true });
   await refuseUsedFolder(outputDir);
   try {
     await writeFile(join(outputDir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });

@@ -1,5 +1,5 @@
 // Collects a review's input through the script every host shares, so all hosts review the same thing.
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runProcess } from './process.js';
 
@@ -32,7 +32,11 @@ export async function prepareReview({ target, repoRoot, outputDir, rateRisk, sig
   if (collected.status === 'stop') return { reason: collected.reason };
   if (collected.status !== 'ready') throw new Error(`preparation returned ${collected.status} to an unattended run`);
   const question = collected.risk_question;
-  const risks = await rateRisk(riskPrompt(question), question.answer_schema, { repoRoot: collected.config.identity.repo_root });
+  const risks = await rateRisk(riskPrompt(question), question.answer_schema, {
+    repoRoot: collected.config.identity.repo_root,
+    // Preparation refuses a planted link and resolves the rest, so agents get the folder it settled on.
+    outputDir: dirname(collected.state_path),
+  });
   const { args } = await prepare(['finish', '--state', collected.state_path], JSON.stringify(risks), signal);
   return { args };
 }

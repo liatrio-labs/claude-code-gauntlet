@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { AgentFailure } from '../dispatch.js';
 import { startReview } from '../start.js';
@@ -31,6 +31,7 @@ test('a review runs from a branch to saved files, with only the model stood in f
   assert.match(report(repo), /finding F1/);
   assert.match(report(repo), /the host ran the pipeline scripts directly/);
   assert.equal(contexts[0].repoRoot, repo.repoRoot);
+  assert.deepEqual(contexts[0].readable, [repo.outputDir]);
   assert.equal(existsSync(contexts[0].history.env.GIT_DIR), false);
 });
 
@@ -49,6 +50,16 @@ test('a second review into the same folder is refused and leaves the first whole
   await assert.rejects(startReview({ ...repo, makeAdapter: () => adapter }), /already holds a review/);
   assert.ok(first.length > 0);
   assert.equal(report(repo), first);
+});
+
+test('an output folder that is a link planted in the repository is refused', async () => {
+  const repo = reviewedRepo();
+  const elsewhere = join(repo.outputDir, '..', 'elsewhere');
+  mkdirSync(elsewhere);
+  const outputDir = join(repo.repoRoot, 'out');
+  symlinkSync(elsewhere, outputDir);
+  await assert.rejects(startReview({ ...repo, outputDir, makeAdapter: () => standIn() }), /link/);
+  assert.deepEqual(readdirSync(elsewhere), []);
 });
 
 test('an input that cannot be prepared is reported', async () => {
