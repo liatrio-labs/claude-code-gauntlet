@@ -194,7 +194,8 @@ node runner/cli.js replay /tmp/record.json
 
 `review` prepares a change, reviews it and saves the report. It posts nothing. `runner/codex/` is the first host
 adapter: it starts one `codex exec` for each agent call and uses the login Codex already has. The model has no
-default. Name the change with `--pr`, `--mr`, `--branch` and `--base`, or `--local`:
+default. Name the change with `--pr`, `--mr`, `--branch` and `--base`, or `--local`, and check
+it out first, since the runner never moves your checkout:
 
 ```bash
 node runner/cli.js review --host codex --model NAME --branch my-branch --base main

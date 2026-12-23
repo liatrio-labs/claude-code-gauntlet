@@ -114,7 +114,7 @@ test('the review command prepares the change, asks Codex and reports why it stop
   const branch = ['--branch', 'topic', '--base', 'main'];
   const codex = ['--host', 'codex', '--model', 'some-model'];
   const { status, stdout } = run(...codex, ...branch);
-  assert.deepEqual([status, JSON.parse(stdout)], [1, { ok: false, failures: ['Not logged in'] }]);
+  assert.deepEqual([status, JSON.parse(stdout)], [1, { ok: false, error: 'Not logged in' }]);
   assert.match(fake.seen().stdin, /^## Tools[^]*Rate the risk[^]*a\.js/);
   assert.equal(existsSync(join(checkout, 'ran')), false);
   for (const bad of [[...branch, '--host', 'codex'], [...branch, '--host', 'other', '--model', 'm'], codex, [...codex, ...branch, '--local'],

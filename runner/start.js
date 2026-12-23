@@ -1,11 +1,16 @@
 // One review from start to finish: prepare the input, run the pipeline, save the files.
+import { realpath } from 'node:fs/promises';
 import { createDispatcher, DEFAULT_LIMITS } from './dispatch.js';
 import { shareHistory } from './gitHistory.js';
 import { prepareReview } from './prepare.js';
-import { runReview } from './review.js';
+import { refuseUsedFolder, runReview } from './review.js';
 
 // `makeAdapter({ repoRoot, history, readable })` builds the host adapter once the repository is known.
-export async function startReview({ target, repoRoot, outputDir, makeAdapter, signal }) {
+export async function startReview({ target, repoRoot, outputDir: requested, makeAdapter, signal }) {
+  // Preparation empties an earlier review's files, so a used folder is refused before it starts.
+  await refuseUsedFolder(requested);
+  // Preparation resolves links too, and the adapter must open the same folder to agents.
+  const outputDir = await realpath(requested);
   const stopper = new AbortController();
   const running = signal ? AbortSignal.any([signal, stopper.signal]) : stopper.signal;
   let adapter;

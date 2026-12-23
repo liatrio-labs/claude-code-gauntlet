@@ -9,18 +9,24 @@ import { saveArtifacts } from './save.js';
 export const MANIFEST = 'runner-manifest.json';
 export const ENVELOPE = 'runner-envelope.json';
 
-// Artifact names carry only the commit, so a folder can hold one review. An exclusive create
-// is what keeps a second review of the same commit out of it. Claude Code leaves no manifest, so
-// its reviews are known by their report.
-export async function claimOutputDir(outputDir, manifest) {
+const used = (outputDir) => new Error(`${outputDir} already holds a review; prepare each review in its own folder`);
+
+// Claude Code leaves no manifest, so its reviews are known by their report. An envelope without a
+// manifest is not this runner's work either, and may be a link planted in the reviewed repository.
+export async function refuseUsedFolder(outputDir) {
   await mkdir(outputDir, { recursive: true });
-  const taken = `${outputDir} already holds a review; prepare each review in its own folder`;
-  if ((await readdir(outputDir)).some((name) => name.startsWith('code-gauntlet-report-'))) throw new Error(taken);
+  const taken = (name) => name === MANIFEST || name === ENVELOPE || name.startsWith('code-gauntlet-report-');
+  if ((await readdir(outputDir)).some(taken)) throw used(outputDir);
+}
+
+// Artifact names carry only the commit, so a folder can hold one review. An exclusive create
+// is what keeps a second review, started at the same moment, out of it.
+export async function claimOutputDir(outputDir, manifest) {
+  await refuseUsedFolder(outputDir);
   try {
     await writeFile(join(outputDir, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
   } catch (error) {
-    if (error.code !== 'EEXIST') throw error;
-    throw new Error(taken);
+    throw error.code === 'EEXIST' ? used(outputDir) : error;
   }
 }
 
@@ -46,7 +52,7 @@ export async function runReview({ args, adapter, limits = {}, signal }) {
   const { agent, calls } = createDispatcher({ adapter, limits: bounds, signal: running, stop: (reason) => stopper.abort(reason) });
   const script = (request) => {
     running.throwIfAborted();
-    return runScript(request);
+    return runScript(request, { signal: running });
   };
   try {
     const envelope = await pipeline.run(input, { agent, parallel, runScript: script });

@@ -9,6 +9,13 @@ import { hostContract, scriptContract } from './helpers/hostContract.js';
 import { makeCtx, makeFinding } from './helpers/pipelineMock.js';
 import { replayStoredReview } from './tools/stored_review.mjs';
 
+test('a stop ends a script that is running', async () => {
+  const stopper = new AbortController();
+  const running = runScript({ argv: [process.execPath, '-e', 'setTimeout(() => {}, 20000)'], cwd: tmpdir(), outputPath: null }, { signal: stopper.signal });
+  stopper.abort();
+  await assert.rejects(running, { name: 'AbortError' });
+});
+
 hostContract('in-process host', (answer) => ({ parallel, agent: async (prompt, options) => plainCopy(await answer(prompt, options)) }));
 
 scriptContract('in-process host', runScript);

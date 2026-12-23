@@ -14,7 +14,7 @@ const USAGE = `usage: cli.js replay RECORD.json [--pipeline FILE] [--output-dir 
                      [--repo-root DIR] [--output-dir DIR]
 
 replay  Run a recorded review again without calling a model, and compare the result.
-review  Review a change and save the report. It posts nothing. Every agent uses the named model.
+review  Review a change and save the report. It posts nothing. Check the change out first. Every agent uses the named model.
 `;
 
 const ADAPTERS = { codex: codexAdapter };
@@ -74,7 +74,7 @@ async function main() {
     return 2;
   }
   // Children work inside the reviewed repository, where a relative PATH entry would find its programs.
-  process.env.PATH = process.env.PATH.split(delimiter).filter(isAbsolute).join(delimiter);
+  process.env.PATH = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute).join(delimiter);
   // Waiting for the abort to unwind is what lets every child stop before the runner exits.
   const stopper = new AbortController();
   let stoppedBy = null;
@@ -87,7 +87,7 @@ async function main() {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     code = result.ok ? 0 : 1;
   } catch (error) {
-    process.stdout.write(`${JSON.stringify({ ok: false, failures: [error.message] }, null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify({ ok: false, error: error.message }, null, 2)}\n`);
     code = 1;
   }
   return stoppedBy ? 128 + constants.signals[stoppedBy] : code;

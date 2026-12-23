@@ -43,7 +43,7 @@ test('a link planted in the output folder is not written through', async () => {
   const target = join(args.outputDir, '..', 'precious');
   writeFileSync(target, 'keep');
   symlinkSync(target, join(args.outputDir, 'runner-envelope.json'));
-  await assert.rejects(runReview({ args, adapter }), { code: 'EEXIST' });
+  await assert.rejects(runReview({ args, adapter }), /already holds a review/);
   assert.equal(readFileSync(target, 'utf8'), 'keep');
 });
 

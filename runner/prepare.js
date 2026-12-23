@@ -7,7 +7,7 @@ const PLUGIN_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SCRIPT = join(PLUGIN_ROOT, 'scripts', 'prepare_review.py');
 
 async function prepare(argv, stdin, signal) {
-  // The plugin folder is the working directory, so a program in the reviewed repository never runs.
+  // Python itself starts outside the reviewed repository, which may hold a module it would import.
   const { exitCode, stdout, stderr } = await runProcess({
     argv: ['python3', SCRIPT, ...argv], cwd: PLUGIN_ROOT, stdin, signal, env: { ...process.env, CODE_GAUNTLET_HEADLESS: '1' },
   });

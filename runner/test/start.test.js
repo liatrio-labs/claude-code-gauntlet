@@ -39,7 +39,16 @@ test('a change with nothing to review ends well and asks no model', async () => 
   const result = await startReview({ ...repo, target: { kind: 'local' }, makeAdapter: () => assert.fail('asked a model') });
   assert.equal(result.ok, true);
   assert.equal(result.reviewed, false);
-  assert.match(result.reason, /./);
+  assert.match(result.reason, /no change|nothing/i);
+});
+
+test('a second review into the same folder is refused and leaves the first whole', async () => {
+  const { repo, adapter, result } = start();
+  await result;
+  const first = report(repo);
+  await assert.rejects(startReview({ ...repo, makeAdapter: () => adapter }), /already holds a review/);
+  assert.ok(first.length > 0);
+  assert.equal(report(repo), first);
 });
 
 test('an input that cannot be prepared is reported', async () => {
