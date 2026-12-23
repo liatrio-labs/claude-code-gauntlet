@@ -71,8 +71,11 @@ You need the `claude` and `gh` commands signed in, [`uv`](https://docs.astral.sh
 Reviews and judging both cost money. Start with a few pull requests.
 
 ```bash
-cp bench/.env.example bench/.env   # then add your keys, as the comments in the file say
+cp bench/.env.example bench/.env   # then add your keys
 ```
+
+Put `ANTHROPIC_API_KEY` in that file for the reviews. Judging also needs `OPENAI_API_KEY` for the main judge.
+A Vercel `AI_GATEWAY_API_KEY` reaches both judges and can take its place.
 
 This runs Claude Code's built-in review on three pull requests from the tuning part:
 
@@ -132,12 +135,18 @@ python3 bench/run.py --score-only RUN_ID
 python3 bench/run.py --score-only RUN_ID --judge claude-opus-5-5
 ```
 
-Judging adds roughly $0.10 a review for the main judge and $0.30 for the second.
+Then print each run's table with `python3 bench/results.py RUN_ID`, in the folder that ran it, and compare the counts with ours.
+In our own scoring, judging came to roughly $0.10 a review for the main judge and $0.30 for the second.
 `--limit 10` keeps any of these runs to the first 10 pull requests, and `--shard 1/4` runs a quarter of them so that four runs can go side by side.
+Each shard gets its own table, so add up the bugs found and divide by 289.
 
 A rerun will not match ours exactly. Models answer differently each time, and the names we use for the models and judges do not pin a fixed version.
 Expect the shape to hold: a few points either way in bugs found, and a large gap in price.
-The patched versions predate parts of the sandbox described above, so run them on a machine you trust with the pull requests' code.
+
+**Use a spare machine or a virtual machine for the patched versions.** The rebuilt pipeline and v4.0 have no sandbox of their own.
+Their agents run without permission prompts on other projects' code, and could read your files, your keys and the answer keys.
+We ran them inside a separate sandbox on our own machine, which later became the one built into this folder.
+The [limits](../docs/findings.md#limits) list the few reviews that ran before it was ready.
 
 ## Test a reviewer of your own
 

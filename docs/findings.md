@@ -208,7 +208,7 @@ Qodo found nearly as many bugs with far fewer comments. It posted under six per 
 - Prices are list prices for the models. We did not compare other vendors' prices.
 - The final test says nothing about security bugs on their own. We built two [security sets](../bench/README.md#the-bug-sets) and did not use them for this result.
 - The script that checked for false claims was a one-off and is not in this repository. Its verdict on each comment is in the [data](../bench/final-test/comments.jsonl).
-- Some early reviews in the final test ran before the framework kept each review to its own folders: 40 of the built-in review's and 21 of v4.0's.
+- Some early reviews in the final test ran before the framework kept each review to its own folders: 40 of the built-in review's and 21 of v4.0's. We checked their records and found no web request, and no outside file that shaped a finding.
 
 ## Sources
 

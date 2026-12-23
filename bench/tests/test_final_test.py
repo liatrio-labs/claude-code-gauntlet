@@ -36,6 +36,10 @@ def test_every_result_follows_from_the_comments():
 
 
 def test_one_pull_request_can_be_read_with_its_comments(capsys):
-    comment = COMMENTS[0]
-    assert final_test.main(["--pr", comment["pull_request"]]) == 0
-    assert comment["text"] in capsys.readouterr().out
+    url = "https://github.com/cline/cline/pull/5955"
+    assert final_test.main(["--pr", url]) == 0
+    shown = capsys.readouterr().out
+    assert "0. [low] WAITING_FOR_COMPLETION hang is emitted" in shown
+    assert "main judge: bugs [" in shown
+    for comment in COMMENTS:
+        assert shown.count(comment["text"]) == (comment["pull_request"] == url)
