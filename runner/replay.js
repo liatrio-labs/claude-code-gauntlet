@@ -57,7 +57,7 @@ export async function replayRecord({ record, pipeline, outputDir, signal }) {
     const envelopePath = join(outputDir, ENVELOPE);
     await writeFile(envelopePath, JSON.stringify({
       ...envelope, persistReturn: relocate(envelope.persistReturn, record.args.outputDir, outputDir),
-    }));
+    }), { flag: 'wx' });
     const receipt = await saveArtifacts({ envelopePath, outputDir, python: record.args.python });
     saved = receipt.ok;
     if (!saved) failures.push(...receipt.errors, ...receipt.gaps);

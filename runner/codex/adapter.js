@@ -31,14 +31,15 @@ const table = (values) => `{${Object.entries(values).map(([key, value]) => `${to
 // Codex names no tools, and agent files name Claude Code's. Only the names are translated here.
 function toolNote(tools) {
   if (!tools.length) return 'Answer from the task text alone. Run no commands.';
-  return ['You have a read-only shell with no network. The instructions name other tools; use the shell for them:',
+  return ['You have a read-only shell with no network. The instructions name other tools; use the shell for them.',
+    'Every file the task names is readable, inside the repository or not. Run the command before you say one is not.',
     '- Read(file, offset, limit): `sed -n` with the same first line and number of lines, or `cat` for a whole file.',
     ...(tools.includes('Grep') ? ['- Grep and Glob: `rg` and `rg --files`, or `grep` and `find`.'] : ['- Do not search the repository; read only the files the task names.']),
     ...(tools.includes('LSP') ? ['- LSP: not available. Search for the symbol instead.'] : [])].join('\n');
 }
 
 export function buildPrompt(agent, prompt, schema, lossy) {
-  return [agent.instructions, `## Tools\n\n${toolNote(agent.tools)}`, `## Task\n\n${prompt}`,
+  return [...(agent.instructions ? [agent.instructions] : []), `## Tools\n\n${toolNote(agent.tools)}`, `## Task\n\n${prompt}`,
     '## Answer\n\nAnswer with one JSON object. Send null for an optional field that does not apply.',
     ...(lossy ? [`The object, without those nulls, must also satisfy this schema:\n\n${JSON.stringify(schema)}`] : [])].join('\n\n');
 }
@@ -82,6 +83,9 @@ export function readEvents(stdout) {
   return { answer, usage, error };
 }
 
+// A call without an agent carries all its instructions in the prompt.
+const NO_AGENT = { effort: 'medium', tools: ['Read'], instructions: '' };
+
 // `model` is used for every call, whatever model the pipeline named, since it names Claude's.
 // `readable` lists folders outside the repository that agents must read, such as the output folder.
 // `history` comes from shareHistory.
@@ -89,7 +93,7 @@ export function codexAdapter({ model, repoRoot, history, readable = [], program 
   return {
     name: 'codex',
     async run({ prompt, agentType, schema, signal }) {
-      const agent = await readAgent(agentType);
+      const agent = agentType ? await readAgent(agentType) : NO_AGENT;
       // Helper agents exist only to run commands and write files for a host that cannot.
       if (agent.tools.some((tool) => tool === 'Bash' || tool === 'Write')) {
         throw new AgentFailure(`${agentType} runs commands, which this host does itself`, { permanent: true });

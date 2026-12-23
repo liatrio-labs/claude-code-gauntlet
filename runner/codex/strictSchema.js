@@ -27,8 +27,12 @@ export function toStrict(original) {
       if ((schema.oneOf && schema.anyOf) || Object.keys(schema).some((key) => !REPEATED.includes(key))) lossy = true;
       return { ...(schema.description ? { description: schema.description } : {}), anyOf: branches.map(convert) };
     }
-    if (!schema.type) throw new Error('a schema without a type has no strict form');
     const strict = {};
+    if (!schema.type) {
+      const values = schema.enum ?? ('const' in schema ? [schema.const] : []);
+      if (!values.length || !values.every((value) => typeof value === 'string')) throw new Error('a schema without a type has no strict form');
+      strict.type = 'string';
+    }
     for (const [key, value] of Object.entries(schema)) {
       if (COPIED.includes(key)) strict[key] = value;
       else if (!STRUCTURAL.includes(key) && !NOTES.includes(key)) lossy = true;
